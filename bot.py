@@ -642,59 +642,73 @@ async def number_guess(update, ctx):
 
 def render_number_game_thumbnail():
     from PIL import Image, ImageDraw, ImageFont, ImageFilter
-    import math, random
-    W, H = 1280, 720
-    # Premium midnight-indigo gradient with subtle violet/cyan lighting.
-    im = Image.new("RGB", (W, H))
-    px = im.load()
+    import math
+    W,H=1280,720
+    # Deep ink background with a vivid electric-blue to violet light field.
+    im=Image.new("RGB",(W,H))
+    px=im.load()
     for y in range(H):
         for x in range(W):
-            t = (x / W) * 0.55 + (y / H) * 0.45
-            px[x, y] = (int(8 + 13*t), int(12 + 12*t), int(31 + 42*t))
-    im = im.convert("RGBA")
-    glow = Image.new("RGBA", (W, H), (0,0,0,0))
-    gd = ImageDraw.Draw(glow)
-    gd.ellipse((760,-250,1450,430), fill=(112,76,255,105))
-    gd.ellipse((-250,400,480,1050), fill=(28,190,255,65))
-    gd.ellipse((360,180,920,740), fill=(120,60,210,32))
-    im = Image.alpha_composite(im, glow.filter(ImageFilter.GaussianBlur(100)))
-    d = ImageDraw.Draw(im)
-    # Fine border and corner accents.
-    d.rounded_rectangle((24,24,W-24,H-24), radius=42, outline=(130,150,255,125), width=2)
-    d.rounded_rectangle((42,42,W-42,H-42), radius=34, outline=(255,255,255,24), width=2)
+            nx=x/W; ny=y/H
+            v=max(0,1-math.sqrt(((nx-.48)/.9)**2+((ny-.42)/1.15)**2))
+            px[x,y]=(int(5+8*v),int(9+15*v),int(22+38*v))
+    im=im.convert("RGBA")
+    bloom=Image.new("RGBA",(W,H),(0,0,0,0))
+    bd=ImageDraw.Draw(bloom)
+    bd.ellipse((520,-300,1400,520),fill=(30,104,255,135))
+    bd.ellipse((-360,280,520,1050),fill=(0,220,210,80))
+    bd.ellipse((650,250,1260,850),fill=(142,48,255,85))
+    im=Image.alpha_composite(im,bloom.filter(ImageFilter.GaussianBlur(105)))
+    d=ImageDraw.Draw(im)
+    # Clean frame and subtle technical grid.
+    d.rounded_rectangle((22,22,W-22,H-22),radius=38,outline=(115,190,255,155),width=2)
+    d.rounded_rectangle((36,36,W-36,H-36),radius=30,outline=(255,255,255,28),width=2)
+    for x in range(70,1220,70):
+        d.line((x,70,x,650),fill=(120,170,255,10),width=1)
+    for y in range(90,660,70):
+        d.line((55,y,1225,y),fill=(120,170,255,10),width=1)
     try:
-        bold = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 58)
-        medium = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 25)
-        small = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 20)
-        huge = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 148)
-        prize = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 56)
+        font_tag=ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",18)
+        font_title=ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",48)
+        font_range=ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",104)
+        font_mid=ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",24)
+        font_small=ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",18)
+        font_reward=ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",54)
+        font_coin=ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",22)
+        font_command=ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",23)
     except Exception:
-        bold = medium = small = huge = prize = ImageFont.load_default()
-    # Header pill
-    d.rounded_rectangle((82,72,385,122), radius=24, fill=(111,91,255,65), outline=(166,158,255,155), width=2)
-    d.text((105,84), "✦  DISHA • MINI EVENT", font=small, fill=(218,221,255))
-    d.text((82,158), "THE NUMBER", font=bold, fill=(250,250,255))
-    d.text((82,226), "CHALLENGE", font=bold, fill=(172,163,255))
-    d.text((86,310), "A secret is waiting. Can you crack it?", font=medium, fill=(191,204,235))
-    # Glass-like number tiles.
-    for x in (90, 255, 420):
-        d.rounded_rectangle((x,390,x+135,535), radius=25, fill=(28,38,78,220), outline=(133,149,255,205), width=3)
-        d.rounded_rectangle((x+9,399,x+126,526), radius=19, outline=(255,255,255,38), width=2)
-        d.text((x+67,458), "?", font=huge, fill=(255,255,255), anchor="mm", stroke_width=1, stroke_fill=(170,160,255))
-    # Prize panel
-    d.rounded_rectangle((665,205,1138,540), radius=38, fill=(21,28,61,225), outline=(255,206,113,220), width=3)
-    d.rounded_rectangle((687,227,1116,518), radius=28, outline=(255,255,255,38), width=2)
-    d.text((902,290), "REWARD", font=small, fill=(255,215,145), anchor="mm")
-    d.text((902,382), "2,400", font=prize, fill=(255,244,216), anchor="mm")
-    d.text((902,451), "COINS", font=bold, fill=(255,205,115), anchor="mm")
-    # Footer information bar
-    d.rounded_rectangle((82,590,1138,654), radius=22, fill=(255,255,255,15), outline=(255,255,255,45), width=2)
-    d.text((115,610), "RANGE   100–999", font=small, fill=(221,228,255))
-    d.line((615,606,615,638), fill=(255,255,255,75), width=2)
-    d.text((665,610), "12 GUESSES", font=small, fill=(221,228,255))
-    # Sparse sparkle accents.
-    for x,y,r in [(575,150,4),(1120,145,5),(610,565,3),(1045,585,3),(500,270,3)]:
-        d.ellipse((x-r,y-r,x+r,y+r), fill=(210,220,255,180))
+        font_tag=font_title=font_range=font_mid=font_small=font_reward=font_coin=font_command=ImageFont.load_default()
+    # Header
+    d.rounded_rectangle((76,68,355,116),radius=22,fill=(35,105,220,85),outline=(105,190,255,180),width=2)
+    d.text((98,82),"DISHA  /  LIVE EVENT",font=font_tag,fill=(220,241,255))
+    d.text((78,150),"CRACK THE",font=font_title,fill=(246,250,255))
+    d.text((78,205),"CODE.",font=font_title,fill=(85,210,255))
+    d.text((82,286),"One secret number. Twelve chances.",font=font_mid,fill=(177,203,232))
+    # Massive range display panel.
+    d.rounded_rectangle((72,355,720,560),radius=32,fill=(7,19,43,205),outline=(76,179,255,190),width=3)
+    d.rounded_rectangle((88,371,704,544),radius=24,outline=(255,255,255,35),width=2)
+    d.text((112,388),"FIND THE NUMBER",font=font_small,fill=(127,220,255))
+    d.text((112,425),"100–999",font=font_range,fill=(250,253,255),stroke_width=1,stroke_fill=(89,150,255))
+    # Right reward vault card.
+    d.rounded_rectangle((790,125,1160,560),radius=38,fill=(19,25,57,235),outline=(255,205,105,220),width=3)
+    d.rounded_rectangle((808,143,1142,542),radius=30,outline=(255,255,255,38),width=2)
+    # Coin medallion
+    d.ellipse((900,170,1050,320),fill=(255,190,68,35),outline=(255,211,125,240),width=5)
+    d.ellipse((914,184,1036,306),outline=(255,231,174,190),width=3)
+    d.ellipse((934,204,1016,286),fill=(255,194,76,255),outline=(255,239,192,255),width=3)
+    d.text((975,245),"$",font=font_reward,fill=(105,62,14),anchor="mm")
+    d.text((975,352),"WIN REWARD",font=font_small,fill=(255,220,153),anchor="mm")
+    d.text((975,414),"2,400",font=font_reward,fill=(255,248,224),anchor="mm")
+    d.text((975,466),"COINS",font=font_coin,fill=(255,204,105),anchor="mm")
+    # Bottom command strip.
+    d.rounded_rectangle((72,595,1160,654),radius=20,fill=(255,255,255,15),outline=(130,180,255,70),width=2)
+    d.text((100,612),"12 GUESSES",font=font_small,fill=(219,233,255))
+    d.line((330,608,330,640),fill=(255,255,255,65),width=2)
+    d.text((370,611),"/g 345",font=font_command,fill=(126,232,255))
+    d.text((540,614),"REPLACE 345 WITH YOUR GUESS",font=font_small,fill=(185,205,232))
+    # Crisp light accents.
+    for x,y,r in [(1175,92,4),(745,260,3),(735,585,3),(385,320,3),(112,575,3),(1180,590,3)]:
+        d.ellipse((x-r,y-r,x+r,y+r),fill=(160,225,255,220))
     return im.convert("RGB")
 
 async def send_auto_number_games(bot, force=False):
