@@ -1247,13 +1247,13 @@ async def waifu(update,ctx):
         return await msg.reply_text(small_caps_html("Image analysis abhi fail hua. Dobara try karo."))
     try: await wait.delete()
     except Exception: pass
-    match = re.fullmatch(r"\\s*NAME:\\s*(.+?)\\s*\\nANIME:\\s*(.+?)\\s*", answer, flags=re.IGNORECASE | re.DOTALL)
+    match = re.fullmatch(r"\s*NAME:\s*(.+?)\s*\nANIME:\s*(.+?)\s*", answer, flags=re.IGNORECASE | re.DOTALL)
     if match:
         character_name = html.escape(match.group(1).strip()[:120])
         anime_name = html.escape(match.group(2).strip()[:160])
         result = (
             "<blockquote>💖 <b>ɴᴀᴍᴇ</b> - " + character_name
-            + "\\n<b>ᴀɴɪᴍᴇ</b> - " + anime_name + "</blockquote>"
+            + "\n<b>ᴀɴɪᴍᴇ</b> - " + anime_name + "</blockquote>"
         )
     else:
         result = "<blockquote>💖 Character identify nahi ho raha.</blockquote>"
