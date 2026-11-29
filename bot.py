@@ -1670,48 +1670,80 @@ COUPLE_CAPTIONS = [
 def build_couple_card(first_name, second_name, first_photo, second_photo, percent, caption):
     from PIL import Image, ImageDraw, ImageFont, ImageOps, ImageFilter
     W,H=1280,720
-    base=Image.new("RGB",(W,H),(75,10,72))
+    # Premium midnight-plum canvas with a subtle rose-gold finish.
+    base=Image.new("RGB",(W,H))
     px=base.load()
     for y in range(H):
         for x in range(W):
-            t=(x/W)*0.55+(y/H)*0.45
-            px[x,y]=(int(62+130*t),int(8+20*t),int(65+105*t))
+            nx=x/(W-1); ny=y/(H-1)
+            glow=max(0,1-(((nx-.5)/.82)**2+((ny-.48)/.95)**2))
+            edge=min(1,((nx-.5)**2+(ny-.5)**2)*2.0)
+            px[x,y]=(int(12+24*glow+8*edge),int(10+8*glow),int(27+27*glow+8*edge))
     im=base.convert("RGBA")
-    glow=Image.new("RGBA",(W,H),(0,0,0,0))
-    gd=ImageDraw.Draw(glow)
-    for x,y,r in [(80,90,190),(1190,100,220),(640,650,250),(640,350,150)]:
-        gd.ellipse((x-r,y-r,x+r,y+r),fill=(255,35,165,55))
-    im=Image.alpha_composite(im,glow.filter(ImageFilter.GaussianBlur(85)))
+    bloom=Image.new("RGBA",(W,H),(0,0,0,0))
+    bd=ImageDraw.Draw(bloom)
+    bd.ellipse((-180,-210,520,480),fill=(213,48,119,95))
+    bd.ellipse((760,230,1450,920),fill=(117,62,180,85))
+    bd.ellipse((470,170,810,520),fill=(255,91,153,65))
+    im=Image.alpha_composite(im,bloom.filter(ImageFilter.GaussianBlur(105)))
     d=ImageDraw.Draw(im)
-    d.rounded_rectangle((28,25,W-28,H-25),radius=42,outline=(255,145,220,235),width=5)
-    # Decorative hearts and sparkles only; no text is baked into the image.
-    for x,y,size in [(640,345,72),(640,150,24),(155,590,18),(1125,575,20),(320,115,14),(960,110,14)]:
-        if size>30:
-            d.ellipse((x-size//2,y-size//2,x,y+size//3),fill=(255,105,195,255))
-            d.ellipse((x,y-size//2,x+size//2,y+size//3),fill=(255,105,195,255))
-            d.polygon([(x-size//2,y),(x+size//2,y),(x,y+size)],fill=(255,105,195,255))
-        else:
-            d.ellipse((x-size//2,y-size//2,x+size//2,y+size//2),outline=(255,205,240,190),width=4)
-    centers=[(330,360),(950,360)]
+    d.rounded_rectangle((24,24,W-24,H-24),radius=42,outline=(226,174,190,150),width=2)
+    d.rounded_rectangle((38,38,W-38,H-38),radius=34,outline=(255,255,255,24),width=2)
+    # Fine constellation points and corner ornaments.
+    for x,y,r,a in [(105,110,3,180),(220,205,2,120),(1080,112,3,170),(1150,270,2,130),
+                    (160,570,2,130),(1080,590,3,150),(430,95,2,100),(850,620,2,100),
+                    (620,80,2,100),(660,640,2,100)]:
+        d.ellipse((x-r,y-r,x+r,y+r),fill=(255,220,230,a))
+    for x,y in [(78,78),(W-78,78),(78,H-78),(W-78,H-78)]:
+        d.ellipse((x-5,y-5,x+5,y+5),fill=(235,185,199,220))
+    # Two translucent portrait panels.
+    panels=[(105,150,495,570),(785,150,1175,570)]
+    for box in panels:
+        d.rounded_rectangle(box,radius=42,fill=(255,255,255,13),outline=(255,211,223,75),width=2)
+        d.rounded_rectangle((box[0]+10,box[1]+10,box[2]-10,box[3]-10),radius=34,outline=(255,255,255,22),width=2)
+    centers=[(300,345),(980,345)]
     for (cx,cy),raw in zip(centers,[first_photo,second_photo]):
-        d.ellipse((cx-178,cy-178,cx+178,cy+178),fill=(255,105,195,255),outline=(255,238,250,255),width=13)
+        # Soft halo, rose-gold outer ring, then the circular avatar.
+        halo=Image.new("RGBA",(W,H),(0,0,0,0))
+        hd=ImageDraw.Draw(halo)
+        hd.ellipse((cx-174,cy-174,cx+174,cy+174),fill=(245,86,151,90))
+        im=Image.alpha_composite(im,halo.filter(ImageFilter.GaussianBlur(28)))
+        d=ImageDraw.Draw(im)
+        d.ellipse((cx-166,cy-166,cx+166,cy+166),fill=(232,177,193,255),outline=(255,235,241,255),width=5)
+        d.ellipse((cx-153,cy-153,cx+153,cy+153),fill=(35,19,43,255))
         avatar=None
         if raw:
             try:
                 avatar=Image.open(io.BytesIO(raw)).convert("RGB")
-                avatar=ImageOps.fit(avatar,(320,320),centering=(0.5,0.35))
+                avatar=ImageOps.fit(avatar,(288,288),centering=(0.5,0.35))
             except Exception:
                 avatar=None
         if avatar is None:
-            avatar=Image.new("RGB",(320,320),(130,35,105))
+            avatar=Image.new("RGB",(288,288),(67,35,67))
             ad=ImageDraw.Draw(avatar)
-            ad.ellipse((82,38,238,194),fill=(255,175,220))
-            ad.rounded_rectangle((35,168,285,360),radius=105,fill=(255,115,190))
-        mask=Image.new("L",(320,320),0)
-        ImageDraw.Draw(mask).ellipse((0,0,319,319),fill=255)
-        im.paste(avatar,(cx-160,cy-160),mask)
+            ad.ellipse((78,35,210,167),fill=(221,168,190))
+            ad.rounded_rectangle((28,145,260,330),radius=100,fill=(169,91,132))
+        mask=Image.new("L",(288,288),0)
+        ImageDraw.Draw(mask).ellipse((0,0,287,287),fill=255)
+        im.paste(avatar,(cx-144,cy-144),mask)
         d=ImageDraw.Draw(im)
-        d.ellipse((cx-168,cy-168,cx+168,cy+168),outline=(255,225,248,255),width=9)
+        d.ellipse((cx-150,cy-150,cx+150,cy+150),outline=(255,244,247,220),width=4)
+        # Tiny highlight at the top of each frame.
+        d.arc((cx-162,cy-162,cx+162,cy+162),190,285,fill=(255,255,255,210),width=4)
+    # Center emblem: layered rings and a crisp heart.
+    d=ImageDraw.Draw(im)
+    d.ellipse((548,268,732,452),fill=(25,15,38,210),outline=(240,179,198,190),width=3)
+    d.ellipse((560,280,720,440),outline=(255,255,255,55),width=2)
+    d.ellipse((578,298,702,422),fill=(167,42,102,235),outline=(255,214,226,220),width=3)
+    # Symmetrical heart shape.
+    d.ellipse((604,326,650,374),fill=(255,225,235,255))
+    d.ellipse((630,326,676,374),fill=(255,225,235,255))
+    d.polygon([(605,356),(675,356),(640,402)],fill=(255,225,235,255))
+    # Connecting dotted line behind the emblem.
+    for x in range(474,548,12):
+        d.ellipse((x-2,356-2,x+2,356+2),fill=(255,199,218,145))
+    for x in range(732,806,12):
+        d.ellipse((x-2,356-2,x+2,356+2),fill=(255,199,218,145))
     return im.convert("RGB")
 
 async def couple(update,ctx):
