@@ -11,7 +11,18 @@ def small_caps_html(value):
     # Flatten existing quote tags, then quote the complete command response.
     value = re.sub(r"</?blockquote(?:\s+[^>]*)?>", "", value, flags=re.IGNORECASE)
     parts = re.split(r'(<[^>]*>|&(?:[A-Za-z]+|#\d+|#x[0-9A-Fa-f]+);|https?://[^\s<]+)', value)
-    formatted = "".join(part if (part.startswith("<") or part.startswith("&") or part.startswith("http://") or part.startswith("https://")) else part.translate(SMALL_CAPS_MAP) for part in parts)
+    command_reverse = {value: key.lower() for key, value in {
+        "a":"ᴀ","b":"ʙ","c":"ᴄ","d":"ᴅ","e":"ᴇ","f":"ғ","g":"ɢ","h":"ʜ","i":"ɪ","j":"ᴊ","k":"ᴋ","l":"ʟ","m":"ᴍ","n":"ɴ","o":"ᴏ","p":"ᴘ","q":"ǫ","r":"ʀ","s":"s","t":"ᴛ","u":"ᴜ","v":"ᴠ","w":"ᴡ","x":"x","y":"ʏ","z":"ᴢ"
+    }.items()}
+    def format_text(part):
+        # Keep slash commands in ordinary Latin font; normalize any existing small-caps command names.
+        chunks = re.split(r'(/[^ \\t\\n\\r<>]+)', part)
+        return "".join(
+            chunk.translate(str.maketrans(command_reverse))
+            if chunk.startswith("/") else chunk.translate(SMALL_CAPS_MAP)
+            for chunk in chunks
+        )
+    formatted = "".join(part if (part.startswith("<") or part.startswith("&") or part.startswith("http://") or part.startswith("https://")) else format_text(part) for part in parts)
     return f"<blockquote>{formatted}</blockquote>"
 
 from collections import defaultdict, deque
