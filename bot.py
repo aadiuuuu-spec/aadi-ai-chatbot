@@ -617,8 +617,6 @@ async def number_guess(update, ctx):
             return await msg.reply_text(f"Guess current range {game['low']}–{game['high']} ke andar karo.")
         left=game["guesses_left"]-1
         if guess == game["secret"]:
-            touch(user_obj)
-            c.execute("UPDATE users SET coins=coins+2400 WHERE id=?",(user_obj.id,))
             c.execute("DELETE FROM number_games WHERE chat_id=?",(chat.id,))
             winner=True
         else:
@@ -634,6 +632,9 @@ async def number_guess(update, ctx):
                 expired=False
             winner=False
     if winner:
+        touch(user_obj)
+        with conn() as c:
+            c.execute("UPDATE users SET coins=coins+2400 WHERE id=?",(user_obj.id,))
         return await msg.reply_text(f"🏆 {mention(user_obj)} found the secret number {guess}!\n🎁 Reward: 2,400 coins",parse_mode="HTML")
     if expired:
         return await msg.reply_text(f"⌛ Game over. Secret number was {secret}. Next event will arrive automatically.")
