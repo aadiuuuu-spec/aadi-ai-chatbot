@@ -642,69 +642,40 @@ async def number_guess(update, ctx):
     await msg.reply_text(f"❌ {guess} — {hint}\n🎯 Now between {low} and {high}\n{left} guesses left for you")
 
 def render_number_game_thumbnail():
-    from PIL import Image, ImageDraw, ImageFont, ImageFilter
-    import math
+    from PIL import Image, ImageDraw, ImageFont
     W, H = 1280, 720
-    im = Image.new("RGB", (W, H))
-    px = im.load()
-    for y in range(H):
-        for x in range(W):
-            glow = max(0, 1 - math.sqrt(((x/W-.52)/.9)**2 + ((y/H-.45)/1.2)**2))
-            px[x, y] = (int(5+5*glow), int(9+12*glow), int(23+35*glow))
-    im = im.convert("RGBA")
-    light = Image.new("RGBA", (W,H), (0,0,0,0))
-    ld = ImageDraw.Draw(light)
-    ld.ellipse((570,-250,1450,570), fill=(34,90,255,115))
-    ld.ellipse((-350,350,500,1000), fill=(0,190,190,65))
-    im = Image.alpha_composite(im, light.filter(ImageFilter.GaussianBlur(125)))
+    im = Image.new("RGB", (W, H), (18, 25, 43))
     d = ImageDraw.Draw(im)
     try:
         bold = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
         regular = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
-        f_brand = ImageFont.truetype(bold, 22)
-        f_title = ImageFont.truetype(bold, 76)
-        f_range = ImageFont.truetype(bold, 88)
-        f_label = ImageFont.truetype(bold, 22)
-        f_reward = ImageFont.truetype(bold, 66)
-        f_small = ImageFont.truetype(regular, 25)
-        f_cmd = ImageFont.truetype(bold, 26)
+        brand = ImageFont.truetype(bold, 28)
+        title = ImageFont.truetype(bold, 82)
+        number = ImageFont.truetype(bold, 118)
+        label = ImageFont.truetype(bold, 25)
+        reward = ImageFont.truetype(bold, 72)
+        small = ImageFont.truetype(regular, 28)
     except Exception:
-        f_brand = f_title = f_range = f_label = f_reward = f_small = f_cmd = ImageFont.load_default()
+        brand = title = number = label = reward = small = ImageFont.load_default()
 
-    # Dark clean frame; no grid behind the copy.
-    d.rounded_rectangle((24,24,W-24,H-24), radius=38, outline=(74,160,255,180), width=3)
-    d.rounded_rectangle((40,40,W-40,H-40), radius=28, outline=(255,255,255,30), width=2)
+    # Simple, bold layout: one headline, one range, one reward.
+    d.rounded_rectangle((28, 28, W-28, H-28), radius=34, fill=(24, 34, 57), outline=(78, 101, 145), width=3)
+    d.text((76, 66), "DISHA  |  NUMBER GAME", font=brand, fill=(160, 195, 255))
+    d.text((76, 145), "GUESS THE NUMBER", font=title, fill=(255, 255, 255))
 
-    # Brand tag and headline on a single clear left column.
-    d.rounded_rectangle((76,72,455,126), radius=24, fill=(20,75,145,255), outline=(83,180,255,255), width=2)
-    d.text((100,86), "DISHA  •  NUMBER GAME", font=f_brand, fill=(245,250,255))
-    d.text((76,168), "GUESS THE", font=f_title, fill=(250,252,255), stroke_width=1, stroke_fill=(30,55,100))
-    d.text((76,250), "NUMBER", font=f_title, fill=(78,211,255), stroke_width=1, stroke_fill=(15,70,130))
-    d.text((82,350), "Pick the secret number", font=f_small, fill=(207,222,243))
-    d.text((82,386), "and win the reward!", font=f_small, fill=(207,222,243))
+    d.rounded_rectangle((76, 280, 755, 535), radius=28, fill=(35, 49, 78), outline=(95, 155, 255), width=3)
+    d.text((118, 310), "NUMBER RANGE", font=label, fill=(164, 205, 255))
+    d.text((112, 355), "100–999", font=number, fill=(255, 255, 255))
 
-    # Prominent range panel.
-    d.rounded_rectangle((72,460,724,598), radius=26, fill=(8,22,48,255), outline=(65,180,255,255), width=3)
-    d.text((105,474), "NUMBER RANGE", font=f_label, fill=(115,220,255))
-    d.text((105,505), "100–999", font=f_range, fill=(255,255,255), stroke_width=1, stroke_fill=(65,135,255))
+    d.rounded_rectangle((800, 280, 1168, 535), radius=28, fill=(61, 48, 27), outline=(242, 190, 91), width=3)
+    d.text((984, 330), "WIN REWARD", font=label, fill=(255, 218, 151), anchor="mm")
+    d.text((984, 420), "2,400", font=reward, fill=(255, 255, 255), anchor="mm")
+    d.text((984, 485), "COINS", font=label, fill=(255, 218, 151), anchor="mm")
 
-    # Gold reward panel with large, high-contrast typography.
-    d.rounded_rectangle((790,112,1160,590), radius=38, fill=(17,25,55,255), outline=(255,198,88,255), width=4)
-    d.rounded_rectangle((810,132,1140,570), radius=28, outline=(255,255,255,35), width=2)
-    d.ellipse((900,164,1050,314), fill=(255,190,55,255), outline=(255,232,173,255), width=5)
-    d.ellipse((916,180,1034,298), outline=(133,82,16,255), width=3)
-    d.text((975,238), "★", font=f_reward, fill=(112,65,12), anchor="mm")
-    d.text((975,350), "WIN REWARD", font=f_label, fill=(255,220,145), anchor="mm")
-    d.text((975,425), "2,400", font=f_reward, fill=(255,255,255), anchor="mm")
-    d.text((975,490), "COINS", font=f_brand, fill=(255,202,91), anchor="mm")
-
-    # High-contrast footer: only essential instructions.
-    d.rounded_rectangle((72,620,1160,674), radius=18, fill=(9,18,39,255), outline=(88,125,185,190), width=2)
-    d.text((104,632), "12 GUESSES", font=f_cmd, fill=(255,255,255))
-    d.line((350,630,350,664), fill=(100,145,205,180), width=2)
-    d.text((390,632), "PLAY:", font=f_cmd, fill=(145,220,255))
-    d.text((500,632), "/g 345", font=f_cmd, fill=(255,255,255))
-    return im.convert("RGB")
+    d.rounded_rectangle((76, 585, 1168, 655), radius=20, fill=(12, 19, 34), outline=(75, 91, 121), width=2)
+    d.text((112, 602), "12 GUESSES", font=label, fill=(255, 255, 255))
+    d.text((500, 602), "PLAY  /g 345", font=label, fill=(174, 211, 255))
+    return im
 
 async def send_auto_number_games(bot, force=False):
     now=time.time()
