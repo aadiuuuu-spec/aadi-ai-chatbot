@@ -656,7 +656,7 @@ async def send_auto_number_games(bot, force=False):
                       (chat_id,secret,100,999,12,now))
         try:
             await bot.send_message(chat_id,
-                "🎁 NEW EVENT DROPPED\\n\\nGuess the secret 3-digit number to win 2,400 coins.\\n\\nRange: 100–999\\nGuesses: 12\\n\\nSend /g 345 to play.")
+                "🎁 NEW EVENT DROPPED\n\nGuess the secret 3-digit number to win 2,400 coins.\n\nRange: 100–999\nGuesses: 12\n\nSend /g 345 to play.")
         except Exception:
             with conn() as c:
                 c.execute("DELETE FROM number_games WHERE chat_id=? AND created_at=?", (chat_id,now))
