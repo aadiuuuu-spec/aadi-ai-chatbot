@@ -6,7 +6,12 @@ import os
 from fastapi import FastAPI, Header, HTTPException, Request
 from telegram import Update
 
-from bot import build_application, set_disha_commands, remember_active_group
+from bot import (
+    build_application,
+    remember_active_group,
+    send_auto_number_games,
+    set_disha_commands,
+)
 
 # Avoid logging Telegram API request URLs, which contain the bot token.
 logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -33,6 +38,21 @@ async def get_telegram_app():
 @app.get("/api")
 async def health():
     return {"ok": True, "service": "Disha Telegram webhook"}
+
+
+@app.get("/api/cron")
+async def cron_number_games(authorization: str = Header(default="")):
+    secret = os.getenv("CRON_SECRET", "")
+    if not secret or not hmac.compare_digest(authorization, f"Bearer {secret}"):
+        raise HTTPException(status_code=401, detail="Unauthorized")
+
+    tg_app = build_application()
+    await tg_app.initialize()
+    try:
+        await send_auto_number_games(tg_app.bot)
+    finally:
+        await tg_app.shutdown()
+    return {"ok": True}
 
 
 @app.post("/")
