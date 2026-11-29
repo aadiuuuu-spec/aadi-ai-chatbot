@@ -640,6 +640,41 @@ async def number_guess(update, ctx):
         return await msg.reply_text(f"⌛ Game over. Secret number was {secret}. Next event will arrive automatically.")
     await msg.reply_text(f"❌ {guess} — {hint}\n🎯 Now between {low} and {high}\n{left} guesses left for you")
 
+def render_number_game_thumbnail():
+    from PIL import Image, ImageDraw, ImageFont, ImageFilter
+    W,H=1280,720
+    im=Image.new("RGB",(W,H),(12,18,48))
+    px=im.load()
+    for y in range(H):
+        for x in range(W):
+            t=(x/W)*0.65+(y/H)*0.35
+            px[x,y]=(int(12+28*t),int(18+20*t),int(48+62*t))
+    glow=Image.new("RGBA",(W,H),(0,0,0,0))
+    gd=ImageDraw.Draw(glow)
+    gd.ellipse((760,-180,1400,460),fill=(90,75,255,100))
+    gd.ellipse((-180,390,500,1050),fill=(255,175,45,75))
+    im=Image.alpha_composite(im.convert("RGBA"),glow.filter(ImageFilter.GaussianBlur(90)))
+    d=ImageDraw.Draw(im)
+    d.rounded_rectangle((30,30,W-30,H-30),radius=48,outline=(115,140,255,210),width=5)
+    try:
+        bold=ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",70)
+        medium=ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",34)
+        big=ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",170)
+    except Exception:
+        bold=medium=big=ImageFont.load_default()
+    d.text((88,100),"NUMBER CHALLENGE",font=bold,fill=(245,247,255))
+    d.text((92,205),"GUESS IT. WIN IT.",font=medium,fill=(177,194,255))
+    # Glowing mystery-number tiles.
+    for x,ch in zip((105,285,465),("?", "?", "?")):
+        d.rounded_rectangle((x,320,x+145,485),radius=28,fill=(37,48,105),outline=(145,160,255),width=5)
+        d.text((x+72,397),ch,font=big,fill=(255,255,255),anchor="mm")
+    d.rounded_rectangle((760,270,1145,510),radius=36,fill=(255,190,65),outline=(255,230,160),width=6)
+    d.text((952,335),"WIN",font=medium,fill=(75,42,12),anchor="mm")
+    d.text((952,425),"2,400",font=bold,fill=(55,30,10),anchor="mm")
+    d.text((952,570),"COINS",font=bold,fill=(255,226,160),anchor="mm")
+    d.text((92,590),"RANGE  100–999     •     12 GUESSES",font=medium,fill=(220,228,255))
+    return im.convert("RGB")
+
 async def send_auto_number_games(bot, force=False):
     now=time.time()
     bucket=int(now//1800)
@@ -655,8 +690,21 @@ async def send_auto_number_games(bot, force=False):
             c.execute("INSERT INTO number_games(chat_id,secret,low,high,guesses_left,created_at) VALUES(?,?,?,?,?,?) ON CONFLICT(chat_id) DO UPDATE SET secret=excluded.secret,low=excluded.low,high=excluded.high,guesses_left=excluded.guesses_left,created_at=excluded.created_at",
                       (chat_id,secret,100,999,12,now))
         try:
-            await bot.send_message(chat_id,
-                "🎁 NEW EVENT DROPPED\n\nGuess the secret 3-digit number to win 2,400 coins.\n\nRange: 100–999\nGuesses: 12\n\nSend /g 345 to play.")
+            thumbnail=render_number_game_thumbnail()
+            output=io.BytesIO()
+            thumbnail.save(output,format="JPEG",quality=90,optimize=True)
+            output.seek(0)
+            output.name="number_challenge.jpg"
+            caption=(
+                "🎁 <b>NEW EVENT DROPPED</b> 🎁\n\n"
+                "<blockquote>🔢 A secret 3-digit number is waiting for you!\n"
+                "Guess it correctly and win <b>2,400 coins</b>.</blockquote>\n\n"
+                "📍 <b>Range:</b> <code>100–999</code>\n"
+                "🎯 <b>Attempts:</b> <b>12 guesses</b>\n\n"
+                "💬 <b>Your move:</b> <code>/g 345</code>\n"
+                "<i>Replace 345 with your guess. Good luck!</i>"
+            )
+            await bot.send_photo(chat_id,photo=output,caption=caption,parse_mode="HTML")
         except Exception:
             with conn() as c:
                 c.execute("DELETE FROM number_games WHERE chat_id=? AND created_at=?", (chat_id,now))
