@@ -516,6 +516,14 @@ HOT=("🔷 <b>DISHA — FEATURE OVERVIEW</b>\n\n"
      "<blockquote>Important: Coins, robbery, elimination, revival and protection are virtual game mechanics. They do not affect real accounts or people.</blockquote>")
 
 async def start(update,ctx):
+    try:
+        await ctx.bot.set_message_reaction(
+            chat_id=update.effective_chat.id,
+            message_id=update.effective_message.message_id,
+            reaction=[ReactionTypeEmoji(emoji="❤️")],
+        )
+    except Exception:
+        log.debug("Could not add heart reaction to /start message",exc_info=True)
     r=touch(update.effective_user)
     await update.message.reply_text(small_caps_html(
         f"🔷 <b>ᴅɪsʜᴀ | ᴀɪ ᴄᴏᴍᴘᴀɴɪᴏɴ</b>\nᴡᴇʟᴄᴏᴍᴇ, {html.escape(update.effective_user.first_name or 'there')} .\n"
