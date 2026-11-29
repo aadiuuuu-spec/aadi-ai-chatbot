@@ -1,6 +1,9 @@
 name: Disha automatic number game
 
 on:
+  push:
+    paths:
+      - "number-game-trigger.txt"
   schedule:
     - cron: "*/30 * * * *"
   workflow_dispatch:
@@ -18,7 +21,7 @@ jobs:
       - name: Trigger automatic game in all registered groups
         env:
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
-          FORCE: ${{ github.event_name == 'workflow_dispatch' && inputs.force || false }}
+          FORCE: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.force) || false }}
         run: |
           test -n "$CRON_SECRET" || { echo "Missing CRON_SECRET repository secret"; exit 1; }
           curl --fail --silent --show-error \
