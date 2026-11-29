@@ -1221,7 +1221,7 @@ async def vision_ask(raw,mime):
         r=await client.post("https://api.groq.com/openai/v1/chat/completions",
             headers={"Authorization":f"Bearer {KEY}"},
             json={"model":VISION_MODEL,"max_tokens":100,"temperature":.2,"messages":[{"role":"user","content":[
-                {"type":"text","text":"Identify the fictional character in this image. Output ONLY two lines in this exact format: NAME: [character name]\\nANIME: [anime, manga, or game title]. Keep it brief. If you cannot confidently identify the character or series, output exactly: UNKNOWN. Do not include explanations, visual analysis, art-style commentary, comparisons, or guesses presented as facts. If the image shows a real person, output UNKNOWN; do not identify real people."},
+                {"type":"text","text":"Identify the fictional character in this image. Output ONLY two lines in this exact format: NAME: [character name]\nANIME: [anime, manga, or game title]. Keep it brief. If you cannot confidently identify the character or series, output exactly: UNKNOWN. Do not include explanations, visual analysis, art-style commentary, comparisons, or guesses presented as facts. If the image shows a real person, output UNKNOWN; do not identify real people."},
                 {"type":"image_url","image_url":{"url":f"data:{mime};base64,{base64.b64encode(raw).decode()}"}}
             ]}]})
         r.raise_for_status(); return r.json()["choices"][0]["message"].get("content","").strip()
