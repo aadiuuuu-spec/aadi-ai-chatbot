@@ -22,7 +22,7 @@ def small_caps_html(value):
             marker = chr(0xE000 + len(commands))
             commands.append(command)
             return marker
-        protected = re.sub(r'/[^\\s<>]+', hold_command, part)
+        protected = re.sub(r'/[^\s<>]+', hold_command, part)
         formatted_part = protected.translate(SMALL_CAPS_MAP)
         for index, command in enumerate(commands):
             formatted_part = formatted_part.replace(chr(0xE000 + index), command)
