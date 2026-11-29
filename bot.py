@@ -662,7 +662,7 @@ def render_number_game_thumbnail():
         regular = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
         f_brand = ImageFont.truetype(bold, 22)
         f_title = ImageFont.truetype(bold, 76)
-        f_range = ImageFont.truetype(bold, 112)
+        f_range = ImageFont.truetype(bold, 88)
         f_label = ImageFont.truetype(bold, 22)
         f_reward = ImageFont.truetype(bold, 66)
         f_small = ImageFont.truetype(regular, 25)
@@ -675,7 +675,7 @@ def render_number_game_thumbnail():
     d.rounded_rectangle((40,40,W-40,H-40), radius=28, outline=(255,255,255,30), width=2)
 
     # Brand tag and headline on a single clear left column.
-    d.rounded_rectangle((76,72,350,126), radius=24, fill=(20,75,145,255), outline=(83,180,255,255), width=2)
+    d.rounded_rectangle((76,72,455,126), radius=24, fill=(20,75,145,255), outline=(83,180,255,255), width=2)
     d.text((100,86), "DISHA  •  NUMBER GAME", font=f_brand, fill=(245,250,255))
     d.text((76,168), "GUESS THE", font=f_title, fill=(250,252,255), stroke_width=1, stroke_fill=(30,55,100))
     d.text((76,250), "NUMBER", font=f_title, fill=(78,211,255), stroke_width=1, stroke_fill=(15,70,130))
@@ -683,9 +683,9 @@ def render_number_game_thumbnail():
     d.text((82,386), "and win the reward!", font=f_small, fill=(207,222,243))
 
     # Prominent range panel.
-    d.rounded_rectangle((72,466,724,590), radius=26, fill=(8,22,48,255), outline=(65,180,255,255), width=3)
-    d.text((105,482), "NUMBER RANGE", font=f_label, fill=(115,220,255))
-    d.text((105,516), "100–999", font=f_range, fill=(255,255,255), stroke_width=1, stroke_fill=(65,135,255))
+    d.rounded_rectangle((72,460,724,598), radius=26, fill=(8,22,48,255), outline=(65,180,255,255), width=3)
+    d.text((105,474), "NUMBER RANGE", font=f_label, fill=(115,220,255))
+    d.text((105,505), "100–999", font=f_range, fill=(255,255,255), stroke_width=1, stroke_fill=(65,135,255))
 
     # Gold reward panel with large, high-contrast typography.
     d.rounded_rectangle((790,112,1160,590), radius=38, fill=(17,25,55,255), outline=(255,198,88,255), width=4)
