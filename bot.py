@@ -642,37 +642,59 @@ async def number_guess(update, ctx):
 
 def render_number_game_thumbnail():
     from PIL import Image, ImageDraw, ImageFont, ImageFilter
-    W,H=1280,720
-    im=Image.new("RGB",(W,H),(12,18,48))
-    px=im.load()
+    import math, random
+    W, H = 1280, 720
+    # Premium midnight-indigo gradient with subtle violet/cyan lighting.
+    im = Image.new("RGB", (W, H))
+    px = im.load()
     for y in range(H):
         for x in range(W):
-            t=(x/W)*0.65+(y/H)*0.35
-            px[x,y]=(int(12+28*t),int(18+20*t),int(48+62*t))
-    glow=Image.new("RGBA",(W,H),(0,0,0,0))
-    gd=ImageDraw.Draw(glow)
-    gd.ellipse((760,-180,1400,460),fill=(90,75,255,100))
-    gd.ellipse((-180,390,500,1050),fill=(255,175,45,75))
-    im=Image.alpha_composite(im.convert("RGBA"),glow.filter(ImageFilter.GaussianBlur(90)))
-    d=ImageDraw.Draw(im)
-    d.rounded_rectangle((30,30,W-30,H-30),radius=48,outline=(115,140,255,210),width=5)
+            t = (x / W) * 0.55 + (y / H) * 0.45
+            px[x, y] = (int(8 + 13*t), int(12 + 12*t), int(31 + 42*t))
+    im = im.convert("RGBA")
+    glow = Image.new("RGBA", (W, H), (0,0,0,0))
+    gd = ImageDraw.Draw(glow)
+    gd.ellipse((760,-250,1450,430), fill=(112,76,255,105))
+    gd.ellipse((-250,400,480,1050), fill=(28,190,255,65))
+    gd.ellipse((360,180,920,740), fill=(120,60,210,32))
+    im = Image.alpha_composite(im, glow.filter(ImageFilter.GaussianBlur(100)))
+    d = ImageDraw.Draw(im)
+    # Fine border and corner accents.
+    d.rounded_rectangle((24,24,W-24,H-24), radius=42, outline=(130,150,255,125), width=2)
+    d.rounded_rectangle((42,42,W-42,H-42), radius=34, outline=(255,255,255,24), width=2)
     try:
-        bold=ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",70)
-        medium=ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",34)
-        big=ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",170)
+        bold = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 58)
+        medium = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 25)
+        small = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 20)
+        huge = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 148)
+        prize = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 56)
     except Exception:
-        bold=medium=big=ImageFont.load_default()
-    d.text((88,100),"NUMBER CHALLENGE",font=bold,fill=(245,247,255))
-    d.text((92,205),"GUESS IT. WIN IT.",font=medium,fill=(177,194,255))
-    # Glowing mystery-number tiles.
-    for x,ch in zip((105,285,465),("?", "?", "?")):
-        d.rounded_rectangle((x,320,x+145,485),radius=28,fill=(37,48,105),outline=(145,160,255),width=5)
-        d.text((x+72,397),ch,font=big,fill=(255,255,255),anchor="mm")
-    d.rounded_rectangle((760,270,1145,510),radius=36,fill=(255,190,65),outline=(255,230,160),width=6)
-    d.text((952,335),"WIN",font=medium,fill=(75,42,12),anchor="mm")
-    d.text((952,425),"2,400",font=bold,fill=(55,30,10),anchor="mm")
-    d.text((952,570),"COINS",font=bold,fill=(255,226,160),anchor="mm")
-    d.text((92,590),"RANGE  100–999     •     12 GUESSES",font=medium,fill=(220,228,255))
+        bold = medium = small = huge = prize = ImageFont.load_default()
+    # Header pill
+    d.rounded_rectangle((82,72,385,122), radius=24, fill=(111,91,255,65), outline=(166,158,255,155), width=2)
+    d.text((105,84), "✦  DISHA • MINI EVENT", font=small, fill=(218,221,255))
+    d.text((82,158), "THE NUMBER", font=bold, fill=(250,250,255))
+    d.text((82,226), "CHALLENGE", font=bold, fill=(172,163,255))
+    d.text((86,310), "A secret is waiting. Can you crack it?", font=medium, fill=(191,204,235))
+    # Glass-like number tiles.
+    for x in (90, 255, 420):
+        d.rounded_rectangle((x,390,x+135,535), radius=25, fill=(28,38,78,220), outline=(133,149,255,205), width=3)
+        d.rounded_rectangle((x+9,399,x+126,526), radius=19, outline=(255,255,255,38), width=2)
+        d.text((x+67,458), "?", font=huge, fill=(255,255,255), anchor="mm", stroke_width=1, stroke_fill=(170,160,255))
+    # Prize panel
+    d.rounded_rectangle((665,205,1138,540), radius=38, fill=(21,28,61,225), outline=(255,206,113,220), width=3)
+    d.rounded_rectangle((687,227,1116,518), radius=28, outline=(255,255,255,38), width=2)
+    d.text((902,290), "REWARD", font=small, fill=(255,215,145), anchor="mm")
+    d.text((902,382), "2,400", font=prize, fill=(255,244,216), anchor="mm")
+    d.text((902,451), "COINS", font=bold, fill=(255,205,115), anchor="mm")
+    # Footer information bar
+    d.rounded_rectangle((82,590,1138,654), radius=22, fill=(255,255,255,15), outline=(255,255,255,45), width=2)
+    d.text((115,610), "RANGE   100–999", font=small, fill=(221,228,255))
+    d.line((615,606,615,638), fill=(255,255,255,75), width=2)
+    d.text((665,610), "12 GUESSES", font=small, fill=(221,228,255))
+    # Sparse sparkle accents.
+    for x,y,r in [(575,150,4),(1120,145,5),(610,565,3),(1045,585,3),(500,270,3)]:
+        d.ellipse((x-r,y-r,x+r,y+r), fill=(210,220,255,180))
     return im.convert("RGB")
 
 async def send_auto_number_games(bot, force=False):
@@ -1193,42 +1215,65 @@ JOIN_LEAVE_BG_B64 = "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDABcQERQRDhcUEhQaGBcbIjklIh8
 
 def render_member_event_card(member, group_name, joined, custom_welcome, avatar_bytes):
     from PIL import Image, ImageDraw, ImageOps, ImageFilter
-    W,H=1536,512
-    try:
-        raw=base64.b64decode(JOIN_LEAVE_BG_B64,validate=True)
-        background=Image.open(io.BytesIO(raw)).convert("RGB")
-        background=ImageOps.fit(background,(W,H),centering=(0.5,0.5)).filter(ImageFilter.GaussianBlur(12))
-        background=background.convert("RGBA")
-        tint=Image.new("RGBA",(W,H),(255,220,238,72))
-        background=Image.alpha_composite(background,tint)
-    except Exception:
-        background=Image.new("RGBA",(W,H),(255,220,236,255))
-        d=ImageDraw.Draw(background,"RGBA")
-        for x in range(-100,W+100,190):
-            for y in range(-40,H+80,150):
-                d.ellipse((x,y,x+42,y+42),fill=(255,160,205,80))
-                d.ellipse((x+12,y-8,x+52,y+32),fill=(255,160,205,80))
-    cx,cy= W//2,H//2
-    radius=220
-    avatar=None
+    import math
+    W, H = 1536, 512
+    # Distinct premium palettes for arrivals and departures; deliberately no text.
+    base = (19, 20, 48) if joined else (17, 27, 43)
+    accent = (255, 126, 190) if joined else (105, 190, 235)
+    im = Image.new("RGB", (W, H))
+    px = im.load()
+    for y in range(H):
+        for x in range(W):
+            t = (x / W) * 0.62 + (y / H) * 0.38
+            px[x,y] = (int(base[0] + 15*t), int(base[1] + 10*t), int(base[2] + 22*t))
+    background = im.convert("RGBA")
+    # Soft light blooms and elegant bokeh.
+    glow = Image.new("RGBA", (W,H), (0,0,0,0))
+    gd = ImageDraw.Draw(glow)
+    gd.ellipse((-250,-250,600,600), fill=(*accent,58))
+    gd.ellipse((950,-260,1780,560), fill=(118,105,255,48))
+    gd.ellipse((470,100,1080,700), fill=(*accent,22))
+    background = Image.alpha_composite(background, glow.filter(ImageFilter.GaussianBlur(95)))
+    d = ImageDraw.Draw(background)
+    # Architectural framing, not a text banner.
+    d.rounded_rectangle((22,22,W-22,H-22), radius=48, outline=(*accent,145), width=3)
+    d.rounded_rectangle((40,40,W-40,H-40), radius=38, outline=(255,255,255,28), width=2)
+    for x,y,r in [(145,115,5),(270,365,3),(1285,120,4),(1390,365,5),(1080,80,3),(460,430,4)]:
+        d.ellipse((x-r,y-r,x+r,y+r), fill=(*accent,150))
+    # Decorative orbit arcs around the centered profile picture.
+    cx, cy, radius = W//2, H//2, 198
+    d.ellipse((cx-radius-34,cy-radius-34,cx+radius+34,cy+radius+34), outline=(*accent,95), width=3)
+    d.arc((cx-radius-52,cy-radius-52,cx+radius+52,cy+radius+52), 205, 335, fill=(255,255,255,115), width=4)
+    d.arc((cx-radius-52,cy-radius-52,cx+radius+52,cy+radius+52), 25, 155, fill=(*accent,180), width=4)
+    avatar = None
     if avatar_bytes:
         try:
-            avatar=Image.open(io.BytesIO(avatar_bytes)).convert("RGB")
-            avatar=ImageOps.fit(avatar,(radius*2,radius*2),centering=(0.5,0.35))
+            avatar = Image.open(io.BytesIO(avatar_bytes)).convert("RGB")
+            avatar = ImageOps.fit(avatar, (radius*2,radius*2), centering=(0.5,0.35))
         except Exception:
-            avatar=None
+            avatar = None
     if avatar is None:
-        avatar=Image.new("RGB",(radius*2,radius*2),(255,211,231))
-        draw=ImageDraw.Draw(avatar)
-        draw.ellipse((radius-55,radius-55,radius+55,radius+55),outline=(190,90,145),width=12)
-        draw.arc((radius-105,radius-5,radius+105,radius+185),180,360,fill=(190,90,145),width=14)
-    mask=Image.new("L",(radius*2,radius*2),0)
+        avatar = Image.new("RGB",(radius*2,radius*2),(38,43,78))
+        ad = ImageDraw.Draw(avatar)
+        ad.ellipse((radius-55,radius-105,radius+55,radius+5), fill=(*accent,))
+        ad.rounded_rectangle((radius-105,radius+12,radius+105,radius+210), radius=75, fill=(*accent,))
+    # Multi-ring avatar frame with soft shadow.
+    mask = Image.new("L",(radius*2,radius*2),0)
     ImageDraw.Draw(mask).ellipse((0,0,radius*2-1,radius*2-1),fill=255)
-    # A centered circular profile photo is the only foreground element.
-    frame=Image.new("RGBA",(radius*2+28,radius*2+28),(0,0,0,0))
-    ImageDraw.Draw(frame).ellipse((0,0,radius*2+27,radius*2+27),fill=(255,255,255,245))
-    frame.paste(avatar,(14,14),mask)
-    background.alpha_composite(frame,(cx-radius-14,cy-radius-14))
+    shadow = Image.new("RGBA",(radius*2+90,radius*2+90),(0,0,0,0))
+    ImageDraw.Draw(shadow).ellipse((12,12,radius*2+78,radius*2+78),fill=(0,0,0,125))
+    shadow = shadow.filter(ImageFilter.GaussianBlur(18))
+    background.alpha_composite(shadow,(cx-radius-45,cy-radius-35))
+    frame = Image.new("RGBA",(radius*2+32,radius*2+32),(0,0,0,0))
+    fd = ImageDraw.Draw(frame)
+    fd.ellipse((0,0,radius*2+31,radius*2+31), fill=(245,247,255,255))
+    fd.ellipse((5,5,radius*2+26,radius*2+26), fill=(*accent,255))
+    frame.paste(avatar,(16,16),mask)
+    background.alpha_composite(frame,(cx-radius-16,cy-radius-16))
+    # Small polished glints on the orbit.
+    d = ImageDraw.Draw(background)
+    d.ellipse((cx-radius-42,cy-12,cx-radius-24,cy+6), fill=(255,255,255,220))
+    d.ellipse((cx+radius+24,cy+6,cx+radius+42,cy+24), fill=(*accent,230))
     return background.convert("RGB")
 
 async def bot_membership_changed(update, ctx):
