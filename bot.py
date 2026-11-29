@@ -1265,18 +1265,25 @@ async def url_command(update, ctx):
     msg = update.effective_message
     if not msg:
         return
-    source = msg.reply_to_message
-    if not source:
-        return await msg.reply_text(small_caps_html("Image par reply karke /url bhejo."))
+
+    # Works both when /url is sent as a reply to an image and
+    # when /url is attached as a caption to an image message.
+    source = msg.reply_to_message or msg
     image_file = None
     filename = "image.jpg"
     mime_type = "image/jpeg"
+
     if source.photo:
         image_file = source.photo[-1]
     elif source.document and (source.document.mime_type or "").startswith("image/"):
         image_file = source.document
         filename = source.document.file_name or filename
         mime_type = source.document.mime_type or mime_type
+
+    if not image_file:
+        return await msg.reply_text(
+            small_caps_html("Kisi image par reply karke /url bhejo, ya image ke caption mein /url likho.")
+        )
     if not image_file:
         return await msg.reply_text(small_caps_html("Reply kiya gaya message image hona chahiye."))
     api_key = os.getenv("FREEIMAGE_API_KEY", "").strip()
