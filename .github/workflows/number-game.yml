@@ -1,0 +1,19 @@
+name: Disha automatic number game
+
+on:
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+
+jobs:
+  start-number-game:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger automatic game in all registered groups
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          test -n "$CRON_SECRET" || { echo "Missing CRON_SECRET repository secret"; exit 1; }
+          curl --fail --silent --show-error \
+            -H "Authorization: Bearer $CRON_SECRET" \
+            "https://aadi-ai-chatbot.vercel.app/api/cron"
