@@ -1199,22 +1199,38 @@ def render_member_event_card(member, group_name, joined, custom_welcome, avatar_
     heading="WELCOME TO THE GROUP" if joined else "GOODBYE, TAKE CARE!"
     draw.text((600,78),heading,font=font(42,True),fill=(165,55,112,255))
     draw.rounded_rectangle((600,140,1418,145),radius=3,fill=(245,155,195,220))
+    # Make the member name the most prominent text so it remains readable
+    # in Telegram's small photo previews. Shrink long names to fit the card.
+    member_name=member.full_name or "Unknown member"
+    name_font=font(42,True)
+    while name_font.size>22 and draw.textbbox((0,0),member_name,font=name_font)[2]>800:
+        name_font=font(name_font.size-2,True)
+    if draw.textbbox((0,0),member_name,font=name_font)[2]>800:
+        while member_name and draw.textbbox((0,0),member_name+"…",font=name_font)[2]>800:
+            member_name=member_name[:-1]
+        member_name=member_name.rstrip()+"…"
+    draw.text((610,158),member_name,font=name_font,fill=(80,48,70,255))
     details=[
-        ("NAME",(member.full_name or "Unknown member")),
         ("USERNAME",("@"+member.username) if member.username else "Not set"),
         ("USER ID",str(member.id)),
         ("GROUP",group_name or "Group"),
     ]
-    y=170
+    y=235
     for label,value in details:
         value=str(value)
-        if len(value)>43: value=value[:40]+"…"
+        value_font=font(24,True)
+        while value_font.size>18 and draw.textbbox((0,0),value,font=value_font)[2]>600:
+            value_font=font(value_font.size-1,True)
+        if draw.textbbox((0,0),value,font=value_font)[2]>600:
+            while value and draw.textbbox((0,0),value+"…",font=value_font)[2]>600:
+                value=value[:-1]
+            value=value.rstrip()+"…"
         draw.text((610,y),label,font=font(18,True),fill=(190,105,150,255))
-        draw.text((810,y-5),value,font=font(25,True),fill=(80,48,70,255))
-        y+=57
+        draw.text((810,y-4),value,font=value_font,fill=(80,48,70,255))
+        y+=52
     footer=(custom_welcome or "Glad to have you here!") if joined else "Thanks for being part of the group!"
     if len(footer)>58: footer=footer[:55]+"…"
-    draw.text((610,414),footer,font=font(22,True),fill=(170,75,125,255))
+    draw.text((610,425),footer,font=font(22,True),fill=(170,75,125,255))
     draw.text((1310,444),"DISHA",font=font(15,True),fill=(190,105,150,190))
     return background.convert("RGB")
 
