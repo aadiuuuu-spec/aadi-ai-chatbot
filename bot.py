@@ -1508,6 +1508,39 @@ def replied_user(update):
     m=update.effective_message
     return m.reply_to_message.from_user if m and m.reply_to_message else None
 
+async def resolve_group_target(update, ctx, args=None):
+    """Resolve a moderation target from a reply, numeric ID, or a known group username."""
+    user = replied_user(update)
+    if user and user.id != ctx.bot.id:
+        return user
+    values = list(args or [])
+    if not values:
+        return None
+    raw = values[0].strip()
+    if raw.isdigit():
+        try:
+            return (await ctx.bot.get_chat_member(update.effective_chat.id, int(raw))).user
+        except Exception:
+            return None
+    if raw.startswith("@"):
+        username = raw[1:].lower()
+        if username == OWNER_USERNAME.lstrip("@").lower():
+            try:
+                return (await ctx.bot.get_chat_member(update.effective_chat.id, OWNER_ID)).user
+            except Exception:
+                return None
+        try:
+            with conn() as db:
+                row = db.execute(
+                    "SELECT user_id FROM group_members WHERE chat_id=? AND lower(username)=?",
+                    (update.effective_chat.id, username)
+                ).fetchone()
+            if row:
+                return (await ctx.bot.get_chat_member(update.effective_chat.id, int(row["user_id"]))).user
+        except Exception:
+            log.exception("Could not resolve moderation username %s", raw)
+    return None
+
 PROTECTED_MODERATION_REPLIES = {
     "ban": "𝐏𝐀𝐏𝐀 𝐊𝐎 𝐁𝐀𝐍 𝐊𝐀𝐑𝐄𝐆𝐀? 𝐂𝐇𝐀𝐋 𝐇𝐀𝐓𝐓!",
     "kick": "𝐊𝐈𝐂𝐊 𝐊𝐀𝐑𝐄𝐆𝐀? 𝐀𝐁 𝐈𝐓𝐍𝐀 𝐁𝐀𝐃𝐀 𝐇𝐎 𝐆𝐀𝐘𝐀 𝐓𝐔 𝐁𝐄𝐓𝐀?",
@@ -1674,8 +1707,10 @@ async def group_tools(update,ctx):
     cmd=msg.text.split()[0].split("@")[0].lstrip("/").lower() if msg and msg.text else ""
     args=ctx.args or []
     target_user=replied_user(update)
-    if target_user and target_user.id == ctx.bot.id and not args:
+    if target_user and target_user.id == ctx.bot.id:
         target_user=None
+    if cmd in {"ban","mute","unmute","warn","warnings","resetwarns","promote","demote","unban"} and not target_user:
+        target_user=await resolve_group_target(update,ctx,args)
     reason_line=moderation_reason_line(moderation_reason(update,ctx,cmd))
     if cmd in {"kick","ban","unban","mute","unmute","warn","warnings","resetwarns","promote","demote","pin","unpin","purge","setrules","filters","delfilters","filterlist","addblacklist","removeblock","blocklist","approve","unapprove","setwelcome","delsetwelcome","endgame"}:
         if not await group_admin(update,ctx,require_bot_admin=cmd in {"kick","ban","unban","mute","unmute","promote","demote","pin","unpin","purge","approve","unapprove"}):
@@ -1683,7 +1718,7 @@ async def group_tools(update,ctx):
     if cmd in {"ban","mute","unmute","warn","promote","demote"} and not target_user:
         return await msg.reply_text(small_caps_html(
             "⚠️ <b>TARGET REQUIRED</b>\n"
-            "Reply to the target member's message and run this command again."),
+            "Reply to the member, use /command @username, or provide their Telegram user ID. Username lookup works for members Disha has seen in this group."),
             parse_mode="HTML")
     if cmd=="kick":
         # A bare /kick replying to Disha's own message is not a request to kick Disha.
@@ -1737,7 +1772,7 @@ async def group_tools(update,ctx):
             parse_mode="HTML")
     if cmd=="unban":
         uid=int(args[0]) if args and args[0].isdigit() else (target_user.id if target_user else None)
-        if not uid: return await msg.reply_text(small_caps_html("⚠️ <b>TARGET REQUIRED</b>\nReply to the member's message or provide a valid Telegram user ID."),parse_mode="HTML")
+        if not uid: return await msg.reply_text(small_caps_html("⚠️ <b>TARGET REQUIRED</b>\nReply to the member, provide a Telegram user ID, or use a known group @username."),parse_mode="HTML")
         if is_protected_moderation_target(uid,ctx.bot.id):
             return await msg.reply_text(small_caps_html(protected_moderation_reply("unban")))
         await ctx.bot.unban_chat_member(chat.id,uid,only_if_banned=True)
