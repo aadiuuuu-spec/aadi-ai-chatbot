@@ -640,7 +640,7 @@ async def number_guess(update, ctx):
         return await msg.reply_text(f"⌛ Game over. Secret number was {secret}. Next event will arrive automatically.")
     await msg.reply_text(f"❌ {guess} — {hint}\n🎯 Now between {low} and {high}\n{left} guesses left for you")
 
-async def send_auto_number_games(bot):
+async def send_auto_number_games(bot, force=False):
     now=time.time()
     bucket=int(now//1800)
     with conn() as c:
@@ -648,18 +648,22 @@ async def send_auto_number_games(bot):
     for row in groups:
         chat_id=row["chat_id"]
         key="number_game_bucket"
-        if group_state(chat_id,key)==str(bucket):
+        if not force and group_state(chat_id,key)==str(bucket):
             continue
         secret=random.randint(100,999)
         with conn() as c:
             c.execute("INSERT INTO number_games(chat_id,secret,low,high,guesses_left,created_at) VALUES(?,?,?,?,?,?) ON CONFLICT(chat_id) DO UPDATE SET secret=excluded.secret,low=excluded.low,high=excluded.high,guesses_left=excluded.guesses_left,created_at=excluded.created_at",
                       (chat_id,secret,100,999,12,now))
-        group_state(chat_id,key,str(bucket),True)
         try:
             await bot.send_message(chat_id,
-                "🎁 NEW EVENT DROPPED\n\nGuess the secret 3-digit number to win 2,400 coins.\n\nRange: 100–999\nGuesses: 12\n\nSend /g 345 to play.")
+                "🎁 NEW EVENT DROPPED\\n\\nGuess the secret 3-digit number to win 2,400 coins.\\n\\nRange: 100–999\\nGuesses: 12\\n\\nSend /g 345 to play.")
         except Exception:
+            with conn() as c:
+                c.execute("DELETE FROM number_games WHERE chat_id=? AND created_at=?", (chat_id,now))
             log.exception("Could not send automatic number game to group %s",chat_id)
+            continue
+        # Save the cooldown only after Telegram confirms successful delivery.
+        group_state(chat_id,key,str(bucket),True)
 
 async def profile(update,ctx):
     r=touch(update.effective_user)
