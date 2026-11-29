@@ -1140,98 +1140,43 @@ async def sticker_reply(update,ctx):
 JOIN_LEAVE_BG_B64 = "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDABcQERQRDhcUEhQaGBcbIjklIh8fIkYyNSk5UkhXVVFIUE5bZoNvW2F8Yk5QcptzfIeLkpSSWG2grJ+OqoOPko3/2wBDARgaGiIeIkMlJUONXlBejY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY3/wAARCABQAQADASIAAhEBAxEB/8QAGQABAQEBAQEAAAAAAAAAAAAAAQACAwG/8QAIxABAQEAAgEEAgMBAAAAAAAAAAECAxExEiEyQSJRE4GRcf/EABcBAQEBAQAAAAAAAAAAAAAAAAABAgP/xAAZEQEBAQEBAQAAAAAAAAAAAAAAARECEkH/2gAMAwEAAhEDEQA/APpaDQw6gECig1rExZ+XlV3B6O+P1duX1272zP4TuzS5dXOPTnPU/Yk6rzggdQkhQkhUkgSSBEICQhCQRC0yYI1DAYjJhEIy0c+YzGs+YM1mggVVlqsjUSz1dfl4FFVXfOprfU8SOd5bnvNnf0592eL0yJOIgQOgSAqSQqSQJJAkkBQMEJBEJDG+bPHrM1L1fv6EdYYIxvWresX3GXYsY13Pfz9txEpaz5jMaz8p/wBGKykhWQaBqAU0UUVlqhWgy1WRUCBUkhUkgSSBJIEYDBCoiIR6JqXsxddkSuGd6zy+jMvTWNb13qZt7vs3xzvd1/ixfTy3P1VXVwZ5Jda5dT38SfT0Mxplzt0xrPyjLWflBmiggBWWqyNAU0UUAiq0Ky0yKgQKklPIq6vXfS6t8R6F4XGPTzo6veqEbSSBGAiEgiEiGCLM6v8AS9Hd7++yRloxlqIhaz5jLWfMGaAQAoHLv+PjuurevqM8fJnlxNZ/z9DWfTRVvXpjGbqe2v6qq0KRRoAgUUGgVJIVvG+va+Fvk79p4YRrPmJJI0kkoUiIiCITAUQwwQwZLUZaglMaz5jLWflBmv/Z"
 
 def render_member_event_card(member, group_name, joined, custom_welcome, avatar_bytes):
-    from PIL import Image, ImageDraw, ImageFont, ImageOps, ImageFilter
+    from PIL import Image, ImageDraw, ImageOps, ImageFilter
     W,H=1536,512
     try:
         raw=base64.b64decode(JOIN_LEAVE_BG_B64,validate=True)
         background=Image.open(io.BytesIO(raw)).convert("RGB")
-        # The supplied bow wallpaper is portrait; make a wide banner without
-        # cropping away the pattern or stretching it out of proportion.
-        tile=ImageOps.fit(background,(W//5,H),centering=(0.5,0.5))
-        canvas=ImageOps.fit(background,(W,H),centering=(0.5,0.5)).filter(ImageFilter.GaussianBlur(14))
-        for n in range(5):
-            panel=tile.transpose(Image.Transpose.FLIP_LEFT_RIGHT) if n%2 else tile
-            x=n*(W//5)
-            canvas.paste(Image.blend(canvas.crop((x,0,x+W//5,H)),panel,0.30),(x,0))
-        background=canvas.convert("RGBA")
+        background=ImageOps.fit(background,(W,H),centering=(0.5,0.5)).filter(ImageFilter.GaussianBlur(12))
+        background=background.convert("RGBA")
+        tint=Image.new("RGBA",(W,H),(255,220,238,72))
+        background=Image.alpha_composite(background,tint)
     except Exception:
-        # Never fall back to plain text: keep a designed pink card available
-        # even if an embedded wallpaper is damaged.
         background=Image.new("RGBA",(W,H),(255,220,236,255))
         d=ImageDraw.Draw(background,"RGBA")
         for x in range(-100,W+100,190):
             for y in range(-40,H+80,150):
                 d.ellipse((x,y,x+42,y+42),fill=(255,160,205,80))
                 d.ellipse((x+12,y-8,x+52,y+32),fill=(255,160,205,80))
-                d.line((x+20,y+34,x+6,y+65),fill=(255,160,205,120),width=5)
-                d.line((x+20,y+34,x+35,y+65),fill=(255,160,205,120),width=5)
-    draw=ImageDraw.Draw(background,"RGBA")
-    def font(size,bold=False):
-        paths=(
-            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-            "DejaVuSans-Bold.ttf" if bold else "DejaVuSans.ttf",
-        )
-        for path in paths:
-            try: return ImageFont.truetype(path,size)
-            except Exception: pass
-        return ImageFont.load_default()
-    # Soft glass panel and profile frame, matching the sample banner layout.
-    draw.rounded_rectangle((540,42,1485,470),radius=48,fill=(255,248,253,218),outline=(255,255,255,245),width=6)
-    cx,cy,r=275,256,190
-    draw.ellipse((cx-r-13,cy-r-13,cx+r+13,cy+r+13),fill=(255,112,185,255),outline=(255,255,255,255),width=12)
+    cx,cy= W//2,H//2
+    radius=220
     avatar=None
     if avatar_bytes:
         try:
             avatar=Image.open(io.BytesIO(avatar_bytes)).convert("RGB")
-            avatar=ImageOps.fit(avatar,(r*2,r*2),centering=(0.5,0.35))
+            avatar=ImageOps.fit(avatar,(radius*2,radius*2),centering=(0.5,0.35))
         except Exception:
             avatar=None
     if avatar is None:
-        avatar=Image.new("RGB",(r*2,r*2),(255,211,231))
-        ad=ImageDraw.Draw(avatar)
-        initials="".join(part[0] for part in (member.full_name or "M").split()[:2]).upper()
-        ad.text((r,r),initials,font=font(86,True),fill=(145,45,100),anchor="mm")
-    mask=Image.new("L",(r*2,r*2),0)
-    ImageDraw.Draw(mask).ellipse((0,0,r*2-1,r*2-1),fill=255)
-    background.paste(avatar,(cx-r,cy-r),mask)
-    draw=ImageDraw.Draw(background,"RGBA")
-    draw.ellipse((cx-r,cy-r,cx+r,cy+r),outline=(255,255,255,255),width=10)
-    heading="WELCOME TO THE GROUP" if joined else "GOODBYE, TAKE CARE!"
-    draw.text((600,78),heading,font=font(42,True),fill=(165,55,112,255))
-    draw.rounded_rectangle((600,140,1418,145),radius=3,fill=(245,155,195,220))
-    # Make the member name the most prominent text so it remains readable
-    # in Telegram's small photo previews. Shrink long names to fit the card.
-    member_name=member.full_name or "Unknown member"
-    name_font=font(42,True)
-    while name_font.size>22 and draw.textbbox((0,0),member_name,font=name_font)[2]>800:
-        name_font=font(name_font.size-2,True)
-    if draw.textbbox((0,0),member_name,font=name_font)[2]>800:
-        while member_name and draw.textbbox((0,0),member_name+"…",font=name_font)[2]>800:
-            member_name=member_name[:-1]
-        member_name=member_name.rstrip()+"…"
-    draw.text((610,158),member_name,font=name_font,fill=(80,48,70,255))
-    details=[
-        ("USERNAME",("@"+member.username) if member.username else "Not set"),
-        ("USER ID",str(member.id)),
-        ("GROUP",group_name or "Group"),
-    ]
-    y=235
-    for label,value in details:
-        value=str(value)
-        value_font=font(24,True)
-        while value_font.size>18 and draw.textbbox((0,0),value,font=value_font)[2]>600:
-            value_font=font(value_font.size-1,True)
-        if draw.textbbox((0,0),value,font=value_font)[2]>600:
-            while value and draw.textbbox((0,0),value+"…",font=value_font)[2]>600:
-                value=value[:-1]
-            value=value.rstrip()+"…"
-        draw.text((610,y),label,font=font(18,True),fill=(190,105,150,255))
-        draw.text((810,y-4),value,font=value_font,fill=(80,48,70,255))
-        y+=52
-    footer=(custom_welcome or "Glad to have you here!") if joined else "Thanks for being part of the group!"
-    if len(footer)>58: footer=footer[:55]+"…"
-    draw.text((610,425),footer,font=font(22,True),fill=(170,75,125,255))
-    draw.text((1310,444),"DISHA",font=font(15,True),fill=(190,105,150,190))
+        avatar=Image.new("RGB",(radius*2,radius*2),(255,211,231))
+        draw=ImageDraw.Draw(avatar)
+        draw.ellipse((radius-55,radius-55,radius+55,radius+55),outline=(190,90,145),width=12)
+        draw.arc((radius-105,radius-5,radius+105,radius+185),180,360,fill=(190,90,145),width=14)
+    mask=Image.new("L",(radius*2,radius*2),0)
+    ImageDraw.Draw(mask).ellipse((0,0,radius*2-1,radius*2-1),fill=255)
+    # A centered circular profile photo is the only foreground element.
+    frame=Image.new("RGBA",(radius*2+28,radius*2+28),(0,0,0,0))
+    ImageDraw.Draw(frame).ellipse((0,0,radius*2+27,radius*2+27),fill=(255,255,255,245))
+    frame.paste(avatar,(14,14),mask)
+    background.alpha_composite(frame,(cx-radius-14,cy-radius-14))
     return background.convert("RGB")
 
 async def member_left(update, ctx):
