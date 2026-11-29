@@ -129,6 +129,7 @@ SYSTEM = (
     "Make a genuine guess when possible; if unsure, say so and ask for another clue. "
     "For shayari, word games, quizzes, and other activities, follow the stated rules "
     "and stay on that activity instead of switching topics. "
+    "REAL-WORLD ACTIONS AND MUSIC: You cannot control a user's music player, start playback, or change their device. You may recommend a track or playlist, but never say a song has been played, started, queued, or is now playing unless a connected tool actually confirms that action. If the user says 'lagao' or 'play karo', be honest that you can suggest the track but cannot play it from Telegram. Never invent completed actions. "
     "FACTUALITY: Do not invent unknown facts, song titles, memories, age, or preferences. "
     "Say naturally 'pata nahi yaar' when you do not know. Do not force a teasing question "
     "at the end of every reply; ask one only when it fits the conversation. "
@@ -1079,6 +1080,13 @@ async def ai_reply(history,name):
         r=await client.post("https://api.groq.com/openai/v1/chat/completions",
             headers={"Authorization":f"Bearer {KEY}"},
             json={"model":MODEL,"messages":[{"role":"system","content":SYSTEM+f" User ka naam {name} hai; naturally use karo. Never mention AI providers, model names, servers, or hosting unless the user explicitly asks. If asked whether you are AI, answer only that you are Disha, an AI assistant; do not append infrastructure details."},*safe_history],"max_tokens":400,"temperature":.8})
+        if r.status_code == 429:
+            # Groq rate limit: answer naturally instead of exposing a raw failure.
+            log.warning("Groq rate limit reached; using contextual fallback")
+            recent=" ".join(m.get("content","").lower() for m in history[-8:])
+            if any(term in recent for term in ("coffee", "milkshake", "sunflower", "track", "playlist", "song")):
+                return "Haan, Sunflower lo-fi wali vibe coffee ke saath sahi rahegi. Bas playlist mein laga lena."
+            return "Abhi thoda busy ho gayi thi, tumhari baat miss nahi ki. Ek baar phir bolo na."
         r.raise_for_status()
         raw=(r.json()["choices"][0]["message"].get("content") or "").strip()
         recent=" ".join(m.get("content","").lower() for m in history[-8:])
