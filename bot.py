@@ -15,13 +15,18 @@ def small_caps_html(value):
         "a":"ᴀ","b":"ʙ","c":"ᴄ","d":"ᴅ","e":"ᴇ","f":"ғ","g":"ɢ","h":"ʜ","i":"ɪ","j":"ᴊ","k":"ᴋ","l":"ʟ","m":"ᴍ","n":"ɴ","o":"ᴏ","p":"ᴘ","q":"ǫ","r":"ʀ","s":"s","t":"ᴛ","u":"ᴜ","v":"ᴠ","w":"ᴡ","x":"x","y":"ʏ","z":"ᴢ"
     }.items()}
     def format_text(part):
-        # Keep slash commands in ordinary Latin font; normalize any existing small-caps command names.
-        chunks = re.split(r'(/[^\s<>]+)', part)
-        return "".join(
-            chunk.translate(str.maketrans(command_reverse))
-            if chunk.startswith("/") else chunk.translate(SMALL_CAPS_MAP)
-            for chunk in chunks
-        )
+        # Protect every slash-command token before applying small-caps to surrounding text.
+        commands = []
+        def hold_command(match):
+            command = match.group(0).translate(str.maketrans(command_reverse))
+            marker = chr(0xE000 + len(commands))
+            commands.append(command)
+            return marker
+        protected = re.sub(r'/[^\\s<>]+', hold_command, part)
+        formatted_part = protected.translate(SMALL_CAPS_MAP)
+        for index, command in enumerate(commands):
+            formatted_part = formatted_part.replace(chr(0xE000 + index), command)
+        return formatted_part
     formatted = "".join(part if (part.startswith("<") or part.startswith("&") or part.startswith("http://") or part.startswith("https://")) else format_text(part) for part in parts)
     return f"<blockquote>{formatted}</blockquote>"
 
