@@ -1221,7 +1221,7 @@ async def vision_ask(raw,mime):
         r=await client.post("https://api.groq.com/openai/v1/chat/completions",
             headers={"Authorization":f"Bearer {KEY}"},
             json={"model":VISION_MODEL,"max_tokens":100,"temperature":.2,"messages":[{"role":"user","content":[
-                {"type":"text","text":"Identify the fictional character in this image. Reply in concise Roman Hinglish, maximum 1-2 short lines. If recognized, give only: Character name — series/game. If not recognized, say: \"Character identify nahi ho raha; shayad original/AI art hai.\" Do not give visual analysis, art-style commentary, comparisons, long explanations, or guesses presented as facts. If the image shows a real person, do not identify them; briefly say you cannot identify real people."},
+                {"type":"text","text":"Identify the fictional character in this image. Output ONLY two lines in this exact format: NAME: [character name]\\nANIME: [anime, manga, or game title]. Keep it brief. If you cannot confidently identify the character or series, output exactly: UNKNOWN. Do not include explanations, visual analysis, art-style commentary, comparisons, or guesses presented as facts. If the image shows a real person, output UNKNOWN; do not identify real people."},
                 {"type":"image_url","image_url":{"url":f"data:{mime};base64,{base64.b64encode(raw).decode()}"}}
             ]}]})
         r.raise_for_status(); return r.json()["choices"][0]["message"].get("content","").strip()
@@ -1247,7 +1247,17 @@ async def waifu(update,ctx):
         return await msg.reply_text(small_caps_html("Image analysis abhi fail hua. Dobara try karo."))
     try: await wait.delete()
     except Exception: pass
-    await ctx.bot.send_message(update.effective_chat.id,"💖 "+answer[:3500],reply_to_message_id=target_msg.message_id)
+    match = re.fullmatch(r"\\s*NAME:\\s*(.+?)\\s*\\nANIME:\\s*(.+?)\\s*", answer, flags=re.IGNORECASE | re.DOTALL)
+    if match:
+        character_name = html.escape(match.group(1).strip()[:120])
+        anime_name = html.escape(match.group(2).strip()[:160])
+        result = (
+            "<blockquote>💖 <b>ɴᴀᴍᴇ</b> - " + character_name
+            + "\\n<b>ᴀɴɪᴍᴇ</b> - " + anime_name + "</blockquote>"
+        )
+    else:
+        result = "<blockquote>💖 Character identify nahi ho raha.</blockquote>"
+    await ctx.bot.send_message(update.effective_chat.id,result,parse_mode=ParseMode.HTML,reply_to_message_id=target_msg.message_id)
 
 
 
