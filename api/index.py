@@ -6,7 +6,7 @@ import os
 from fastapi import FastAPI, Header, HTTPException, Request
 from telegram import Update
 
-from bot import build_application, set_disha_commands
+from bot import build_application, set_disha_commands, remember_active_group
 
 # Avoid logging Telegram API request URLs, which contain the bot token.
 logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -51,6 +51,7 @@ async def telegram_webhook(
         payload = await request.json()
         tg_app = await get_telegram_app()
         update = Update.de_json(payload, tg_app.bot)
+        remember_active_group(update.effective_chat)
         await tg_app.process_update(update)
     except HTTPException:
         raise
