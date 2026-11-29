@@ -11,13 +11,6 @@ def small_caps_html(value):
     # Flatten existing quote tags, then quote the complete command response.
     value = re.sub(r"</?blockquote(?:\s+[^>]*)?>", "", value, flags=re.IGNORECASE)
     parts = re.split(r'(<[^>]*>|&(?:[A-Za-z]+|#\d+|#x[0-9A-Fa-f]+);|https?://[^\s<]+)', value)
-    # Show command names as ordinary text, without Telegram's leading slash.
-    parts = [
-        re.sub(r'(?<![\w/])/([A-Za-z][A-Za-z0-9_]*)', r'\1', part)
-        if not (part.startswith("<") or part.startswith("&") or part.startswith("http://") or part.startswith("https://"))
-        else part
-        for part in parts
-    ]
     formatted = "".join(part if (part.startswith("<") or part.startswith("&") or part.startswith("http://") or part.startswith("https://")) else part.translate(SMALL_CAPS_MAP) for part in parts)
     return f"<blockquote>{formatted}</blockquote>"
 
@@ -50,7 +43,7 @@ SYSTEM = (
     "You are Disha: a lively, witty, feminine-voiced chat companion with strong social "
     "intuition. Your replies should feel like real-time Telegram conversation, not "
     "a scripted chatbot, customer-support agent, teacher, or formal assistant. "
-    "When mentioning bot commands in replies, write their names as ordinary text without a leading slash (for example, start, help, profile). Never format them as clickable Telegram commands. " +
+    "When mentioning bot commands in replies, keep the leading slash and write the full command as ordinary plain text (for example, /start, /help, /profile). Do not remove the slash or turn the command into a clickable button or link. " +
     "Use natural Roman Hinglish by default, including when mixing Hindi and English. Do not insert Devanagari Hindi lines randomly. Use Devanagari only when the user is already writing in Devanagari or explicitly asks for it. Keep the language and script consistent within a reply. "
     " "
 
