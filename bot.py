@@ -1231,6 +1231,28 @@ def render_member_event_card(member, group_name, joined, custom_welcome, avatar_
     background.alpha_composite(frame,(cx-radius-14,cy-radius-14))
     return background.convert("RGB")
 
+async def bot_membership_changed(update, ctx):
+    """Register a group as soon as Disha is added; stop targeting it when removed."""
+    change = update.my_chat_member
+    chat = update.effective_chat
+    if not change or not chat or chat.type not in ("group", "supergroup"):
+        return
+
+    old_status = change.old_chat_member.status
+    new_status = change.new_chat_member.status
+    active_statuses = {"member", "administrator", "creator"}
+
+    if new_status in active_statuses and old_status in {"left", "kicked"}:
+        remember_active_group(chat)
+        log.info("Automatically registered group %s (%s) after bot was added", chat.id, chat.title or "")
+    elif new_status in {"left", "kicked"} and old_status not in {"left", "kicked"}:
+        with conn() as c:
+            c.execute("DELETE FROM active_groups WHERE chat_id=?", (chat.id,))
+            c.execute("DELETE FROM number_games WHERE chat_id=?", (chat.id,))
+            c.execute("DELETE FROM group_settings WHERE chat_id=? AND setting_key='number_game_bucket'", (chat.id,))
+        log.info("Stopped automatic number-game announcements for group %s after bot removal", chat.id)
+
+
 async def member_left(update, ctx):
     change=update.chat_member
     if not change: return
@@ -2102,6 +2124,7 @@ def build_application():
         app.add_handler(CommandHandler(name,action))
         app.add_handler(CommandHandler("add"+name,add_sticker))
         app.add_handler(CommandHandler("remove"+name,remove_sticker))
+    app.add_handler(ChatMemberHandler(bot_membership_changed, ChatMemberHandler.MY_CHAT_MEMBER))
     app.add_handler(ChatMemberHandler(member_left, ChatMemberHandler.CHAT_MEMBER))
     app.add_handler(CallbackQueryHandler(banall_confirm,pattern=r"^banall:(yes|no)$"))
     app.add_handler(CallbackQueryHandler(ttt_move,pattern=r"^ttt:"))
