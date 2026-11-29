@@ -13,7 +13,7 @@ def small_caps_html(value):
     parts = re.split(r'(<[^>]*>|&(?:[A-Za-z]+|#\d+|#x[0-9A-Fa-f]+);|https?://[^\s<]+)', value)
     # Show command names as ordinary text, without Telegram's leading slash.
     parts = [
-        re.sub(r'(?<![\\w/])/([A-Za-z][A-Za-z0-9_]*)', r'\\1', part)
+        re.sub(r'(?<![\w/])/([A-Za-z][A-Za-z0-9_]*)', r'\1', part)
         if not (part.startswith("<") or part.startswith("&") or part.startswith("http://") or part.startswith("https://"))
         else part
         for part in parts
