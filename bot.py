@@ -16,7 +16,7 @@ def small_caps_html(value):
     }.items()}
     def format_text(part):
         # Keep slash commands in ordinary Latin font; normalize any existing small-caps command names.
-        chunks = re.split(r'(/[^ \\t\\n\\r<>]+)', part)
+        chunks = re.split(r'(/[^\s<>]+)', part)
         return "".join(
             chunk.translate(str.maketrans(command_reverse))
             if chunk.startswith("/") else chunk.translate(SMALL_CAPS_MAP)
