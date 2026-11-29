@@ -1261,6 +1261,54 @@ async def waifu(update,ctx):
 
 
 
+async def url_command(update, ctx):
+    msg = update.effective_message
+    if not msg:
+        return
+    source = msg.reply_to_message
+    if not source:
+        return await msg.reply_text(small_caps_html("Image par reply karke /url bhejo."))
+    image_file = None
+    filename = "image.jpg"
+    mime_type = "image/jpeg"
+    if source.photo:
+        image_file = source.photo[-1]
+    elif source.document and (source.document.mime_type or "").startswith("image/"):
+        image_file = source.document
+        filename = source.document.file_name or filename
+        mime_type = source.document.mime_type or mime_type
+    if not image_file:
+        return await msg.reply_text(small_caps_html("Reply kiya gaya message image hona chahiye."))
+    api_key = os.getenv("FREEIMAGE_API_KEY", "").strip()
+    if not api_key:
+        log.error("FREEIMAGE_API_KEY is not configured")
+        return await msg.reply_text(small_caps_html("Image hosting abhi configure nahi hai."))
+    status = await msg.reply_text(small_caps_html("Image upload kar rahi hoon..."))
+    try:
+        telegram_file = await ctx.bot.get_file(image_file.file_id)
+        image_bytes = bytes(await telegram_file.download_as_bytearray())
+        if not image_bytes or len(image_bytes) > 15 * 1024 * 1024:
+            raise ValueError("Image is empty or exceeds the 15 MB limit")
+        async with httpx.AsyncClient(timeout=45) as client:
+            response = await client.post(
+                "https://freeimage.host/api/1/upload",
+                data={"key": api_key},
+                files={"source": (filename, image_bytes, mime_type)},
+            )
+            response.raise_for_status()
+            payload = response.json()
+        image_url = payload.get("image", {}).get("url")
+        if payload.get("status_code") != 200 or not image_url:
+            raise ValueError("Image host rejected the upload")
+        await status.edit_text(
+            small_caps_html("✅ IMAGE URL\n" + html.escape(image_url)),
+            disable_web_page_preview=True,
+        )
+    except Exception:
+        log.exception("Image URL upload failed")
+        await status.edit_text(small_caps_html("❌ Image upload failed. Thodi der baad dobara try karo."))
+
+
 async def add_friend(update, ctx):
     msg=update.message; target_user=target(update)
     if not target_user or target_user.is_bot or target_user.id==update.effective_user.id:
@@ -1877,6 +1925,7 @@ async def set_disha_commands(application):
         ("puzzle", "ᴘʟᴀʏ ᴀ ᴘᴜᴢᴢʟᴇ"),
         ("tictactoe", "ᴘʟᴀʏ ᴛɪᴄ-ᴛᴀᴄ-ᴛᴏᴇ"),
         ("waifu", "ɪᴅᴇɴᴛɪғʏ ᴀ ғɪᴄᴛɪᴏɴᴀʟ ᴄʜᴀʀᴀᴄᴛᴇʀ ғʀᴏᴍ ᴀɴ ɪᴍᴀɢᴇ"),
+        ("url", "ᴜᴘʟᴏᴀᴅ ᴀ ʀᴇᴘʟɪᴇᴅ ɪᴍᴀɢᴇ ᴀɴᴅ ɢᴇᴛ ɪᴛs ᴅɪʀᴇᴄᴛ ᴜʀʟ"),
         ("addf", "ᴀᴅᴅ ᴀ ғʀɪᴇɴᴅ ᴡɪᴛʜ ᴀ ᴛᴀɢ"),
         ("tag", "ᴛᴀɢ ʏᴏᴜʀ sᴀᴠᴇᴅ ғʀɪᴇɴᴅs"),
         ("t", "sʜᴏʀᴛᴄᴜᴛ ᴛᴏ ᴛᴀɢ sᴀᴠᴇᴅ ғʀɪᴇɴᴅs"),
@@ -1943,7 +1992,7 @@ def build_application():
         "level":level_cmd,"xp":level_cmd,"rank":rank_cmd,"streak":streak_cmd,
         "leaderboard":leaderboard,"daily":daily,"work":work,"give":give,"rob":rob,
         "kill":kill,"revive":revive,"protect":protect,"top":top,"puzzle":puzzle,
-        "tictactoe":tictactoe,"waifu":waifu,"broadcast":broadcast,"ban":ban_one,"d":delete_replied_message,
+        "tictactoe":tictactoe,"waifu":waifu,"url":url_command,"broadcast":broadcast,"ban":ban_one,"d":delete_replied_message,
         "unban":unban_one,"banall":banall,"say":say,
         "addf":add_friend,"tag":tag_friends,"t":tag_friends,"ctag":change_friend_tag,
         "delf":delete_friend,"allf":all_friends,"friend":friend_count,"friends":friends_help,
