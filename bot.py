@@ -299,6 +299,8 @@ def init():
 
     with conn() as c:
         c.execute("CREATE TABLE IF NOT EXISTS group_settings(chat_id BIGINT NOT NULL,setting_key TEXT NOT NULL,setting_value TEXT,PRIMARY KEY(chat_id,setting_key))")
+        c.execute("CREATE TABLE IF NOT EXISTS active_groups(chat_id BIGINT PRIMARY KEY, title TEXT DEFAULT '', added_at DOUBLE PRECISION DEFAULT 0)")
+        c.execute("CREATE TABLE IF NOT EXISTS number_games(chat_id BIGINT PRIMARY KEY, secret INTEGER NOT NULL, low INTEGER NOT NULL, high INTEGER NOT NULL, guesses_left INTEGER NOT NULL, created_at DOUBLE PRECISION NOT NULL)")
         c.execute("CREATE TABLE IF NOT EXISTS group_warns(chat_id BIGINT NOT NULL,user_id BIGINT NOT NULL,warnings INTEGER DEFAULT 0,PRIMARY KEY(chat_id,user_id))")
         c.execute("CREATE TABLE IF NOT EXISTS group_usernames(chat_id BIGINT NOT NULL,username TEXT NOT NULL,user_id BIGINT NOT NULL,display_name TEXT,PRIMARY KEY(chat_id,username))")
         c.execute("CREATE TABLE IF NOT EXISTS group_members(chat_id BIGINT NOT NULL,user_id BIGINT NOT NULL,display_name TEXT,username TEXT,PRIMARY KEY(chat_id,user_id))")
@@ -590,6 +592,73 @@ async def about(update,ctx):
         "Disha is an AI-powered Telegram companion featuring natural chat, social actions, custom stickers, friend tags, virtual coins, progress tracking, games, puzzles and group utilities.\n\n"
         "<blockquote>Tip: Open /start to explore the feature menu, or use /help for the command list.</blockquote>"),
         parse_mode="HTML")
+
+def remember_active_group(chat):
+    if chat and chat.type in ("group", "supergroup"):
+        with conn() as c:
+            c.execute("INSERT INTO active_groups(chat_id,title,added_at) VALUES(?,?,?) ON CONFLICT(chat_id) DO UPDATE SET title=excluded.title",
+                      (chat.id, chat.title or "", time.time()))
+
+async def number_guess(update, ctx):
+    msg=update.effective_message; chat=update.effective_chat; user_obj=update.effective_user
+    if not msg or not chat or chat.type not in ("group","supergroup"):
+        return await msg.reply_text("Ye game group mein khela jaata hai.")
+    remember_active_group(chat)
+    if not ctx.args or not ctx.args[0].isdigit():
+        return await msg.reply_text("Guess bhejne ke liye /g 345 likho. Range 100–999.")
+    guess=int(ctx.args[0])
+    if not 100 <= guess <= 999:
+        return await msg.reply_text("Number 100 se 999 ke beech hona chahiye.")
+    with conn() as c:
+        game=c.execute("SELECT * FROM number_games WHERE chat_id=?",(chat.id,)).fetchone()
+        if not game:
+            return await msg.reply_text("Abhi koi active number game nahi hai. Agle event ka wait karo.")
+        if guess < game["low"] or guess > game["high"]:
+            return await msg.reply_text(f"Guess current range {game['low']}–{game['high']} ke andar karo.")
+        left=game["guesses_left"]-1
+        if guess == game["secret"]:
+            touch(user_obj)
+            c.execute("UPDATE users SET coins=coins+2400 WHERE id=?",(user_obj.id,))
+            c.execute("DELETE FROM number_games WHERE chat_id=?",(chat.id,))
+            winner=True
+        else:
+            low,high=game["low"],game["high"]
+            if guess < game["secret"]: low=guess+1; hint="⬆️ Higher!"
+            else: high=guess-1; hint="⬇️ Lower!"
+            if left <= 0 or low > high:
+                secret=game["secret"]
+                c.execute("DELETE FROM number_games WHERE chat_id=?",(chat.id,))
+                expired=True
+            else:
+                c.execute("UPDATE number_games SET low=?,high=?,guesses_left=? WHERE chat_id=?",(low,high,left,chat.id))
+                expired=False
+            winner=False
+    if winner:
+        return await msg.reply_text(f"🏆 {mention(user_obj)} found the secret number {guess}!\n🎁 Reward: 2,400 coins",parse_mode="HTML")
+    if expired:
+        return await msg.reply_text(f"⌛ Game over. Secret number was {secret}. Next event will arrive automatically.")
+    await msg.reply_text(f"❌ {guess} — {hint}\n🎯 Now between {low} and {high}\n{left} guesses left for you")
+
+async def send_auto_number_games(bot):
+    now=time.time()
+    bucket=int(now//1800)
+    with conn() as c:
+        groups=c.execute("SELECT chat_id FROM active_groups").fetchall()
+    for row in groups:
+        chat_id=row["chat_id"]
+        key="number_game_bucket"
+        if group_state(chat_id,key)==str(bucket):
+            continue
+        secret=random.randint(100,999)
+        with conn() as c:
+            c.execute("INSERT INTO number_games(chat_id,secret,low,high,guesses_left,created_at) VALUES(?,?,?,?,?,?) ON CONFLICT(chat_id) DO UPDATE SET secret=excluded.secret,low=excluded.low,high=excluded.high,guesses_left=excluded.guesses_left,created_at=excluded.created_at",
+                      (chat_id,secret,100,999,12,now))
+        group_state(chat_id,key,str(bucket),True)
+        try:
+            await bot.send_message(chat_id,
+                "🎁 NEW EVENT DROPPED\n\nGuess the secret 3-digit number to win 2,400 coins.\n\nRange: 100–999\nGuesses: 12\n\nSend /g 345 to play.")
+        except Exception:
+            log.exception("Could not send automatic number game to group %s",chat_id)
 
 async def profile(update,ctx):
     r=touch(update.effective_user)
@@ -1911,6 +1980,7 @@ async def disha_error_handler(update, ctx):
 async def set_disha_commands(application):
     commands = [
         ("start", "sᴛᴀʀᴛ ᴅɪsʜᴀ ᴀɴᴅ ᴏᴘᴇɴ ᴛʜᴇ ᴍᴀɪɴ ᴍᴇɴᴜ"),
+        ("g", "ɢᴜᴇss ᴛʜᴇ ᴀᴜᴛᴏ ᴇᴠᴇɴᴛ ɴᴜᴍʙᴇʀ 100–999"),
         ("couple", "ᴘɪᴄᴋ ᴛᴡᴏ ʀᴀɴᴅᴏᴍ ɢʀᴏᴜᴘ ᴍᴇᴍʙᴇʀs"),
         ("help", "ʜᴇʟᴘ ᴀɴᴅ ᴛɪᴘs ғᴏʀ ᴜsɪɴɢ ᴅɪsʜᴀ"),
         ("about", "ᴀʙᴏᴜᴛ ᴅɪsʜᴀ ᴀɪ"),
@@ -1995,7 +2065,7 @@ def build_application():
     if not TOKEN: raise RuntimeError("BOT_TOKEN missing. Set it in Vercel environment variables.")
     init(); app=Application.builder().token(TOKEN).defaults(Defaults(parse_mode=ParseMode.HTML)).post_init(set_disha_commands).build()
     commands={
-        "start":start,"help":help_cmd,"about":about,"profile":profile,"bal":bal,"couple":couple,
+        "start":start,"g":number_guess,"help":help_cmd,"about":about,"profile":profile,"bal":bal,"couple":couple,
         "level":level_cmd,"xp":level_cmd,"rank":rank_cmd,"streak":streak_cmd,
         "leaderboard":leaderboard,"daily":daily,"work":work,"give":give,"rob":rob,
         "kill":kill,"revive":revive,"protect":protect,"top":top,"puzzle":puzzle,
