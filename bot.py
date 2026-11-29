@@ -602,17 +602,17 @@ def remember_active_group(chat):
 async def number_guess(update, ctx):
     msg=update.effective_message; chat=update.effective_chat; user_obj=update.effective_user
     if not msg or not chat or chat.type not in ("group","supergroup"):
-        return await msg.reply_text("Ye game group mein khela jaata hai.")
+        return await msg.reply_text("This game is available in groups only.")
     remember_active_group(chat)
     if not ctx.args or not ctx.args[0].isdigit():
-        return await msg.reply_text("Guess bhejne ke liye /g 345 likho. Range 100–999.")
+        return await msg.reply_text("Usage: /g <number> | Enter a 3-digit number between 100 and 999. Example: /g 456")
     guess=int(ctx.args[0])
     if not 100 <= guess <= 999:
-        return await msg.reply_text("Number 100 se 999 ke beech hona chahiye.")
+        return await msg.reply_text("Invalid number. Please enter a 3-digit number between 100 and 999. Example: /g 456")
     with conn() as c:
         game=c.execute("SELECT * FROM number_games WHERE chat_id=?",(chat.id,)).fetchone()
         if not game:
-            return await msg.reply_text("Abhi koi active number game nahi hai. Agle event ka wait karo.")
+            return await msg.reply_text("No active number game in this group. Please wait for the next event announcement.")
         if guess < game["low"] or guess > game["high"]:
             return await msg.reply_text(f"Guess current range {game['low']}–{game['high']} ke andar karo.")
         left=game["guesses_left"]-1
