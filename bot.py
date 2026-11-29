@@ -528,7 +528,7 @@ HOT=("🔷 <b>DISHA — FEATURE OVERVIEW</b>\n\n"
      "<b>4. Virtual Economy</b>\nEarn coins with /daily and /work, check /bal, transfer coins with /give, and use the game features /rob and /protect.\n\n"
      "<b>5. Progress &amp; Rankings</b>\nEarn XP through activity, increase your level, maintain a daily streak, and compare progress using /rank, /level, /xp, /streak, /leaderboard and /top.\n\n"
      "<b>6. Games &amp; Puzzles</b>\nTry /puzzle or challenge a group member with /tictactoe.\n\n"
-     "<b>7. Image Recognition</b>\nUse /waifu with an image or reply to an image to ask for a likely fictional character and series. Results may be uncertain.\n\n"
+     "<b>7. Image Recognition</b>\nUse /waifu with an image or reply to an image to identify a fictional character and its anime, manga or game series. Recognizes fanart, 3D renders and alternate outfits; results may be uncertain.\n\n"
      "<b>8. Group Utilities</b>\nCheck administrators with /admin or /admins and send a report to admins with /report.\n\n"
      "<blockquote>Important: Coins, robbery, elimination, revival and protection are virtual game mechanics. They do not affect real accounts or people.</blockquote>")
 
@@ -1221,7 +1221,7 @@ async def vision_ask(raw,mime):
         r=await client.post("https://api.groq.com/openai/v1/chat/completions",
             headers={"Authorization":f"Bearer {KEY}"},
             json={"model":VISION_MODEL,"max_tokens":100,"temperature":.2,"messages":[{"role":"user","content":[
-                {"type":"text","text":"Identify the fictional character in this image. Output ONLY two lines in this exact format: NAME: [character name]\nANIME: [anime, manga, or game title]. Keep it brief. If you cannot confidently identify the character or series, output exactly: UNKNOWN. Do not include explanations, visual analysis, art-style commentary, comparisons, or guesses presented as facts. If the image shows a real person, output UNKNOWN; do not identify real people."},
+                {"type":"text","text":"Identify the fictional character in this image. Recognize characters from anime, manga, games and other published franchises even when shown in fanart, 3D renders, AI art, alternate outfits, unusual poses or stylized edits. Do not assume an image is an original character merely because its art style is 3D or contains garbled text/logos. Use character-specific visual clues and franchise knowledge. Example reference: Sunday is a character from Honkai: Star Rail; identify him as Sunday — Honkai: Star Rail when the visual evidence matches. Output ONLY two lines in this exact format: NAME: [character name]\nANIME: [anime, manga, or game title]. Keep it brief. If you cannot confidently identify the character or series, output exactly: UNKNOWN. Do not include explanations, visual analysis, art-style commentary, comparisons, or guesses presented as facts. If the image shows a real person, output UNKNOWN; do not identify real people."},
                 {"type":"image_url","image_url":{"url":f"data:{mime};base64,{base64.b64encode(raw).decode()}"}}
             ]}]})
         r.raise_for_status(); return r.json()["choices"][0]["message"].get("content","").strip()
@@ -1876,7 +1876,7 @@ async def set_disha_commands(application):
         ("top", "sᴇᴇ ᴛᴏᴘ ᴘʟᴀʏᴇʀs"),
         ("puzzle", "ᴘʟᴀʏ ᴀ ᴘᴜᴢᴢʟᴇ"),
         ("tictactoe", "ᴘʟᴀʏ ᴛɪᴄ-ᴛᴀᴄ-ᴛᴏᴇ"),
-        ("waifu", "ɢᴇᴛ ᴀ ʀᴀɴᴅᴏᴍ ᴡᴀɪғᴜ ɪᴍᴀɢᴇ"),
+        ("waifu", "ɪᴅᴇɴᴛɪғʏ ᴀ ғɪᴄᴛɪᴏɴᴀʟ ᴄʜᴀʀᴀᴄᴛᴇʀ ғʀᴏᴍ ᴀɴ ɪᴍᴀɢᴇ"),
         ("addf", "ᴀᴅᴅ ᴀ ғʀɪᴇɴᴅ ᴡɪᴛʜ ᴀ ᴛᴀɢ"),
         ("tag", "ᴛᴀɢ ʏᴏᴜʀ sᴀᴠᴇᴅ ғʀɪᴇɴᴅs"),
         ("t", "sʜᴏʀᴛᴄᴜᴛ ᴛᴏ ᴛᴀɢ sᴀᴠᴇᴅ ғʀɪᴇɴᴅs"),
