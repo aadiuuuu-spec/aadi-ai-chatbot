@@ -4,6 +4,12 @@ on:
   schedule:
     - cron: "*/30 * * * *"
   workflow_dispatch:
+    inputs:
+      force:
+        description: "Send a fresh event now, bypassing the current 30-minute cooldown"
+        required: false
+        default: true
+        type: boolean
 
 jobs:
   start-number-game:
@@ -12,8 +18,9 @@ jobs:
       - name: Trigger automatic game in all registered groups
         env:
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          FORCE: ${{ github.event_name == 'workflow_dispatch' && inputs.force || false }}
         run: |
           test -n "$CRON_SECRET" || { echo "Missing CRON_SECRET repository secret"; exit 1; }
           curl --fail --silent --show-error \
             -H "Authorization: Bearer $CRON_SECRET" \
-            "https://aadi-ai-chatbot.vercel.app/api/cron"
+            "https://aadi-ai-chatbot.vercel.app/api/cron?force=$FORCE"
