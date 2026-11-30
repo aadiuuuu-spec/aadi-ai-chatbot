@@ -302,6 +302,7 @@ def init():
         c.execute("CREATE TABLE IF NOT EXISTS group_settings(chat_id BIGINT NOT NULL,setting_key TEXT NOT NULL,setting_value TEXT,PRIMARY KEY(chat_id,setting_key))")
         c.execute("CREATE TABLE IF NOT EXISTS active_groups(chat_id BIGINT PRIMARY KEY, title TEXT DEFAULT '', added_at DOUBLE PRECISION DEFAULT 0)")
         c.execute("CREATE TABLE IF NOT EXISTS number_games(chat_id BIGINT PRIMARY KEY, secret INTEGER NOT NULL, low INTEGER NOT NULL, high INTEGER NOT NULL, guesses_left INTEGER NOT NULL, created_at DOUBLE PRECISION NOT NULL)")
+        c.execute("ALTER TABLE number_games ADD COLUMN IF NOT EXISTS message_id BIGINT")
         c.execute("CREATE TABLE IF NOT EXISTS group_warns(chat_id BIGINT NOT NULL,user_id BIGINT NOT NULL,warnings INTEGER DEFAULT 0,PRIMARY KEY(chat_id,user_id))")
         c.execute("CREATE TABLE IF NOT EXISTS group_usernames(chat_id BIGINT NOT NULL,username TEXT NOT NULL,user_id BIGINT NOT NULL,display_name TEXT,PRIMARY KEY(chat_id,username))")
         c.execute("CREATE TABLE IF NOT EXISTS group_members(chat_id BIGINT NOT NULL,user_id BIGINT NOT NULL,display_name TEXT,username TEXT,PRIMARY KEY(chat_id,user_id))")
@@ -644,37 +645,41 @@ async def number_guess(update, ctx):
 def render_number_game_thumbnail():
     from PIL import Image, ImageDraw, ImageFont
     W, H = 1280, 720
-    im = Image.new("RGB", (W, H), (18, 25, 43))
+    im = Image.new("RGB", (W, H), (20, 27, 44))
     d = ImageDraw.Draw(im)
-    try:
-        bold = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
-        regular = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
-        brand = ImageFont.truetype(bold, 28)
-        title = ImageFont.truetype(bold, 82)
-        number = ImageFont.truetype(bold, 118)
-        label = ImageFont.truetype(bold, 25)
-        reward = ImageFont.truetype(bold, 72)
-        small = ImageFont.truetype(regular, 28)
-    except Exception:
-        brand = title = number = label = reward = small = ImageFont.load_default()
 
-    # Simple, bold layout: one headline, one range, one reward.
-    d.rounded_rectangle((28, 28, W-28, H-28), radius=34, fill=(24, 34, 57), outline=(78, 101, 145), width=3)
-    d.text((76, 66), "DISHA  |  NUMBER GAME", font=brand, fill=(160, 195, 255))
-    d.text((76, 145), "GUESS THE NUMBER", font=title, fill=(255, 255, 255))
+    def font(size, bold=False):
+        paths = (["/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+                  "/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf"] if bold else
+                 ["/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+                  "/usr/share/fonts/dejavu/DejaVuSans.ttf"])
+        for path in paths:
+            try:
+                return ImageFont.truetype(path, size)
+            except OSError:
+                pass
+        try:
+            return ImageFont.load_default(size=size)
+        except TypeError:
+            return ImageFont.load_default()
 
-    d.rounded_rectangle((76, 280, 755, 535), radius=28, fill=(35, 49, 78), outline=(95, 155, 255), width=3)
-    d.text((118, 310), "NUMBER RANGE", font=label, fill=(164, 205, 255))
-    d.text((112, 355), "100–999", font=number, fill=(255, 255, 255))
+    brand, title = font(27, True), font(66, True)
+    label, number = font(29, True), font(142, True)
+    reward, footer = font(76, True), font(30, True)
 
-    d.rounded_rectangle((800, 280, 1168, 535), radius=28, fill=(61, 48, 27), outline=(242, 190, 91), width=3)
-    d.text((984, 330), "WIN REWARD", font=label, fill=(255, 218, 151), anchor="mm")
-    d.text((984, 420), "2,400", font=reward, fill=(255, 255, 255), anchor="mm")
-    d.text((984, 485), "COINS", font=label, fill=(255, 218, 151), anchor="mm")
-
-    d.rounded_rectangle((76, 585, 1168, 655), radius=20, fill=(12, 19, 34), outline=(75, 91, 121), width=2)
-    d.text((112, 602), "12 GUESSES", font=label, fill=(255, 255, 255))
-    d.text((500, 602), "PLAY  /g 345", font=label, fill=(174, 211, 255))
+    d.rounded_rectangle((28, 28, W-28, H-28), radius=34, fill=(27, 38, 61), outline=(93, 119, 164), width=3)
+    d.text((76, 66), "DISHA  |  NUMBER GAME", font=brand, fill=(177, 202, 242))
+    d.text((76, 132), "GUESS THE NUMBER", font=title, fill=(255, 255, 255))
+    d.rounded_rectangle((76, 265, 755, 535), radius=28, fill=(36, 54, 84), outline=(92, 151, 239), width=4)
+    d.text((118, 300), "NUMBER RANGE", font=label, fill=(177, 207, 255))
+    d.text((118, 355), "100–999", font=number, fill=(255, 255, 255))
+    d.rounded_rectangle((800, 265, 1168, 535), radius=28, fill=(67, 52, 31), outline=(230, 183, 91), width=4)
+    d.text((984, 324), "WIN REWARD", font=label, fill=(255, 220, 158), anchor="mm")
+    d.text((984, 415), "2,400", font=reward, fill=(255, 255, 255), anchor="mm")
+    d.text((984, 490), "COINS", font=label, fill=(255, 220, 158), anchor="mm")
+    d.rounded_rectangle((76, 575, 1168, 655), radius=20, fill=(13, 20, 34), outline=(81, 99, 130), width=2)
+    d.text((118, 600), "12 GUESSES", font=footer, fill=(255, 255, 255))
+    d.text((640, 600), "PLAY  /g 345", font=footer, fill=(188, 216, 255), anchor="mm")
     return im
 
 async def send_auto_number_games(bot, force=False):
@@ -706,7 +711,18 @@ async def send_auto_number_games(bot, force=False):
                 "💬 <b>Your move:</b> <code>/g 345</code>\n"
                 "<i>Replace 345 with your guess. Good luck!</i>"
             )
-            await bot.send_photo(chat_id,photo=output,caption=caption,parse_mode="HTML")
+            sent = await bot.send_photo(chat_id,photo=output,caption=caption,parse_mode="HTML")
+            # Replace the previous event post only after the new post is delivered.
+            with conn() as c:
+                previous = c.execute("SELECT message_id FROM number_games WHERE chat_id=?", (chat_id,)).fetchone()
+            previous_id = previous["message_id"] if previous else None
+            if previous_id:
+                try:
+                    await bot.delete_message(chat_id=chat_id, message_id=previous_id)
+                except Exception:
+                    log.warning("Could not delete previous number game post in group %s", chat_id, exc_info=True)
+            with conn() as c:
+                c.execute("UPDATE number_games SET message_id=? WHERE chat_id=?", (sent.message_id, chat_id))
         except Exception:
             with conn() as c:
                 c.execute("DELETE FROM number_games WHERE chat_id=? AND created_at=?", (chat_id,now))
