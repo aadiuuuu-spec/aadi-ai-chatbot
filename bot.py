@@ -645,41 +645,49 @@ async def number_guess(update, ctx):
 def render_number_game_thumbnail():
     from PIL import Image, ImageDraw, ImageFont
     W, H = 1280, 720
-    im = Image.new("RGB", (W, H), (20, 27, 44))
+    im = Image.new("RGB", (W, H), (13, 20, 35))
     d = ImageDraw.Draw(im)
 
     def font(size, bold=False):
-        paths = (["/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
-                  "/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf"] if bold else
-                 ["/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-                  "/usr/share/fonts/dejavu/DejaVuSans.ttf"])
+        paths = [
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+            "/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf" if bold else "/usr/share/fonts/dejavu/DejaVuSans.ttf",
+        ]
         for path in paths:
             try:
                 return ImageFont.truetype(path, size)
             except OSError:
-                pass
-        try:
-            return ImageFont.load_default(size=size)
-        except TypeError:
-            return ImageFont.load_default()
+                continue
+        return ImageFont.load_default()
 
-    brand, title = font(27, True), font(66, True)
-    label, number = font(29, True), font(142, True)
-    reward, footer = font(76, True), font(30, True)
+    regular = lambda n: font(n, False)
+    bold = lambda n: font(n, True)
 
-    d.rounded_rectangle((28, 28, W-28, H-28), radius=34, fill=(27, 38, 61), outline=(93, 119, 164), width=3)
-    d.text((76, 66), "DISHA  |  NUMBER GAME", font=brand, fill=(177, 202, 242))
-    d.text((76, 132), "GUESS THE NUMBER", font=title, fill=(255, 255, 255))
-    d.rounded_rectangle((76, 265, 755, 535), radius=28, fill=(36, 54, 84), outline=(92, 151, 239), width=4)
-    d.text((118, 300), "NUMBER RANGE", font=label, fill=(177, 207, 255))
-    d.text((118, 355), "100–999", font=number, fill=(255, 255, 255))
-    d.rounded_rectangle((800, 265, 1168, 535), radius=28, fill=(67, 52, 31), outline=(230, 183, 91), width=4)
-    d.text((984, 324), "WIN REWARD", font=label, fill=(255, 220, 158), anchor="mm")
-    d.text((984, 415), "2,400", font=reward, fill=(255, 255, 255), anchor="mm")
-    d.text((984, 490), "COINS", font=label, fill=(255, 220, 158), anchor="mm")
-    d.rounded_rectangle((76, 575, 1168, 655), radius=20, fill=(13, 20, 34), outline=(81, 99, 130), width=2)
-    d.text((118, 600), "12 GUESSES", font=footer, fill=(255, 255, 255))
-    d.text((640, 600), "PLAY  /g 345", font=footer, fill=(188, 216, 255), anchor="mm")
+    # Simple, high-contrast layout. Use ASCII punctuation to avoid missing-glyph boxes.
+    d.rounded_rectangle((28, 28, 1252, 692), radius=30, fill=(22, 34, 56), outline=(77, 111, 164), width=3)
+    d.text((76, 68), "DISHA  /  NUMBER GAME", font=bold(26), fill=(160, 190, 235))
+    d.text((76, 125), "GUESS THE NUMBER", font=bold(58), fill=(250, 252, 255))
+
+    d.rounded_rectangle((76, 245, 820, 530), radius=24, fill=(30, 53, 86), outline=(76, 145, 235), width=3)
+    d.text((118, 282), "NUMBER RANGE", font=bold(26), fill=(166, 202, 255))
+    range_text = "100 - 999"
+    box = d.textbbox((0, 0), range_text, font=bold(112))
+    while box[2] - box[0] > 650:
+        range_font = bold(100)
+        box = d.textbbox((0, 0), range_text, font=range_font)
+        break
+    else:
+        range_font = bold(112)
+    d.text((118, 350), range_text, font=range_font, fill=(255, 255, 255))
+
+    d.rounded_rectangle((860, 245, 1168, 530), radius=24, fill=(61, 48, 31), outline=(220, 173, 83), width=3)
+    d.text((1014, 310), "WIN REWARD", font=bold(23), fill=(255, 216, 145), anchor="mm")
+    d.text((1014, 390), "2,400", font=bold(62), fill=(255, 255, 255), anchor="mm")
+    d.text((1014, 465), "COINS", font=bold(25), fill=(255, 216, 145), anchor="mm")
+
+    d.rounded_rectangle((76, 570, 1168, 650), radius=18, fill=(9, 15, 27), outline=(66, 83, 111), width=2)
+    d.text((118, 593), "12 GUESSES", font=bold(27), fill=(255, 255, 255))
+    d.text((1125, 593), "PLAY  /g 345", font=bold(27), fill=(177, 207, 255), anchor="ra")
     return im
 
 async def send_auto_number_games(bot, force=False):
@@ -713,9 +721,9 @@ async def send_auto_number_games(bot, force=False):
             )
             sent = await bot.send_photo(chat_id,photo=output,caption=caption,parse_mode="HTML")
             # Replace the previous event post only after the new post is delivered.
-            with conn() as c:
-                previous = c.execute("SELECT message_id FROM number_games WHERE chat_id=?", (chat_id,)).fetchone()
-            previous_id = previous["message_id"] if previous else None
+            # Keep the last announcement ID separately: number_games is deleted
+            # when a round ends, but the old Telegram post must still be replaceable.
+            previous_id = group_state(chat_id, "last_number_game_message_id")
             if previous_id:
                 try:
                     await bot.delete_message(chat_id=chat_id, message_id=previous_id)
@@ -723,6 +731,7 @@ async def send_auto_number_games(bot, force=False):
                     log.warning("Could not delete previous number game post in group %s", chat_id, exc_info=True)
             with conn() as c:
                 c.execute("UPDATE number_games SET message_id=? WHERE chat_id=?", (sent.message_id, chat_id))
+            group_state(chat_id, "last_number_game_message_id", str(sent.message_id), True)
         except Exception:
             with conn() as c:
                 c.execute("DELETE FROM number_games WHERE chat_id=? AND created_at=?", (chat_id,now))
