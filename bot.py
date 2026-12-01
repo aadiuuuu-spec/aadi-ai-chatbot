@@ -645,49 +645,47 @@ async def number_guess(update, ctx):
 def render_number_game_thumbnail():
     from PIL import Image, ImageDraw, ImageFont
     W, H = 1280, 720
-    im = Image.new("RGB", (W, H), (13, 20, 35))
+    im = Image.new("RGB", (W, H))
+    px = im.load()
+    # Subtle navy gradient with a soft blue glow on the right.
+    for y in range(H):
+        for x in range(W):
+            t = x / W
+            glow = max(0, 1 - (((x-980)/900)**2 + ((y-90)/700)**2) ** 0.5)
+            px[x, y] = (int(9 + 9*t + 8*glow), int(15 + 10*t + 12*glow), int(29 + 19*t + 30*glow))
+
     d = ImageDraw.Draw(im)
-
-    def font(size, bold=False):
-        paths = [
-            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-            "/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf" if bold else "/usr/share/fonts/dejavu/DejaVuSans.ttf",
-        ]
-        for path in paths:
+    font_dir = "/usr/share/fonts/truetype/dejavu"
+    def f(name, size):
+        try:
+            return ImageFont.truetype(f"{font_dir}/{name}", size)
+        except OSError:
             try:
-                return ImageFont.truetype(path, size)
+                return ImageFont.truetype("/usr/share/fonts/dejavu/" + name, size)
             except OSError:
-                continue
-        return ImageFont.load_default()
+                return ImageFont.load_default()
 
-    regular = lambda n: font(n, False)
-    bold = lambda n: font(n, True)
+    bold = "DejaVuSans-Bold.ttf"
+    d.rounded_rectangle((34, 34, 1246, 686), radius=28, outline=(54, 75, 108), width=2)
+    d.text((82, 72), "DISHA  /  MINI GAME", font=f(bold, 22), fill=(148, 174, 213))
+    d.rounded_rectangle((1000, 62, 1188, 108), radius=22, fill=(35, 54, 79), outline=(76, 104, 145), width=1)
+    d.text((1094, 85), "LIVE EVENT", font=f(bold, 15), fill=(166, 204, 255), anchor="mm")
 
-    # Simple, high-contrast layout. Use ASCII punctuation to avoid missing-glyph boxes.
-    d.rounded_rectangle((28, 28, 1252, 692), radius=30, fill=(22, 34, 56), outline=(77, 111, 164), width=3)
-    d.text((76, 68), "DISHA  /  NUMBER GAME", font=bold(26), fill=(160, 190, 235))
-    d.text((76, 125), "GUESS THE NUMBER", font=bold(58), fill=(250, 252, 255))
+    d.text((82, 160), "GUESS", font=f(bold, 82), fill=(247, 250, 255))
+    d.text((82, 248), "THE NUMBER", font=f(bold, 82), fill=(247, 250, 255))
+    d.rounded_rectangle((84, 360, 164, 368), radius=4, fill=(69, 160, 255))
+    d.text((82, 405), "NUMBER RANGE", font=f(bold, 20), fill=(142, 171, 215))
+    d.text((78, 440), "100 - 999", font=f(bold, 104), fill=(104, 190, 255))
 
-    d.rounded_rectangle((76, 245, 820, 530), radius=24, fill=(30, 53, 86), outline=(76, 145, 235), width=3)
-    d.text((118, 282), "NUMBER RANGE", font=bold(26), fill=(166, 202, 255))
-    range_text = "100 - 999"
-    box = d.textbbox((0, 0), range_text, font=bold(112))
-    while box[2] - box[0] > 650:
-        range_font = bold(100)
-        box = d.textbbox((0, 0), range_text, font=range_font)
-        break
-    else:
-        range_font = bold(112)
-    d.text((118, 350), range_text, font=range_font, fill=(255, 255, 255))
+    d.rounded_rectangle((900, 205, 1175, 510), radius=24, fill=(31, 42, 59), outline=(145, 116, 65), width=2)
+    d.text((1037, 255), "WIN REWARD", font=f(bold, 18), fill=(225, 190, 126), anchor="mm")
+    d.text((1037, 335), "2,400", font=f(bold, 55), fill=(255, 255, 255), anchor="mm")
+    d.text((1037, 405), "COINS", font=f(bold, 23), fill=(225, 190, 126), anchor="mm")
+    d.rounded_rectangle((945, 455, 1129, 461), radius=3, fill=(177, 139, 76))
 
-    d.rounded_rectangle((860, 245, 1168, 530), radius=24, fill=(61, 48, 31), outline=(220, 173, 83), width=3)
-    d.text((1014, 310), "WIN REWARD", font=bold(23), fill=(255, 216, 145), anchor="mm")
-    d.text((1014, 390), "2,400", font=bold(62), fill=(255, 255, 255), anchor="mm")
-    d.text((1014, 465), "COINS", font=bold(25), fill=(255, 216, 145), anchor="mm")
-
-    d.rounded_rectangle((76, 570, 1168, 650), radius=18, fill=(9, 15, 27), outline=(66, 83, 111), width=2)
-    d.text((118, 593), "12 GUESSES", font=bold(27), fill=(255, 255, 255))
-    d.text((1125, 593), "PLAY  /g 345", font=bold(27), fill=(177, 207, 255), anchor="ra")
+    d.line((82, 570, 1198, 570), fill=(53, 72, 101), width=2)
+    d.text((84, 604), "12 GUESSES", font=f(bold, 25), fill=(235, 241, 250))
+    d.text((1196, 604), "PLAY  /g 345", font=f(bold, 25), fill=(150, 199, 255), anchor="ra")
     return im
 
 async def send_auto_number_games(bot, force=False):
