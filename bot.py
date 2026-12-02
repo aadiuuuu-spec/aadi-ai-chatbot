@@ -657,13 +657,24 @@ def render_number_game_thumbnail():
     d = ImageDraw.Draw(im)
     font_dir = "/usr/share/fonts/truetype/dejavu"
     def f(name, size):
-        try:
-            return ImageFont.truetype(f"{font_dir}/{name}", size)
-        except OSError:
+        # Try common system font locations first.
+        candidates = (
+            f"{font_dir}/{name}",
+            "/usr/share/fonts/dejavu/" + name,
+            "/usr/local/share/fonts/" + name,
+        )
+        for path in candidates:
             try:
-                return ImageFont.truetype("/usr/share/fonts/dejavu/" + name, size)
+                return ImageFont.truetype(path, size)
             except OSError:
-                return ImageFont.load_default()
+                continue
+        # Pillow 10.1+ supports scalable sizing for its bundled bitmap fallback.
+        try:
+            return ImageFont.load_default(size=size)
+        except TypeError:
+            # Old Pillow cannot scale its bitmap default. Fail loudly rather than
+            # silently publishing a thumbnail with tiny, unreadable text.
+            raise RuntimeError("No scalable font available; upgrade Pillow to >=10.1")
 
     bold = "DejaVuSans-Bold.ttf"
     d.rounded_rectangle((34, 34, 1246, 686), radius=28, outline=(54, 75, 108), width=2)
