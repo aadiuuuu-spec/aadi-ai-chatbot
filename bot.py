@@ -1091,8 +1091,10 @@ async def ai_reply(history,name):
             log.warning("Groq rate limit reached; using contextual fallback")
             recent=" ".join(m.get("content","").lower() for m in history[-8:])
             # Preserve continuity for decorative-name requests even during rate limits.
-            if any(term in recent for term in ("aise font", "aise style", "font", "name likho", "sammi", "again karo", "try again")):
-                return "⎯꯭̽𝑺⃪𝒂͢𝒎̤𝒎͙𝒊፝֟🍁ᚚᚖᚗ\n⎯꯭̽𝐒⃪𝖆͢𝗺̤𝗺͙𝗶፝֟🍁ᚚᚖᚗ\n⎯꯭̽𝓢⃪𝒂͢𝓶̤𝓶͙𝓲፝֟🍁ᚚᚖᚗ\n⎯꯭̽𝕾⃪𝕒͢𝖒̤𝖒͙𝖎፝֟🍁ᚚᚖᚗ"
+            if "sammi" in recent and any(term in recent for term in ("aise font", "aise style", "font", "name likho", "again karo", "try again")):
+                return "⎯꯭̽𝑺⃪𝒂͢𝒎̤𝒎͙𝒊፝֟🍁ᚚᚖᚗ\\n⎯꯭̽𝐒⃪𝖆͢𝗺̤𝗺͙𝗶፝֟🍁ᚚᚖᚗ\\n⎯꯭̽𝓢⃪𝒂͢𝓶̤𝓶͙𝓲፝֟🍁ᚚᚖᚗ\\n⎯꯭̽𝕾⃪𝕒͢𝖒̤𝖒͙𝖎፝֟🍁ᚚᚖᚗ"
+            if any(term in recent for term in ("aise font", "aise style", "font", "name likho", "again karo", "try again")):
+                return "Haan, same style mein bana rahi hoon—ek baar phir naam bhejo, is baar poora aur readable banaungi."
             if any(term in recent for term in ("coffee", "milkshake", "sunflower", "track", "playlist", "song")):
                 return "Haan, Sunflower lo-fi wali vibe coffee ke saath sahi rahegi. Bas playlist mein laga lena."
             return "Abhi thoda busy ho gayi thi, tumhari baat miss nahi ki. Ek baar phir bolo na."
