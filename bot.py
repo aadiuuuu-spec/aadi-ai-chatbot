@@ -1182,7 +1182,14 @@ async def chat_reply(update,ctx):
         save_chat_turns(update.effective_chat.id,update.effective_user.id,msg.text,local_answer)
         return await msg.reply_text(local_answer,parse_mode=None)
     if malkin_question:
-        local_answer = "Meri malkin Sammi hain — @Awwner_of_tg"
+        owner_malkin_question = bool(re.search(
+            r"(?i)\\bowner(?:\\s+ki|\\s+ke)?\\s+malkin\\b|\\bmalkin\\s+(?:mere|hamare)\\s+owner\\b",
+            msg.text
+        ))
+        if owner_malkin_question:
+            local_answer = "Mere owner Aditya aur meri, dono ki malkin Sammi hain — @Awwner_of_tg"
+        else:
+            local_answer = "Meri malkin Sammi hain — @Awwner_of_tg"
         save_chat_turns(update.effective_chat.id,update.effective_user.id,msg.text,local_answer)
         return await msg.reply_text(local_answer,parse_mode=None)
 
