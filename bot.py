@@ -1144,11 +1144,17 @@ async def chat_reply(update,ctx):
             pass
         else:
             return await msg.reply_text("Not quite—ek aur try karo, ya /puzzle se naya sawaal lo.",parse_mode=None)
+    # Font/name formatting is a local utility and should work in groups
+    # without requiring a Disha mention or reply.
+    is_style_request = bool(re.search(
+        r"(?i)(?:aise\s+(?:hi\s+)?style|iss?\s+(?:font|fount|style)|same\s+style|font|fount|name\s+likho|likh\s+do)",
+        msg.text
+    ))
     if update.effective_chat.type!="private":
         to_bot=msg.reply_to_message and msg.reply_to_message.from_user and msg.reply_to_message.from_user.id==ctx.bot.id
         mentions_bot=bool(re.search(r"(?<![\w])disha(?![\w])",msg.text,re.IGNORECASE))
         username_mention=f"@{BOT_USERNAME}".lower() in msg.text.lower()
-        if not (to_bot or mentions_bot or username_mention): return
+        if not (to_bot or mentions_bot or username_mention or is_style_request): return
     touch(update.effective_user); key=(update.effective_chat.id,update.effective_user.id)
     save_nick(update.effective_user.id,msg.text); name=display_name(update.effective_user)
     answer=ctx.user_data.pop("puzzle_answer",None)
