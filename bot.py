@@ -1162,13 +1162,13 @@ async def chat_reply(update,ctx):
     history.append({"role":"user","content":msg.text[:3000]})
 
     # Handle decorative-name requests locally: these should not depend on Groq uptime.
-    style_request = re.search(r"(?i)(aise\\s+(?:hi\\s+)?style|is\\s+style|same\\s+style|font|fount|name\\s+likho|likh\\s+do)", msg.text)
+    style_request = re.search(r"(?i)(aise\s+(?:hi\s+)?style|iss?\s+(?:font|fount|style)|same\s+style|font|fount|name\s+likho|likh\s+do)", msg.text)
     if style_request:
-        requested = re.search(r"(?i)\\b(?:mein|me|for|ke\\s+liye)\\s+([a-z][a-z0-9_-]{1,20})\\b", msg.text)
+        requested = re.search(r"(?i)\b(?:mein|me|for|ke\s+liye)\s+([a-z][a-z0-9_-]{1,20})\b", msg.text)
         target_name = requested.group(1) if requested else None
         if not target_name:
             for item in reversed(history[:-1]):
-                match = re.search(r"(?i)\\b(sammi)\\b", item.get("content",""))
+                match = re.search(r"(?i)\b(sammi)\b", item.get("content",""))
                 if match:
                     target_name = match.group(1)
                     break
@@ -1193,8 +1193,8 @@ async def chat_reply(update,ctx):
             for style_index in range(4):
                 rendered="".join(styles.get(ch.lower(), [ch]*4)[style_index] for ch in letters)
                 overlays=["⃪","͢","̤","͙"]
-                variants.append("⎯꯭̽" + rendered[0] + "⃪" + rendered[1:] + "፝֟͢🍁ᚚᚖᚗ")
-            local_answer="\\n".join(variants)
+                variants.append("⎯꯭̽͢" + rendered[0] + "͢" + rendered[1:] + "፝֟🍁ᚚᚖᚗ")
+            local_answer="\n".join(variants)
             save_chat_turns(update.effective_chat.id,update.effective_user.id,msg.text,local_answer)
             return await msg.reply_text(local_answer,parse_mode=None)
 
