@@ -1167,6 +1167,16 @@ async def chat_reply(update,ctx):
     history=load_chat_history(update.effective_chat.id,update.effective_user.id)
     history.append({"role":"user","content":msg.text[:3000]})
 
+    # Owner's "malkin" identity: fixed user-configured answer, handled locally.
+    malkin_question = re.search(
+        r"(?i)\\b(?:owner\\s+ki\\s+malkin|tumhare\\s+owner\\s+ki\\s+malkin|malkin)\\s+(?:kaun|kon|who)\\b|\\b(?:kaun|kon|who)\\s+(?:hai\\s+)?malkin\\b",
+        msg.text
+    )
+    if malkin_question:
+        local_answer = "Meri malkin Sammi hai — @Awwner_of_tg"
+        save_chat_turns(update.effective_chat.id,update.effective_user.id,msg.text,local_answer)
+        return await msg.reply_text(local_answer,parse_mode=None)
+
     # Handle decorative-name requests locally: these should not depend on Groq uptime.
     style_request = re.search(
         r"(?i)(aise\\s+(?:hi\\s+)?style|iss?\\s+(?:font|fount|style)|same\\s+style|font|fount|name\\s+likho|likh\\s+do|ache\\s+se|achhe\\s+se|aur\\s+stylish|or\\s+stylish|more\\s+stylish|better\\s+style)",
