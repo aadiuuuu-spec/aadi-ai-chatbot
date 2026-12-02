@@ -1168,20 +1168,32 @@ async def chat_reply(update,ctx):
     history.append({"role":"user","content":msg.text[:3000]})
 
     # Handle decorative-name requests locally: these should not depend on Groq uptime.
-    style_request = re.search(r"(?i)(aise\s+(?:hi\s+)?style|iss?\s+(?:font|fount|style)|same\s+style|font|fount|name\s+likho|likh\s+do)", msg.text)
+    style_request = re.search(
+        r"(?i)(aise\\s+(?:hi\\s+)?style|iss?\\s+(?:font|fount|style)|same\\s+style|font|fount|name\\s+likho|likh\\s+do|ache\\s+se|achhe\\s+se|aur\\s+stylish|or\\s+stylish|more\\s+stylish|better\\s+style)",
+        msg.text
+    )
     if style_request:
-        requested = re.search(r"(?i)\b(?:mein|me|for|ke\s+liye)\s+([a-z][a-z0-9_-]{1,20})\b", msg.text)
+        requested = re.search(r"(?i)\\b(?:mein|me|for|ke\\s+liye)\\s+([a-z][a-z0-9_-]{1,20})\\b", msg.text)
+        if not requested:
+            requested = re.search(r"(?i)\\b([a-z][a-z0-9_-]{1,20})\\s+(?:likho|likh\\s+do)\\b", msg.text)
         target_name = requested.group(1) if requested else None
         if not target_name:
+            # Reuse the most recent requested name for follow-ups like "ache se"
+            # and "aur stylish karo", rather than falling through to Groq.
             for item in reversed(history[:-1]):
-                match = re.search(r"(?i)\b(sammi)\b", item.get("content",""))
+                if item.get("role") != "user":
+                    continue
+                previous = item.get("content", "")
+                match = re.search(r"(?i)\\b([a-z][a-z0-9_-]{1,20})\\s+(?:likho|likh\\s+do)\\b", previous)
+                if not match:
+                    match = re.search(r"(?i)\\b(?:mein|me|for|ke\\s+liye)\\s+([a-z][a-z0-9_-]{1,20})\\b", previous)
                 if match:
                     target_name = match.group(1)
                     break
         if target_name:
             letters = list(target_name)
             styles = {
-                "a": ["𝑨","𝐀","𝓐","𝕬"], "b": ["𝒃","𝐛","𝓫","𝖇"],
+                "a": ["𝒂","𝐚","𝓪","𝖆"], "b": ["𝒃","𝐛","𝓫","𝖇"],
                 "c": ["𝒄","𝐜","𝓬","𝖈"], "d": ["𝒅","𝐝","𝓭","𝖉"],
                 "e": ["𝒆","𝐞","𝓮","𝖊"], "f": ["𝒇","𝐟","𝓯","𝖋"],
                 "g": ["𝒈","𝐠","𝓰","𝖌"], "h": ["𝒉","𝐡","𝓱","𝖍"],
@@ -1190,17 +1202,22 @@ async def chat_reply(update,ctx):
                 "m": ["𝒎","𝐦","𝓶","𝖒"], "n": ["𝒏","𝐧","𝓷","𝖓"],
                 "o": ["𝒐","𝐨","𝓸","𝖔"], "p": ["𝒑","𝐩","𝓹","𝖕"],
                 "q": ["𝒒","𝐪","𝓺","𝖖"], "r": ["𝒓","𝐫","𝓻","𝖗"],
-                "s": ["𝑺","𝐒","𝓢","𝕾"], "t": ["𝒕","𝐭","𝓽","𝖙"],
+                "s": ["𝒔","𝐬","𝓼","𝖘"], "t": ["𝒕","𝐭","𝓽","𝖙"],
                 "u": ["𝒖","𝐮","𝓾","𝖚"], "v": ["𝒗","𝐯","𝓿","𝖛"],
                 "w": ["𝒘","𝐰","𝔀","𝖜"], "x": ["𝒙","𝐱","𝔁","𝖝"],
                 "y": ["𝒚","𝐲","𝔂","𝖞"], "z": ["𝒛","𝐳","𝔃","𝖟"],
             }
+            prefix = ["⎯꯭̽͢", "⎯꯭̽", "⎯꯭̽͢", "⎯꯭̽"]
+            suffix = ["፝֟🍁ᚚᚖᚗ", "⃖̈🍁ᚚᚖᚗ", "፝֟ᚖᚗ", "⃪🍁ᚚᚖᚗ"]
+            overlays = ["͢", "⃪", "̤", "͙"]
             variants=[]
             for style_index in range(4):
                 rendered="".join(styles.get(ch.lower(), [ch]*4)[style_index] for ch in letters)
-                overlays=["⃪","͢","̤","͙"]
-                variants.append("⎯꯭̽͢" + rendered[0] + "͢" + rendered[1:] + "፝֟🍁ᚚᚖᚗ")
-            local_answer="\n".join(variants)
+                if rendered:
+                    # Alternate letter overlays so variants are visibly distinct.
+                    decorated = rendered[0] + overlays[style_index] + "͢" + rendered[1:]
+                    variants.append(prefix[style_index] + decorated + suffix[style_index])
+            local_answer="\\n".join(variants)
             save_chat_turns(update.effective_chat.id,update.effective_user.id,msg.text,local_answer)
             return await msg.reply_text(local_answer,parse_mode=None)
 
