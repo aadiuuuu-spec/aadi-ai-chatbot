@@ -1193,31 +1193,50 @@ async def chat_reply(update,ctx):
         save_chat_turns(update.effective_chat.id,update.effective_user.id,msg.text,local_answer)
         return await msg.reply_text(local_answer,parse_mode=None)
 
-    # Handle decorative-name requests locally: these should not depend on Groq uptime.
-    style_request = re.search(
-        r"(?i)(aise\\s+(?:hi\\s+)?style|iss?\\s+(?:font|fount|style)|same\\s+style|font|fount|name\\s+likho|likh\\s+do|ache\\s+se|achhe\\s+se|aur\\s+stylish|or\\s+stylish|more\\s+stylish|better\\s+style)",
+    # Handle decorative-name/font requests locally; never send these to the AI fallback.
+    text_lower = msg.text.strip().lower()
+    font_trigger = bool(re.search(
+        r"(?i)\b(font|fount|fon[t]?|style|stylish)\b|name\s+(?:ka|ke\s+liye)\s*(?:font|style)?",
         msg.text
-    )
-    if style_request:
-        requested = re.search(r"(?i)\\b(?:mein|me|for|ke\\s+liye)\\s+([a-z][a-z0-9_-]{1,20})\\b", msg.text)
-        if not requested:
-            requested = re.search(r"(?i)\\b([a-z][a-z0-9_-]{1,20})\\s+(?:likho|likh\\s+do)\\b", msg.text)
-        target_name = requested.group(1) if requested else None
+    ))
+    refinement_trigger = bool(re.search(
+        r"(?i)\b(?:aur\s+stylish|or\s+stylish|more\s+stylish|better\s+style|ache\s+se|achhe\s+se|dobara|again|another)\b",
+        msg.text
+    ))
+    is_font_request = font_trigger or (refinement_trigger and bool(ctx.user_data.get("last_font_name")))
+    if is_font_request:
+        target_name = None
+        patterns = [
+            r"(?i)\b(?:font|fount|fon[t]?|style|stylish)\s+(?:do|banao|dikhao|for|of)?\s*([a-z][a-z0-9_-]{1,20})\b",
+            r"(?i)\b([a-z][a-z0-9_-]{1,20})\s+(?:name\s+)?(?:ke\s+liye|ka\s+font|ki\s+font|name)\b",
+            r"(?i)\b(?:for|of|ke\s+liye|mein|me)\s+([a-z][a-z0-9_-]{1,20})\b",
+            r"(?i)\b([a-z][a-z0-9_-]{1,20})\s+(?:likho|likh\s+do)\b",
+        ]
+        for pattern in patterns:
+            match = re.search(pattern, msg.text)
+            if match:
+                candidate = match.group(1).strip()
+                if candidate.lower() not in {"do", "banao", "dikhao", "name", "font", "fount", "style", "stylish"}:
+                    target_name = candidate
+                    break
         if not target_name:
-            # Reuse the most recent requested name for follow-ups like "ache se"
-            # and "aur stylish karo", rather than falling through to Groq.
+            target_name = ctx.user_data.get("last_font_name")
+        if not target_name:
             for item in reversed(history[:-1]):
                 if item.get("role") != "user":
                     continue
                 previous = item.get("content", "")
-                match = re.search(r"(?i)\\b([a-z][a-z0-9_-]{1,20})\\s+(?:likho|likh\\s+do)\\b", previous)
-                if not match:
-                    match = re.search(r"(?i)\\b(?:mein|me|for|ke\\s+liye)\\s+([a-z][a-z0-9_-]{1,20})\\b", previous)
-                if match:
-                    target_name = match.group(1)
+                for pattern in patterns:
+                    match = re.search(pattern, previous)
+                    if match:
+                        candidate = match.group(1).strip()
+                        if candidate.lower() not in {"do", "banao", "dikhao", "name", "font", "fount", "style", "stylish"}:
+                            target_name = candidate
+                            break
+                if target_name:
                     break
         if target_name:
-            letters = list(target_name)
+            ctx.user_data["last_font_name"] = target_name
             styles = {
                 "a": ["𝒂","𝐚","𝓪","𝖆"], "b": ["𝒃","𝐛","𝓫","𝖇"],
                 "c": ["𝒄","𝐜","𝓬","𝖈"], "d": ["𝒅","𝐝","𝓭","𝖉"],
@@ -1233,19 +1252,19 @@ async def chat_reply(update,ctx):
                 "w": ["𝒘","𝐰","𝔀","𝖜"], "x": ["𝒙","𝐱","𝔁","𝖝"],
                 "y": ["𝒚","𝐲","𝔂","𝖞"], "z": ["𝒛","𝐳","𝔃","𝖟"],
             }
-            prefix = ["⎯꯭̽͢", "⎯꯭̽", "⎯꯭̽͢", "⎯꯭̽"]
-            suffix = ["፝֟🍁ᚚᚖᚗ", "⃖̈🍁ᚚᚖᚗ", "፝֟ᚖᚗ", "⃪🍁ᚚᚖᚗ"]
+            prefixes = ["⎯꯭̽͢", "⎯꯭̽", "⎯꯭̽͢", "⎯꯭̽"]
+            suffixes = ["፝֟🍁ᚚᚖᚗ", "⃖̈🍁ᚚᚖᚗ", "፝֟ᚖᚗ", "⃪🍁ᚚᚖᚗ"]
             overlays = ["͢", "⃪", "̤", "͙"]
-            variants=[]
+            variants = []
             for style_index in range(4):
-                rendered="".join(styles.get(ch.lower(), [ch]*4)[style_index] for ch in letters)
-                if rendered:
-                    # Alternate letter overlays so variants are visibly distinct.
-                    decorated = rendered[0] + overlays[style_index] + "͢" + rendered[1:]
-                    variants.append(prefix[style_index] + decorated + suffix[style_index])
-            local_answer="\\n".join(variants)
+                rendered = "".join(styles.get(ch.lower(), [ch] * 4)[style_index] for ch in target_name)
+                decorated = rendered[0] + overlays[style_index] + "͢" + rendered[1:] if rendered else ""
+                if decorated:
+                    variants.append(prefixes[style_index] + decorated + suffixes[style_index])
+            local_answer = "\n".join(variants)
             save_chat_turns(update.effective_chat.id,update.effective_user.id,msg.text,local_answer)
             return await msg.reply_text(local_answer,parse_mode=None)
+        return await msg.reply_text("Kis naam ka font chahiye? Naam bhejo, main 4 stylish designs de dungi. 😄",parse_mode=None)
 
     quick=quick_answer(msg.text,name)
     if quick:
