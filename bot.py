@@ -1112,7 +1112,7 @@ async def ai_reply(history,name):
     # Retry transient provider/network failures within the Vercel function time limit.
     retryable_statuses = {408, 425, 429, 500, 502, 503, 504}
     timeout = httpx.Timeout(18.0, connect=5.0, write=10.0, pool=5.0)
-    for attempt in range(3):
+    for attempt in range(2):
         try:
             async with httpx.AsyncClient(timeout=timeout) as client:
                 response = await client.post(
@@ -1127,7 +1127,7 @@ async def ai_reply(history,name):
                     response.status_code,
                     attempt + 1,
                 )
-                if attempt < 2:
+                if attempt < 1:
                     retry_after = response.headers.get("retry-after", "")
                     try:
                         delay = min(max(float(retry_after), 0.5), 3.0)
