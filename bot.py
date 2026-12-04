@@ -1277,7 +1277,7 @@ async def chat_reply(update,ctx):
         msg.text
     ))
     refinement_trigger = bool(re.search(
-        r"(?i)\b(?:aur\s+stylish|or\s+stylish|more\s+stylish|better\s+style|ache\s+se|achhe\s+se|dobara|again|another)\b",
+        r"(?i)\\b(?:aur|or|more|different|alag|dusra|doosra|another|again|dobara|naya|new|better|stylish|ache|achhe)\\b",
         msg.text
     ))
     is_font_request = font_trigger or (refinement_trigger and bool(ctx.user_data.get("last_font_name")))
@@ -1332,12 +1332,24 @@ async def chat_reply(update,ctx):
             prefixes = ["⎯꯭̽͢", "⎯꯭̽", "⎯꯭̽͢", "⎯꯭̽"]
             suffixes = ["፝֟🍁ᚚᚖᚗ", "⃖̈🍁ᚚᚖᚗ", "፝֟ᚖᚗ", "⃪🍁ᚚᚖᚗ"]
             overlays = ["͢", "⃪", "̤", "͙"]
+            # Rotate letterform combinations on each request so refinements are genuinely different.
+            round_index = int(ctx.user_data.get("last_font_round", 0)) % 4
             variants = []
             for style_index in range(4):
-                rendered = "".join(styles.get(ch.lower(), [ch] * 4)[style_index] for ch in target_name)
-                decorated = rendered[0] + overlays[style_index] + "͢" + rendered[1:] if rendered else ""
+                rendered_chars = []
+                for char_index, ch in enumerate(target_name):
+                    choices = styles.get(ch.lower())
+                    if choices:
+                        pick = (style_index + round_index + char_index * (round_index + 1)) % len(choices)
+                        rendered_chars.append(choices[pick])
+                    else:
+                        rendered_chars.append(ch)
+                rendered = "".join(rendered_chars)
+                decoration_index = (style_index + round_index) % 4
+                decorated = rendered[0] + overlays[decoration_index] + "͢" + rendered[1:] if rendered else ""
                 if decorated:
-                    variants.append(prefixes[style_index] + decorated + suffixes[style_index])
+                    variants.append(prefixes[decoration_index] + decorated + suffixes[decoration_index])
+            ctx.user_data["last_font_round"] = (round_index + 1) % 4
             local_answer = "\n".join(variants)
             save_chat_turns(update.effective_chat.id,update.effective_user.id,msg.text,local_answer)
             return await msg.reply_text(local_answer,parse_mode=None)
