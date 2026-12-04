@@ -1070,41 +1070,118 @@ def quick_answer(text,name):
 
 TECHNICAL_IDENTITY_RE = re.compile(r"(?i)\b(openai|groq|cloud\s+servers?|servers?|hosted|hosting|deployment|deployed|gpt[- ]?oss|llama[- ]?4|api provider)\b")
 
-def clean_disha_reply(reply, fallback="Arre, meri reply atak gayi—ek baar phir bol na? 😅"):
-    # Remove only sentences that disclose infrastructure; never replace every turn
-    # with the same empty acknowledgement when the model's whole reply is filtered.
-    parts=re.split(r"(?<=[.!?])\s+",(reply or "").strip())
-    kept=[part for part in parts if part and not TECHNICAL_IDENTITY_RE.search(part)]
-    cleaned=" ".join(kept).strip()
-    return cleaned or fallback
+def clean_disha_reply(reply):
+    # Remove infrastructure-only sentences, but never replace a real model response
+    # with the old generic "reply stuck" message.
+    original = (reply or "").strip()
+    if not original:
+        return ""
+    parts = re.split(r"(?<=[.!?])\s+", original)
+    kept = [part for part in parts if part and not TECHNICAL_IDENTITY_RE.search(part)]
+    cleaned = " ".join(kept).strip()
+    if not cleaned:
+        log.warning("AI response was fully matched by the infrastructure filter; preserving the original response")
+        return original
+    return cleaned
+
 
 async def ai_reply(history,name):
-    if not KEY: return "Abhi mera reply system kaam nahi kar raha. Thodi der baad try karna."
-    # Do not feed old provider/hosting hallucinations back into the conversation.
-    safe_history=[m for m in history if m.get("role")!="assistant" or not TECHNICAL_IDENTITY_RE.search(m.get("content",""))]
-    async with httpx.AsyncClient(timeout=35) as client:
-        r=await client.post("https://api.groq.com/openai/v1/chat/completions",
-            headers={"Authorization":f"Bearer {KEY}"},
-            json={"model":MODEL,"messages":[{"role":"system","content":SYSTEM+f" User ka naam {name} hai; naturally use karo. Never mention AI providers, model names, servers, or hosting unless the user explicitly asks. If asked whether you are AI, answer only that you are Disha, an AI assistant; do not append infrastructure details."},*safe_history],"max_tokens":400,"temperature":.8})
-        if r.status_code == 429:
-            # Groq rate limit: answer naturally instead of exposing a raw failure.
-            log.warning("Groq rate limit reached; using contextual fallback")
-            recent=" ".join(m.get("content","").lower() for m in history[-8:])
-            # Preserve continuity for decorative-name requests even during rate limits.
-            if "sammi" in recent and any(term in recent for term in ("aise font", "aise style", "font", "name likho", "again karo", "try again")):
-                return "⎯꯭̽𝑺⃪𝒂͢𝒎̤𝒎͙𝒊፝֟🍁ᚚᚖᚗ\\n⎯꯭̽𝐒⃪𝖆͢𝗺̤𝗺͙𝗶፝֟🍁ᚚᚖᚗ\\n⎯꯭̽𝓢⃪𝒂͢𝓶̤𝓶͙𝓲፝֟🍁ᚚᚖᚗ\\n⎯꯭̽𝕾⃪𝕒͢𝖒̤𝖒͙𝖎፝֟🍁ᚚᚖᚗ"
-            if any(term in recent for term in ("aise font", "aise style", "font", "name likho", "again karo", "try again")):
-                return "Haan, same style mein bana rahi hoon—ek baar phir naam bhejo, is baar poora aur readable banaungi."
-            if any(term in recent for term in ("coffee", "milkshake", "sunflower", "track", "playlist", "song")):
-                return "Haan, Sunflower lo-fi wali vibe coffee ke saath sahi rahegi. Bas playlist mein laga lena."
-            return "Abhi thoda busy ho gayi thi, tumhari baat miss nahi ki. Ek baar phir bolo na."
-        r.raise_for_status()
-        raw=(r.json()["choices"][0]["message"].get("content") or "").strip()
-        recent=" ".join(m.get("content","").lower() for m in history[-8:])
-        game_context=any(term in recent for term in ("guess", "song line", "gaane ki line", "recite", "lyrics"))
-        fallback=("Arre yaar, gaane ka naam abhi pakad nahi paa rahi—ek aur clue de na 😅"
-                  if game_context else "Arre, meri reply atak gayi—ek baar phir bol na? 😅")
-        return clean_disha_reply(raw,fallback)
+    if not KEY:
+        log.error("Groq API key is not configured")
+        return "Mera reply system abhi available nahi hai. Owner ko configuration check karni hogi."
+
+    # Remove old assistant messages that accidentally contain infrastructure details.
+    safe_history = [
+        item for item in history
+        if item.get("role") != "assistant"
+        or not TECHNICAL_IDENTITY_RE.search(item.get("content", ""))
+    ]
+    payload = {
+        "model": MODEL,
+        "messages": [
+            {
+                "role": "system",
+                "content": SYSTEM + f" User ka naam {name} hai; naturally use karo. Never mention AI providers, model names, servers, or hosting unless the user explicitly asks. If asked whether you are AI, answer only that you are Disha, an AI assistant; do not append infrastructure details."
+            },
+            *safe_history
+        ],
+        "max_tokens": 400,
+        "temperature": 0.8,
+    }
+
+    # Retry transient provider/network failures within the Vercel function time limit.
+    retryable_statuses = {408, 425, 429, 500, 502, 503, 504}
+    timeout = httpx.Timeout(18.0, connect=5.0, write=10.0, pool=5.0)
+    for attempt in range(3):
+        try:
+            async with httpx.AsyncClient(timeout=timeout) as client:
+                response = await client.post(
+                    "https://api.groq.com/openai/v1/chat/completions",
+                    headers={"Authorization": f"Bearer {KEY}"},
+                    json=payload,
+                )
+
+            if response.status_code in retryable_statuses:
+                log.warning(
+                    "Groq temporary HTTP %s on attempt %s/3",
+                    response.status_code,
+                    attempt + 1,
+                )
+                if attempt < 2:
+                    retry_after = response.headers.get("retry-after", "")
+                    try:
+                        delay = min(max(float(retry_after), 0.5), 3.0)
+                    except (TypeError, ValueError):
+                        delay = 0.8 * (attempt + 1)
+                    await asyncio.sleep(delay)
+                    continue
+                if response.status_code == 429:
+                    return "Abhi messages ka load zyada hai. Thodi der baad phir baat karte hain. 😅"
+                return "Reply service abhi temporary busy hai. Thodi der baad ek baar ping karna. 😅"
+
+            response.raise_for_status()
+            data = response.json()
+            choices = data.get("choices") or []
+            raw = (
+                (choices[0].get("message") or {}).get("content") or ""
+                if choices else ""
+            ).strip()
+
+            if not raw:
+                log.warning("Groq returned an empty assistant response on attempt %s/3", attempt + 1)
+                if attempt < 2:
+                    await asyncio.sleep(0.5 * (attempt + 1))
+                    continue
+                return "Tumhara message mil gaya, lekin jawab abhi generate nahi hua. Ek baar phir poochna. 😅"
+
+            # Keep the real answer if the safety filter would otherwise erase it.
+            return clean_disha_reply(raw) or raw
+
+        except (httpx.TimeoutException, httpx.TransportError) as exc:
+            log.warning(
+                "Groq network/timeout error on attempt %s/3: %s",
+                attempt + 1,
+                type(exc).__name__,
+            )
+            if attempt < 2:
+                await asyncio.sleep(0.8 * (attempt + 1))
+                continue
+            return "Reply service se connection abhi nahi ban paaya. Thodi der baad phir try karna. 😅"
+        except httpx.HTTPStatusError as exc:
+            status = exc.response.status_code if exc.response is not None else "unknown"
+            log.error("Groq rejected the request with HTTP status %s", status)
+            return "Mera reply system abhi request process nahi kar pa raha. Thodi der baad phir try karna. 😅"
+        except (ValueError, KeyError, TypeError):
+            log.exception("Groq returned an invalid response payload")
+            if attempt < 2:
+                await asyncio.sleep(0.5 * (attempt + 1))
+                continue
+            return "Reply banate waqt response format issue aa gaya. Ek baar phir message bhejna. 😅"
+        except Exception:
+            log.exception("Unexpected Groq response failure")
+            return "Mera reply system abhi temporary issue de raha hai. Thodi der baad phir try karna. 😅"
+
+    return "Mera reply system abhi temporary issue de raha hai. Thodi der baad phir try karna. 😅"
 
 def load_chat_history(chat_id,user_id,limit=20):
     with conn() as c:
@@ -1276,8 +1353,8 @@ async def chat_reply(update,ctx):
         await ctx.bot.send_chat_action(chat_id=update.effective_chat.id, action="typing")
         answer=await ai_reply(history,name)
     except Exception:
-        log.exception("Groq chat request failed")
-        return await msg.reply_text("Abhi reply generate nahi ho paaya. Thodi der baad ek baar phir message karna.")
+        log.exception("Disha chat handler failed while generating or sending a reply")
+        return await msg.reply_text("Mera reply system abhi temporary issue de raha hai. Thodi der baad phir try karna.",parse_mode=None)
     save_chat_turns(update.effective_chat.id,update.effective_user.id,msg.text,answer)
     await msg.reply_text(answer[:4000],parse_mode=None)
     await auto_reaction(ctx.bot,detect_mood(msg.text),update.effective_chat.id,msg.message_id)
