@@ -191,7 +191,7 @@ async def qemoji_command(update, context):
     if not await _is_chat_admin(context, chat.id, user.id):
         return await msg.reply_text("Only group admins can change the default sticker emoji.")
     emoji = context.args[0].strip()
-    if len(emoji) > 8 or any(ch.isspace() for ch in emoji):
+    if len(emoji) > 8 or any(ch.isspace() or ch in "<>&" for ch in emoji):
         return await msg.reply_text("Send one emoji only. Example: /qemoji ✨")
     _set_setting(context, chat.id, "emoji", emoji)
     await msg.reply_text(f"Quote sticker emoji changed to {emoji}.")
@@ -440,7 +440,8 @@ async def q_command(update, context):
         if output == "document":
             return await msg.reply_document(document=data, filename="quote.webp")
         sent = await msg.reply_sticker(data, emoji=emoji)
-        privacy = bool(target and target.from_user and _privacy_hidden(context, target.from_user.id))
+        privacy_user_id = target.from_user.id if target and target.from_user else user.id
+        privacy = _privacy_hidden(context, privacy_user_id)
         author_id = None if hidden or privacy else (
             target.from_user.id if target and target.from_user else user.id
         )
