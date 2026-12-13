@@ -29,12 +29,25 @@ class MissingGlyphError(ValueError):
 
 
 def _load_font(path, size, *, embedded_color=False):
+    """Load a bundled font, with Pillow's embedded Latin font as a safe fallback.
+
+    Vercel deployments may omit optional font binaries. A missing Latin font
+    must not disable every quote sticker; emoji are rendered from their own
+    bundled PNG assets. Japanese remains an explicit missing-glyph error
+    until its dedicated font is bundled.
+    """
     if not path.is_file():
+        if path == LATIN_FONT:
+            log.warning("Bundled Latin font is missing; using Pillow's embedded fallback")
+            return ImageFont.load_default(size=size)
         raise RuntimeError(f"Bundled font asset is missing: {path.name}")
     try:
         return ImageFont.truetype(str(path), size,
                                   layout_engine=ImageFont.Layout.RAQM)
     except (OSError, ValueError) as exc:
+        if path == LATIN_FONT:
+            log.warning("Could not load bundled Latin font; using Pillow's embedded fallback")
+            return ImageFont.load_default(size=size)
         raise RuntimeError(f"Could not load bundled font: {path.name}") from exc
 
 
