@@ -1,0 +1,299 @@
+"""Bundled-font Pillow renderer for Disha quote stickers.
+
+Font files are expected in assets/fonts; rendering never searches host system fonts.
+"""
+import io
+import logging
+import re
+import unicodedata
+from pathlib import Path
+
+from PIL import Image, ImageDraw, ImageFont, ImageOps
+
+from ui.theme import (
+    AVATAR_FALLBACK, CARD_BOX, CARD_RADIUS, DARK_BUBBLE, DEFAULT_GRADIENT,
+    MAX_QUOTE_CHARS, MAX_QUOTE_LINES, MAX_STICKER_BYTES, MIN_QUOTE_FONT_SIZE,
+    MAX_QUOTE_FONT_SIZE, REPLY_BUBBLE, TEXT_MUTED, TEXT_PRIMARY, SOLID_COLORS,
+)
+
+log = logging.getLogger("disha.stickers.renderer")
+FONT_DIR = Path(__file__).resolve().parents[1] / "assets" / "fonts"
+DEVANAGARI_FONT = FONT_DIR / "NotoSansDevanagari-Regular.ttf"
+JAPANESE_FONT = FONT_DIR / "NotoSansJP-Regular.otf"
+EMOJI_FONT = FONT_DIR / "NotoColorEmoji.ttf"
+
+
+class MissingGlyphError(ValueError):
+    """Raised when a bundled font cannot represent a requested glyph."""
+
+
+def _load_font(path, size, *, embedded_color=False):
+    if not path.is_file():
+        raise RuntimeError(f"Bundled font asset is missing: {path.name}")
+    try:
+        return ImageFont.truetype(str(path), size, embedded_color=embedded_color,
+                                  layout_engine=ImageFont.Layout.RAQM)
+    except (OSError, ValueError) as exc:
+        raise RuntimeError(f"Could not load bundled font: {path.name}") from exc
+
+
+def _is_emoji_cluster(cluster):
+    return any(
+        ord(ch) >= 0x1F000
+        or 0x2600 <= ord(ch) <= 0x27BF
+        or ch in ("\ufe0f", "\u200d")
+        for ch in cluster
+    )
+
+
+def _clusters(text):
+    """Keep combining marks, variation selectors and ZWJ emoji together."""
+    result = []
+    for char in text:
+        if result and (
+            unicodedata.combining(char)
+            or char in ("\ufe0e", "\ufe0f", "\u200d")
+            or result[-1].endswith("\u200d")
+        ):
+            result[-1] += char
+        else:
+            result.append(char)
+    return result
+
+
+def _script_font(cluster, size, cache):
+    codepoints = [ord(ch) for ch in cluster if ch not in ("\u200d", "\ufe0e", "\ufe0f")]
+    if any(0x0900 <= cp <= 0x097F for cp in codepoints):
+        key = ("devanagari", size)
+        path = DEVANAGARI_FONT
+    elif any(0x2E80 <= cp <= 0x9FFF or 0xF900 <= cp <= 0xFAFF for cp in codepoints):
+        key = ("japanese", size)
+        path = JAPANESE_FONT
+    else:
+        # Noto Sans JP includes Latin and common punctuation as well as Japanese.
+        key = ("japanese", size)
+        path = JAPANESE_FONT
+    if key not in cache:
+        cache[key] = _load_font(path, size)
+    return cache[key]
+
+
+def _emoji_font(cache):
+    if "emoji" not in cache:
+        # Noto Color Emoji is a fixed-strike bitmap font (109 px).
+        cache["emoji"] = _load_font(EMOJI_FONT, 109, embedded_color=True)
+    return cache["emoji"]
+
+
+def _font_has_glyph(font, text):
+    """Compare a glyph mask against the font's .notdef mask."""
+    try:
+        missing = font.getmask("\U0010FFFF").tobytes()
+        actual = font.getmask(text).tobytes()
+        return bool(actual) and actual != missing
+    except (OSError, ValueError):
+        return False
+
+
+def _measure_cluster(cluster, size, cache):
+    if cluster.isspace():
+        return size * 0.34
+    if _is_emoji_cluster(cluster):
+        return size * 1.05
+    font = _script_font(cluster, size, cache)
+    if not _font_has_glyph(font, cluster):
+        raise MissingGlyphError(f"No bundled font glyph for U+{ord(cluster[0]):04X}")
+    return max(1.0, float(font.getlength(cluster)))
+
+
+def _wrap_rich(text, size, max_width, cache):
+    lines = []
+    for paragraph in (text or "").splitlines() or [""]:
+        current, width = [], 0.0
+        for cluster in _clusters(paragraph):
+            advance = _measure_cluster(cluster, size, cache)
+            if current and width + advance > max_width:
+                lines.append("".join(current))
+                current, width = [], 0.0
+            current.append(cluster)
+            width += advance
+        lines.append("".join(current))
+    return lines or [""]
+
+
+def _draw_rich_line(draw, xy, text, size, fill, cache, emoji_layer):
+    x, y = xy
+    for cluster in _clusters(text):
+        if _is_emoji_cluster(cluster):
+            font = _emoji_font(cache)
+            bbox = font.getbbox(cluster)
+            tile = Image.new("RGBA", (max(1, bbox[2] - bbox[0] + 8),
+                                      max(1, bbox[3] - bbox[1] + 8)), (0, 0, 0, 0))
+            ImageDraw.Draw(tile).text((4 - bbox[0], 4 - bbox[1]), cluster,
+                                      font=font, embedded_color=True)
+            target_h = max(1, size)
+            target_w = max(1, round(tile.width * target_h / tile.height))
+            tile = tile.resize((target_w, target_h), Image.Resampling.LANCZOS)
+            emoji_layer.alpha_composite(tile, (int(x), int(y + 2)))
+            x += target_w + 2
+        else:
+            font = _script_font(cluster, size, cache)
+            if not _font_has_glyph(font, cluster):
+                raise MissingGlyphError(f"No bundled font glyph for U+{ord(cluster[0]):04X}")
+            draw.text((x, y), cluster, font=font, fill=fill)
+            x += float(font.getlength(cluster))
+    return x
+
+
+def _clean_quote_text(value):
+    value = (value or "").replace("\r", "").replace("\x00", "")
+    value = re.sub(r"(?<!\w)#[\w\u00c0-\u024f]+", "", value)
+    value = re.sub(r"(?m)^\s*[.。·…]{1,}\s*$", "", value)
+    value = re.sub(r"[ \t]+", " ", value)
+    value = re.sub(r"\n[ \t]*\n(?:[ \t]*\n)+", "\n\n", value)
+    return value.strip(" \n\t")
+
+
+def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
+                         photo_bytes=None, reply_preview=None, bubble_color=None,
+                         gradient_colors=None):
+    """Render a 512px quote bubble; gradient is only used when explicitly requested."""
+    canvas = Image.new("RGBA", (512, 512), (0, 0, 0, 0))
+    mask = Image.new("L", (512, 512), 0)
+    ImageDraw.Draw(mask).rounded_rectangle(CARD_BOX, radius=CARD_RADIUS, fill=255)
+
+    if gradient_colors:
+        stops = [tuple(color[:3]) for color in gradient_colors]
+        if len(stops) < 2:
+            stops = [tuple(stops[0]), tuple(stops[0])]
+        base = Image.new("RGBA", (512, 512), (0, 0, 0, 0))
+        px = base.load()
+        for x in range(512):
+            p = x / 511 * (len(stops) - 1)
+            idx = min(int(p), len(stops) - 2)
+            t = p - idx
+            a, b = stops[idx], stops[idx + 1]
+            color = tuple(round(a[k] * (1 - t) + b[k] * t) for k in range(3)) + (255,)
+            for y in range(512):
+                px[x, y] = color
+        base.putalpha(mask)
+        canvas.alpha_composite(base)
+    else:
+        fill = bubble_color or DARK_BUBBLE
+        ImageDraw.Draw(canvas).rounded_rectangle(CARD_BOX, radius=CARD_RADIUS, fill=fill)
+
+    draw = ImageDraw.Draw(canvas)
+    cache = {}
+    sender_name = _clean_quote_text(sender_name or "Telegram User")[:48] or "Telegram User"
+    body = _clean_quote_text(text)[:MAX_QUOTE_CHARS]
+    preview = _clean_quote_text(reply_preview or "")[:240]
+
+    avatar_size = 70
+    avatar = None
+    if avatar_bytes:
+        try:
+            avatar = Image.open(io.BytesIO(avatar_bytes)).convert("RGBA")
+            avatar = ImageOps.fit(avatar, (avatar_size, avatar_size),
+                                  method=Image.Resampling.LANCZOS)
+        except (OSError, ValueError):
+            log.info("Quote avatar could not be decoded; using initials", exc_info=True)
+    if avatar is None:
+        avatar = Image.new("RGBA", (avatar_size, avatar_size), AVATAR_FALLBACK)
+        ad = ImageDraw.Draw(avatar)
+        initial = sender_name[:1].upper()
+        font = _script_font(initial, 36, cache)
+        bb = ad.textbbox((0, 0), initial, font=font)
+        ad.text(((avatar_size - (bb[2] - bb[0])) / 2 - bb[0],
+                 (avatar_size - (bb[3] - bb[1])) / 2 - bb[1]),
+                initial, font=font, fill=(255, 255, 255, 255))
+    avatar_mask = Image.new("L", (avatar_size, avatar_size), 0)
+    ImageDraw.Draw(avatar_mask).ellipse((0, 0, avatar_size - 1, avatar_size - 1), fill=255)
+    avatar.putalpha(avatar_mask)
+    canvas.alpha_composite(avatar, (38, 34))
+
+    draw = ImageDraw.Draw(canvas)
+    name_size = 27
+    name_lines = _wrap_rich(sender_name, name_size, 360, cache)
+    while len(name_lines) > 1 and name_size > 20:
+        name_size -= 1
+        name_lines = _wrap_rich(sender_name, name_size, 360, cache)
+    _draw_rich_line(draw, (126, 48), name_lines[0], name_size, TEXT_PRIMARY, cache, canvas)
+    draw.text((126, 86), "Telegram message", fill=TEXT_MUTED,
+              font=_script_font("A", 17, cache))
+
+    y = 122
+    if preview:
+        draw.rounded_rectangle((36, y, 476, y + 58), radius=14, fill=REPLY_BUBBLE)
+        draw.rounded_rectangle((36, y, 41, y + 58), radius=2, fill=(129, 145, 170, 255))
+        preview_lines = _wrap_rich(preview, 18, 405, cache)[:2]
+        for idx, line in enumerate(preview_lines):
+            _draw_rich_line(draw, (54, y + 8 + idx * 22), line, 18,
+                            (190, 198, 211, 255), cache, canvas)
+        y += 70
+
+    if photo_bytes:
+        try:
+            with Image.open(io.BytesIO(photo_bytes)) as source:
+                source.load()
+                photo = ImageOps.contain(source.convert("RGB"), (420, 178),
+                                         method=Image.Resampling.LANCZOS)
+            photo_layer = Image.new("RGBA", (420, 178), (35, 39, 49, 255))
+            photo_layer.alpha_composite(photo.convert("RGBA"),
+                                        ((420 - photo.width) // 2, (178 - photo.height) // 2))
+            photo_mask = Image.new("L", (420, 178), 0)
+            ImageDraw.Draw(photo_mask).rounded_rectangle((0, 0, 419, 177),
+                                                          radius=18, fill=255)
+            photo_layer.putalpha(photo_mask)
+            canvas.alpha_composite(photo_layer, (46, y))
+            y += 190
+        except (OSError, ValueError) as exc:
+            raise ValueError("The replied photo could not be decoded") from exc
+
+    body = body or ("Photo" if photo_bytes else "Shared a media message")
+    available_h = max(34, 476 - (y + 6))
+    font_size = MAX_QUOTE_FONT_SIZE
+    lines = _wrap_rich(body, font_size, 420, cache)
+    while font_size > MIN_QUOTE_FONT_SIZE and (
+        len(lines) > MAX_QUOTE_LINES or len(lines) * (font_size + 8) > available_h
+    ):
+        font_size -= 1
+        lines = _wrap_rich(body, font_size, 420, cache)
+    line_height = font_size + 8
+    max_lines = min(MAX_QUOTE_LINES, max(1, available_h // line_height))
+    if len(lines) > max_lines:
+        lines = lines[:max_lines]
+        last = lines[-1]
+        while last and sum(_measure_cluster(c, font_size, cache) for c in _clusters(last + "…")) > 420:
+            last = last[:-1]
+        lines[-1] = last.rstrip() + "…"
+
+    emoji_layer = canvas
+    for line in lines:
+        if y + line_height > 476:
+            break
+        _draw_rich_line(draw, (46, y + 4), line, font_size, TEXT_PRIMARY, cache, emoji_layer)
+        y += line_height
+
+    output = io.BytesIO()
+    canvas.save(output, "WEBP", quality=88, method=6)
+    data = output.getvalue()
+    if len(data) > MAX_STICKER_BYTES:
+        output = io.BytesIO()
+        canvas.save(output, "WEBP", quality=72, method=6)
+        data = output.getvalue()
+    if len(data) > MAX_STICKER_BYTES:
+        raise ValueError("Rendered sticker exceeds Telegram's 512 KB static sticker limit")
+    return data
+
+
+def render_text_sticker(text, colors=None, rounded=False, sender_name="Telegram User",
+                        avatar_bytes=None, gradient=False):
+    bubble_color = None
+    gradient_colors = None
+    if gradient:
+        gradient_colors = colors or DEFAULT_GRADIENT
+    elif colors:
+        bubble_color = tuple(colors[0]) + ((255,) if len(colors[0]) == 3 else ())
+    return render_quote_sticker(text, sender_name, avatar_bytes,
+                                bubble_color=bubble_color,
+                                gradient_colors=gradient_colors)
