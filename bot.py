@@ -700,31 +700,31 @@ async def buttons(update,ctx):
             "\n\n<b>Custom sticker shortcuts</b>\nUse /addACTION or /removeACTION. Example: /addslap"
         ),
         "stickers":(
-            "🎨 <b>STICKER STUDIO</b>\\n\\n"
-            "<b>Quote maker</b>\\n/q — reply to a message for a quote sticker\\n"
-            "/q Your text — make a text sticker\\n"
-            "/q red Your text — solid-colour style\\n"
-            "/q gradient blue,pink Your text — gradient style\\n"
-            "/q p — PNG output · /q i — WebP file\\n"
-            "/q r — include reply context · /q rate — rating buttons\\n\\n"
-            "<b>Quote library &amp; controls</b>\\n/qcolor · /qemoji · /qb · /qrate\\n"
-            "/qtop · /qrand · /qfind · /q_ID\\n"
-            "/privacy — personal quote privacy · /hidden — group-wide anonymous quotes\\n\\n"
-            "<b>Photo &amp; personal packs</b>\\n/sticker — convert a replied photo to a sticker\\n"
-            "/own — save/manage your own pack · /kang — save a sticker\\n"
-            "/addsticker · /qs · /pack · /delsticker · /qd\\n"
+            "🎨 <b>STICKER STUDIO</b>\n\n"
+            "<b>Quote maker</b>\n/q — reply to a message for a quote sticker\n"
+            "/q Your text — make a text sticker\n"
+            "/q red Your text — solid-colour style\n"
+            "/q gradient blue,pink Your text — gradient style\n"
+            "/q p — PNG output · /q i — WebP file\n"
+            "/q r — include reply context · /q rate — rating buttons\n\n"
+            "<b>Quote library &amp; controls</b>\n/qcolor · /qemoji · /qb · /qrate\n"
+            "/qtop · /qrand · /qfind · /q_ID\n"
+            "/privacy — personal quote privacy · /hidden — group-wide anonymous quotes\n\n"
+            "<b>Photo &amp; personal packs</b>\n/sticker — convert a replied photo to a sticker\n"
+            "/own — save/manage your own pack · /kang — save a sticker\n"
+            "/addsticker · /qs · /pack · /delsticker · /qd\n"
             "/stickerhelp — full usage guide"
         ),
         "moderation":(
-            "🛡️ <b>ADMIN &amp; MODERATION</b>\\n\\n"
-            "<b>Member actions</b>\\n/kick — remove a member from the group\\n"
-            "/ban — ban a member · /unban — unban by reply or user ID\\n"
-            "/promote — promote a member · /demote — remove admin rights\\n\\n"
-            "<b>Warnings &amp; restrictions</b>\\n/warn — issue a warning\\n"
-            "/warnings — view warning count · /resetwarns — clear warnings\\n"
-            "/mute — temporarily restrict a member\\n"
-            "/unmute — restore member permissions\\n\\n"
-            "Reply to a member to target them; supported commands may also accept @username or Telegram user ID.\\n\\n"
+            "🛡️ <b>ADMIN &amp; MODERATION</b>\n\n"
+            "<b>Member actions</b>\n/kick — remove a member from the group\n"
+            "/ban — ban a member · /unban — unban by reply or user ID\n"
+            "/promote — promote a member · /demote — remove admin rights\n\n"
+            "<b>Warnings &amp; restrictions</b>\n/warn — issue a warning\n"
+            "/warnings — view warning count · /resetwarns — clear warnings\n"
+            "/mute — temporarily restrict a member\n"
+            "/unmute — restore member permissions\n\n"
+            "Reply to a member to target them; supported commands may also accept @username or Telegram user ID.\n\n"
             "<blockquote>Requires appropriate Telegram admin rights. Disha must have the required permissions. Warnings do not automatically trigger a ban.</blockquote>"
         ),
         "messages":(
@@ -736,12 +736,12 @@ async def buttons(update,ctx):
             ".d — short delete shortcut in groups"
         ),
         "grouptools":(
-            "⚙️ <b>GROUP TOOLS</b>\\n\\n"
-            "<b>Rules</b>\\n/rules — show group rules\\n/setrules — save group rules\\n\\n"
-            "<b>Keyword filters</b>\\n/filters — add a keyword response\\n/delfilters — remove a filter\\n/filterlist — list filters\\n\\n"
-            "<b>Blacklist</b>\\n/addblacklist — add a blocked word\\n/removeblock — remove a blocked word\\n/blocklist — view blocked words\\n\\n"
-            "<b>Welcome messages</b>\\n/setwelcome — set the group welcome text\\n/delsetwelcome — remove the custom welcome\\n\\n"
-            "<b>Join requests &amp; group information</b>\\n/approve — approve a join request\\n/unapprove — decline a join request\\n"
+            "⚙️ <b>GROUP TOOLS</b>\n\n"
+            "<b>Rules</b>\n/rules — show group rules\n/setrules — save group rules\n\n"
+            "<b>Keyword filters</b>\n/filters — add a keyword response\n/delfilters — remove a filter\n/filterlist — list filters\n\n"
+            "<b>Blacklist</b>\n/addblacklist — add a blocked word\n/removeblock — remove a blocked word\n/blocklist — view blocked words\n\n"
+            "<b>Welcome messages</b>\n/setwelcome — set the group welcome text\n/delsetwelcome — remove the custom welcome\n\n"
+            "<b>Join requests &amp; group information</b>\n/approve — approve a join request\n/unapprove — decline a join request\n"
             "/admin · /admins · /report"
         ),
         "utility":(
@@ -806,7 +806,7 @@ async def help_cmd(update,ctx):
     await update.message.reply_text(
         small_caps_html(
             "🔷 <b>DISHA — COMMAND GUIDE</b>\n\n"
-            "Commands are organised into separate sections. Open the menu below to see usage and requirements for each category.\n\n"
+            "Commands are grouped by category. Open a section below for usage, examples and permission requirements.\n\n"
             "<b>Core:</b> /start · /about · /profile · /commands\n"
             "<b>Chat &amp; media:</b> normal chat · /waifu · /url\n"
             "<b>Friends:</b> /friends\n"
@@ -1144,16 +1144,16 @@ async def delete_replied_message(update,ctx):
     msg=update.effective_message
     chat=update.effective_chat
     if not msg or not chat or chat.type not in ("group","supergroup"):
-        if msg: await msg.reply_text(small_caps_html("⛔ <b>GROUP ONLY</b>\\nUse this command in a group."))
+        if msg: await msg.reply_text(small_caps_html("⛔ <b>GROUP ONLY</b>\nUse this command in a group."))
         return
     if not msg.reply_to_message:
-        return await msg.reply_text(small_caps_html("⚠️ <b>MESSAGE REQUIRED</b>\\nReply to the message you want to delete, then use /d or .d."),parse_mode="HTML")
+        return await msg.reply_text(small_caps_html("⚠️ <b>MESSAGE REQUIRED</b>\nReply to the message you want to delete, then use /d or .d."),parse_mode="HTML")
     if not await group_admin(update,ctx,require_bot_admin=True):
         return
     try:
         bot_member=await ctx.bot.get_chat_member(chat.id,ctx.bot.id)
         if not getattr(bot_member,"can_delete_messages",False):
-            return await msg.reply_text(small_caps_html("⚠️ <b>DELETE PERMISSION REQUIRED</b>\\nGive Disha the Delete Messages admin permission."),parse_mode="HTML")
+            return await msg.reply_text(small_caps_html("⚠️ <b>DELETE PERMISSION REQUIRED</b>\nGive Disha the Delete Messages admin permission."),parse_mode="HTML")
         await ctx.bot.delete_message(chat.id,msg.reply_to_message.message_id)
         try:
             await ctx.bot.delete_message(chat.id,msg.message_id)
@@ -1161,7 +1161,7 @@ async def delete_replied_message(update,ctx):
             pass
     except Exception:
         log.exception("Message deletion failed in chat %s",chat.id)
-        return await msg.reply_text(small_caps_html("❌ <b>DELETE FAILED</b>\\nTelegram could not delete that message. Check Disha's Delete Messages permission and message age."),parse_mode="HTML")
+        return await msg.reply_text(small_caps_html("❌ <b>DELETE FAILED</b>\nTelegram could not delete that message. Check Disha's Delete Messages permission and message age."),parse_mode="HTML")
 
 
 async def safe_delete_shortcut(update,ctx):
@@ -1171,7 +1171,7 @@ async def safe_delete_shortcut(update,ctx):
         log.exception("Dot delete shortcut failed")
         msg=update.effective_message
         if msg:
-            await msg.reply_text(small_caps_html("❌ <b>DELETE FAILED</b>\\nCould not delete the selected message."),parse_mode="HTML")
+            await msg.reply_text(small_caps_html("❌ <b>DELETE FAILED</b>\nCould not delete the selected message."),parse_mode="HTML")
 
 
 async def ban_one(update,ctx):
