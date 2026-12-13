@@ -59,7 +59,7 @@ def _download_font() -> None:
         raw = response.read(2 * 1024 * 1024 + 1)
     if len(raw) > 2 * 1024 * 1024 or len(raw) < 100_000:
         raise ValueError("Downloaded Noto Sans font has an unexpected size")
-    if raw[:4] not in (b"\\x00\\x01\\x00\\x00", b"OTTO"):
+    if raw[:4] not in (b"\x00\x01\x00\x00", b"OTTO"):
         raise ValueError("Downloaded Noto Sans file is not a valid TTF/OTF font")
     FONT_OUT.write_bytes(raw)
     print(f"Bundled Noto Sans Regular ({len(raw):,} bytes)")
