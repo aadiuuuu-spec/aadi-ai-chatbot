@@ -270,15 +270,17 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
             raise ValueError("The replied photo could not be decoded") from exc
 
     body = body or ("Photo" if photo_bytes else "Shared a media message")
+    # Compact Baka-style quote typography: keep the message deliberately small,
+    # centered, and readable instead of stretching a short message across the card.
     available_h = max(34, 476 - (y + 6))
-    font_size = MAX_QUOTE_FONT_SIZE
+    font_size = 18
     lines = _wrap_rich(body, font_size, 420, cache)
-    while font_size > MIN_QUOTE_FONT_SIZE and (
-        len(lines) > MAX_QUOTE_LINES or len(lines) * (font_size + 8) > available_h
+    while font_size > 14 and (
+        len(lines) > MAX_QUOTE_LINES or len(lines) * (font_size + 7) > available_h
     ):
         font_size -= 1
         lines = _wrap_rich(body, font_size, 420, cache)
-    line_height = font_size + 8
+    line_height = font_size + 7
     max_lines = min(MAX_QUOTE_LINES, max(1, available_h // line_height))
     if len(lines) > max_lines:
         lines = lines[:max_lines]
@@ -287,12 +289,15 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
             last = last[:-1]
         lines[-1] = last.rstrip() + "…"
 
+    block_height = len(lines) * line_height
+    body_y = y + max(0, (available_h - block_height) // 2)
     emoji_layer = canvas
     for line in lines:
-        if y + line_height > 476:
-            break
-        _draw_rich_line(draw, (46, y + 4), line, font_size, TEXT_PRIMARY, cache, emoji_layer)
-        y += line_height
+        line_width = sum(_measure_cluster(c, font_size, cache) for c in _clusters(line))
+        line_x = max(46, (512 - line_width) / 2)
+        _draw_rich_line(draw, (line_x, body_y + 3), line, font_size,
+                        TEXT_PRIMARY, cache, emoji_layer)
+        body_y += line_height
 
     output = io.BytesIO()
     canvas.save(output, "WEBP", quality=88, method=6)
