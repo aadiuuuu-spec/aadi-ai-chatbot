@@ -244,6 +244,15 @@ ACTION_TARGET = {
     "slap":"✋ {me} sent {them} a playful slap reaction!",
 }
 
+class ClosingSQLiteConnection(sqlite3.Connection):
+    """SQLite connection that commits/rolls back and always releases its file handle."""
+    def __exit__(self, exc_type, exc_value, traceback):
+        try:
+            return super().__exit__(exc_type, exc_value, traceback)
+        finally:
+            self.close()
+
+
 class PostgresCompat:
     def __init__(self, url):
         import psycopg
@@ -261,7 +270,7 @@ def conn():
     if DATABASE_URL:
         return PostgresCompat(DATABASE_URL)
     Path(DB_PATH).parent.mkdir(parents=True, exist_ok=True)
-    c = sqlite3.connect(DB_PATH, timeout=15)
+    c = sqlite3.connect(DB_PATH, timeout=15, factory=ClosingSQLiteConnection)
     c.row_factory = sqlite3.Row
     return c
 
@@ -303,7 +312,12 @@ def init():
         c.execute("CREATE TABLE IF NOT EXISTS group_settings(chat_id BIGINT NOT NULL,setting_key TEXT NOT NULL,setting_value TEXT,PRIMARY KEY(chat_id,setting_key))")
         c.execute("CREATE TABLE IF NOT EXISTS active_groups(chat_id BIGINT PRIMARY KEY, title TEXT DEFAULT '', added_at DOUBLE PRECISION DEFAULT 0)")
         c.execute("CREATE TABLE IF NOT EXISTS number_games(chat_id BIGINT PRIMARY KEY, secret INTEGER NOT NULL, low INTEGER NOT NULL, high INTEGER NOT NULL, guesses_left INTEGER NOT NULL, created_at DOUBLE PRECISION NOT NULL)")
-        c.execute("ALTER TABLE number_games ADD COLUMN IF NOT EXISTS message_id BIGINT")
+        if DATABASE_URL:
+            c.execute("ALTER TABLE number_games ADD COLUMN IF NOT EXISTS message_id BIGINT")
+        else:
+            game_columns = {row["name"] for row in c.execute("PRAGMA table_info(number_games)").fetchall()}
+            if "message_id" not in game_columns:
+                c.execute("ALTER TABLE number_games ADD COLUMN message_id BIGINT")
         c.execute("CREATE TABLE IF NOT EXISTS group_warns(chat_id BIGINT NOT NULL,user_id BIGINT NOT NULL,warnings INTEGER DEFAULT 0,PRIMARY KEY(chat_id,user_id))")
         c.execute("CREATE TABLE IF NOT EXISTS group_usernames(chat_id BIGINT NOT NULL,username TEXT NOT NULL,user_id BIGINT NOT NULL,display_name TEXT,PRIMARY KEY(chat_id,username))")
         c.execute("CREATE TABLE IF NOT EXISTS group_members(chat_id BIGINT NOT NULL,user_id BIGINT NOT NULL,display_name TEXT,username TEXT,PRIMARY KEY(chat_id,user_id))")
@@ -742,9 +756,18 @@ async def send_auto_number_games(bot, force=False):
             with conn() as c:
                 c.execute("UPDATE number_games SET message_id=? WHERE chat_id=?", (sent.message_id, chat_id))
             group_state(chat_id, "last_number_game_message_id", str(sent.message_id), True)
-        except Exception:
+        except Exception as exc:
             with conn() as c:
                 c.execute("DELETE FROM number_games WHERE chat_id=? AND created_at=?", (chat_id,now))
+                error_text = str(exc).lower()
+                if any(marker in error_text for marker in (
+                    "chat not found",
+                    "bot was kicked",
+                    "bot is not a member",
+                    "bot was blocked by the user",
+                )):
+                    c.execute("DELETE FROM active_groups WHERE chat_id=?", (chat_id,))
+                    log.warning("Deactivated unreachable group %s after Telegram rejected delivery", chat_id)
             log.exception("Could not send automatic number game to group %s",chat_id)
             continue
         # Save the cooldown only after Telegram confirms successful delivery.
