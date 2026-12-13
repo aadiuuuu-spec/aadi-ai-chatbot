@@ -60,7 +60,7 @@ def _wrap(draw, text, font, max_width):
             if current: lines.append(current)
             current = word
     if current: lines.append(current)
-    return lines[:8]
+    return lines
 
 
 def render_text_sticker(text, colors=None, rounded=False):
