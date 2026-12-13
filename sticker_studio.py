@@ -123,89 +123,100 @@ def _color_args(args):
 
 
 def render_quote_sticker(text, sender_name, avatar_bytes=None):
-    """Create a rounded quote card showing the replied user's identity and message."""
-    text = (text or "").strip()
-    if not text:
-        text = "Shared a media message"
-    text = text[:600]
+    """Render a compact, content-sized quote sticker with a clean editorial layout."""
+    text = (text or "").strip() or "Shared a media message"
+    text = text[:420]
     sender_name = (sender_name or "Telegram User").strip()[:48]
 
-    size = 512
-    outer = _gradient((size, size), DEFAULT_COLORS).convert("RGBA")
-    outer_mask = Image.new("L", (size, size), 0)
-    ImageDraw.Draw(outer_mask).rounded_rectangle((7, 7, 505, 505), radius=76, fill=255)
-    outer.putalpha(outer_mask)
+    canvas_size, card_width, inner_width = 512, 440, 360
+    outer = Image.new("RGBA", (canvas_size, canvas_size), (0, 0, 0, 0))
+    measure = ImageDraw.Draw(outer)
+    avatar_size = 66
 
-    card = Image.new("RGBA", (472, 472), (25, 28, 43, 255))
+    name_font = _font(24)
+    while measure.textbbox((0, 0), sender_name, font=name_font)[2] > 275 and name_font.size > 17:
+        name_font = _font(name_font.size - 1)
+
+    body_font_size = 31
+    lines = []
+    while body_font_size >= 21:
+        body_font = _font(body_font_size)
+        lines = []
+        for paragraph in text.splitlines() or [text]:
+            lines.extend(_wrap(measure, paragraph, body_font, inner_width) or [""])
+        heights = [
+            measure.textbbox((0, 0), line or " ", font=body_font)[3]
+            - measure.textbbox((0, 0), line or " ", font=body_font)[1]
+            for line in lines
+        ]
+        body_height = sum(heights) + max(0, len(lines) - 1) * 8
+        if len(lines) <= 6 and body_height <= 190:
+            break
+        body_font_size -= 1
+
+    if len(lines) > 6:
+        lines = lines[:6]
+        lines[-1] = lines[-1].rstrip(" .") + "…"
+    heights = [
+        measure.textbbox((0, 0), line or " ", font=body_font)[3]
+        - measure.textbbox((0, 0), line or " ", font=body_font)[1]
+        for line in lines
+    ]
+    body_height = sum(heights) + max(0, len(lines) - 1) * 8
+    card_height = max(205, min(390, 154 + body_height))
+    top, left = (canvas_size - card_height) // 2, (canvas_size - card_width) // 2
+
+    rim = _gradient((card_width, card_height), DEFAULT_COLORS).convert("RGBA")
+    rim_mask = Image.new("L", (card_width, card_height), 0)
+    ImageDraw.Draw(rim_mask).rounded_rectangle(
+        (0, 0, card_width - 1, card_height - 1), radius=42, fill=255
+    )
+    rim.putalpha(rim_mask)
+    outer.alpha_composite(rim, (left, top))
+
+    card = Image.new("RGBA", (card_width - 8, card_height - 8), (24, 27, 39, 255))
+    card_mask = Image.new("L", card.size, 0)
+    ImageDraw.Draw(card_mask).rounded_rectangle(
+        (0, 0, card.width - 1, card.height - 1), radius=38, fill=255
+    )
+    card.putalpha(card_mask)
     d = ImageDraw.Draw(card)
-    d.rounded_rectangle((0, 0, 471, 471), radius=58, fill=(25, 28, 43, 248))
-    d.rounded_rectangle((22, 24, 30, 448), radius=4, fill=(239, 105, 170, 255))
 
-    avatar_size = 88
     avatar = None
     if avatar_bytes:
         try:
             avatar = Image.open(io.BytesIO(avatar_bytes)).convert("RGBA")
             avatar = ImageOps.fit(avatar, (avatar_size, avatar_size), method=Image.Resampling.LANCZOS)
         except Exception:
-            log.exception("Quote avatar decode failed")
+            log.info("Quote avatar decode failed; using initials", exc_info=True)
     if avatar is None:
         avatar = Image.new("RGBA", (avatar_size, avatar_size), (105, 87, 220, 255))
         ad = ImageDraw.Draw(avatar)
         initial = (sender_name[:1] or "?").upper()
-        af = _font(48)
-        bb = ad.textbbox((0, 0), initial, font=af)
-        ad.text(((avatar_size - (bb[2] - bb[0])) / 2 - bb[0],
-                 (avatar_size - (bb[3] - bb[1])) / 2 - bb[1]),
-                initial, font=af, fill=(255, 255, 255, 255))
+        initial_font = _font(36)
+        box = ad.textbbox((0, 0), initial, font=initial_font)
+        ad.text(
+            ((avatar_size - (box[2] - box[0])) / 2 - box[0],
+             (avatar_size - (box[3] - box[1])) / 2 - box[1]),
+            initial, font=initial_font, fill=(255, 255, 255, 255)
+        )
     avatar_mask = Image.new("L", (avatar_size, avatar_size), 0)
     ImageDraw.Draw(avatar_mask).ellipse((0, 0, avatar_size - 1, avatar_size - 1), fill=255)
     avatar.putalpha(avatar_mask)
-    card.alpha_composite(avatar, (50, 48))
+    card.alpha_composite(avatar, (30, 26))
 
-    name_font_size = 29
-    while name_font_size > 18:
-        name_font = _font(name_font_size)
-        if d.textbbox((0, 0), sender_name, font=name_font)[2] <= 300:
-            break
-        name_font_size -= 2
-    name_font = _font(name_font_size)
-    name_x, name_y = 155, 62
-    d.text((name_x, name_y), sender_name, font=name_font, fill=(255, 255, 255, 255))
-    d.rounded_rectangle((155, 108, 420, 114), radius=3, fill=(239, 105, 170, 255))
-    d.text((50, 151), "“", font=_font(66), fill=(239, 105, 170, 255))
+    d.text((112, 38), sender_name, font=name_font, fill=(250, 250, 253, 255))
+    d.text((112, 70), "QUOTE", font=_font(13), fill=(185, 174, 220, 255))
+    d.rounded_rectangle((30, 106, card.width - 30, 109), radius=2, fill=(92, 82, 145, 255))
 
-    body = text.replace("\\r", "")
-    paragraphs = body.splitlines() or [body]
-    font_size = 35
-    while font_size >= 22:
-        body_font = _font(font_size)
-        lines = []
-        for paragraph in paragraphs:
-            lines.extend(_wrap(d, paragraph, body_font, 365) or [""])
-        if len(lines) <= 8:
-            heights = [d.textbbox((0, 0), line or " ", font=body_font)[3] -
-                       d.textbbox((0, 0), line or " ", font=body_font)[1] for line in lines]
-            total_h = sum(heights) + max(0, len(heights) - 1) * 12
-            if total_h <= 252:
-                break
-        font_size -= 2
+    y = 126
+    for line, line_height in zip(lines, heights):
+        d.text((32, y), line, font=body_font, fill=(245, 246, 250, 255))
+        y += line_height + 8
 
-    if len(lines) > 8:
-        lines = lines[:8]
-        if lines:
-            lines[-1] = lines[-1][:max(1, len(lines[-1]) - 1)] + "…"
-    heights = [d.textbbox((0, 0), line or " ", font=body_font)[3] -
-               d.textbbox((0, 0), line or " ", font=body_font)[1] for line in lines]
-    total_h = sum(heights) + max(0, len(heights) - 1) * 12
-    y = max(176, 220 + (235 - total_h) / 2)
-    for line, line_h in zip(lines, heights):
-        d.text((54, y), line, font=body_font, fill=(248, 248, 252, 255))
-        y += line_h + 12
-
-    outer.alpha_composite(card, (20, 20))
+    outer.alpha_composite(card, (left + 4, top + 4))
     output = io.BytesIO()
-    outer.save(output, "WEBP", quality=90, method=6)
+    outer.save(output, "WEBP", quality=91, method=6)
     return output.getvalue()
 
 
@@ -289,7 +300,7 @@ async def q_command(update, context):
                 await msg.reply_text("Sticker ban gaya! Pack save karne ke liye Disha PM mein /start bhejo, phir /own use karo.")
             elif saved:
                 await msg.reply_text(
-                    f"✅ Sticker saved to your Static pack #{saved['count']}\\n{saved['url']}",
+                    _pack_success_text(saved),
                     disable_web_page_preview=True,
                 )
             else:
@@ -321,7 +332,7 @@ async def q_command(update, context):
             await msg.reply_text("Tumhara Static Pack Telegram ki 120-sticker limit tak pahunch gaya hai.")
         elif saved:
             await msg.reply_text(
-                f"✅ Sticker saved to your Static pack #{saved['count']}\\n{saved['url']}",
+                _pack_success_text(saved),
                 disable_web_page_preview=True,
             )
         else:
@@ -375,7 +386,7 @@ async def sticker_command(update, context):
         if saved and saved.get("needs_start"):
             await msg.reply_text("Sticker ban gaya! Pack save karne ke liye Disha PM mein /start bhejo, phir /own use karo.")
         elif saved:
-            await msg.reply_text(f"✅ Sticker saved to your Static pack #{saved['count']}\\n{saved['url']}", disable_web_page_preview=True)
+            await msg.reply_text(_pack_success_text(saved), disable_web_page_preview=True)
         else:
             await msg.reply_text("Sticker ban gaya, lekin pack save nahi hua. Disha PM mein /start karke /own retry karo.")
     except Exception:
@@ -387,6 +398,21 @@ def _pack_name(user_id, bot_username):
     suffix = re.sub(r"[^A-Za-z0-9_]", "", (bot_username or "DishaBot").lstrip("@")) or "DishaBot"
     prefix = f"Disha_{user_id}"
     return f"{prefix}_by_{suffix}"[:64]
+
+
+def _pack_success_text(saved):
+    """Report whether a pack was created or an existing pack was updated."""
+    if saved.get("created"):
+        return (
+            "✨ New Static pack #1 created & sticker saved!\n"
+            "⚡️ It can take 2-3 mins to reflect.\n"
+            f"{saved['url']}"
+        )
+    return (
+        "✨ Sticker saved to your Static pack!\n"
+        f"📦 {saved['count']} stickers in your pack.\n"
+        f"{saved['url']}"
+    )
 
 
 async def _save_to_personal_pack(context, user, sticker):
@@ -403,7 +429,7 @@ async def _save_to_personal_pack(context, user, sticker):
             return {"count": len(pack.stickers), "url": f"https://t.me/addstickers/{name}"}
         await context.bot.add_sticker_to_set(user_id=user.id, name=name, sticker=item)
         pack = await context.bot.get_sticker_set(name)
-        return {"count": len(pack.stickers), "url": f"https://t.me/addstickers/{name}"}
+        return {"count": len(pack.stickers), "url": f"https://t.me/addstickers/{name}", "created": False}
     except Exception as exc:
         if "PEER_ID_INVALID" in str(exc).upper():
             log.info("Sticker pack owner has not opened the bot in a private chat yet.")
@@ -422,7 +448,7 @@ async def kang_command(update, context):
     elif saved and saved.get("limit_reached"):
         await msg.reply_text("Tumhara Static Pack Telegram ki 120-sticker limit tak pahunch gaya hai.")
     elif saved:
-        await msg.reply_text(f"✅ Sticker saved to your Static pack #{saved['count']}\\n{saved['url']}", disable_web_page_preview=True)
+        await msg.reply_text(_pack_success_text(saved), disable_web_page_preview=True)
     else:
         await msg.reply_text("Pack update nahi ho paaya. Animated/video stickers abhi supported nahi hain; static sticker try karo.")
 
