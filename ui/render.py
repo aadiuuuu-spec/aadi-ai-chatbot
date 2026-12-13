@@ -6,6 +6,7 @@ import io
 import logging
 import re
 import unicodedata
+import urllib.request
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont, ImageOps
@@ -18,9 +19,10 @@ from ui.theme import (
 
 log = logging.getLogger("disha.stickers.renderer")
 FONT_DIR = Path(__file__).resolve().parents[1] / "assets" / "fonts"
-DEVANAGARI_FONT = FONT_DIR / "NotoSansDevanagari-Regular.ttf"
-JAPANESE_FONT = FONT_DIR / "NotoSansJP-Regular.otf"
-EMOJI_FONT = FONT_DIR / "NotoColorEmoji.ttf"
+LATIN_FONT = FONT_DIR / "NotoSans-Regular.ttf"
+JAPANESE_FONT = FONT_DIR / "NotoSansJP-Regular.ttf"
+TWEMOJI_BASE = "https://cdn.jsdelivr.net/gh/jdecked/twemoji@17.0.2/assets/72x72"
+_EMOJI_CACHE = {}
 
 
 class MissingGlyphError(ValueError):
@@ -31,7 +33,7 @@ def _load_font(path, size, *, embedded_color=False):
     if not path.is_file():
         raise RuntimeError(f"Bundled font asset is missing: {path.name}")
     try:
-        return ImageFont.truetype(str(path), size, embedded_color=embedded_color,
+        return ImageFont.truetype(str(path), size,
                                   layout_engine=ImageFont.Layout.RAQM)
     except (OSError, ValueError) as exc:
         raise RuntimeError(f"Could not load bundled font: {path.name}") from exc
@@ -64,25 +66,35 @@ def _clusters(text):
 def _script_font(cluster, size, cache):
     codepoints = [ord(ch) for ch in cluster if ch not in ("\u200d", "\ufe0e", "\ufe0f")]
     if any(0x0900 <= cp <= 0x097F for cp in codepoints):
-        key = ("devanagari", size)
-        path = DEVANAGARI_FONT
-    elif any(0x2E80 <= cp <= 0x9FFF or 0xF900 <= cp <= 0xFAFF for cp in codepoints):
-        key = ("japanese", size)
-        path = JAPANESE_FONT
+        raise MissingGlyphError("Devanagari is not supported yet")
+    if any(0x2E80 <= cp <= 0x9FFF or 0xF900 <= cp <= 0xFAFF for cp in codepoints):
+        key, path = ("japanese", size), JAPANESE_FONT
     else:
-        # Noto Sans JP includes Latin and common punctuation as well as Japanese.
-        key = ("japanese", size)
-        path = JAPANESE_FONT
+        key, path = ("latin", size), LATIN_FONT
     if key not in cache:
         cache[key] = _load_font(path, size)
     return cache[key]
 
 
-def _emoji_font(cache):
-    if "emoji" not in cache:
-        # Noto Color Emoji is a fixed-strike bitmap font (109 px).
-        cache["emoji"] = _load_font(EMOJI_FONT, 109, embedded_color=True)
-    return cache["emoji"]
+def _emoji_png(cluster):
+    # Twemoji filenames use lowercase codepoints; omit VS16.
+    key = "-".join(f"{ord(ch):x}" for ch in cluster if ord(ch) != 0xFE0F)
+    if key not in _EMOJI_CACHE:
+        request = urllib.request.Request(
+            f"{TWEMOJI_BASE}/{key}.png",
+            headers={"User-Agent": "Disha-Sticker-Studio/1.0"},
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=3) as response:
+                raw = response.read(256 * 1024 + 1)
+            if len(raw) > 256 * 1024:
+                raise ValueError("Emoji asset too large")
+            with Image.open(io.BytesIO(raw)) as source:
+                source.load()
+                _EMOJI_CACHE[key] = source.convert("RGBA")
+        except Exception as exc:
+            raise MissingGlyphError("Emoji image is unavailable") from exc
+    return _EMOJI_CACHE[key]
 
 
 def _font_has_glyph(font, text):
@@ -99,7 +111,8 @@ def _measure_cluster(cluster, size, cache):
     if cluster.isspace():
         return size * 0.34
     if _is_emoji_cluster(cluster):
-        return size * 1.05
+        emoji = _emoji_png(cluster)
+        return size * emoji.width / max(1, emoji.height)
     font = _script_font(cluster, size, cache)
     if not _font_has_glyph(font, cluster):
         raise MissingGlyphError(f"No bundled font glyph for U+{ord(cluster[0]):04X}")
@@ -125,12 +138,7 @@ def _draw_rich_line(draw, xy, text, size, fill, cache, emoji_layer):
     x, y = xy
     for cluster in _clusters(text):
         if _is_emoji_cluster(cluster):
-            font = _emoji_font(cache)
-            bbox = font.getbbox(cluster)
-            tile = Image.new("RGBA", (max(1, bbox[2] - bbox[0] + 8),
-                                      max(1, bbox[3] - bbox[1] + 8)), (0, 0, 0, 0))
-            ImageDraw.Draw(tile).text((4 - bbox[0], 4 - bbox[1]), cluster,
-                                      font=font, embedded_color=True)
+            tile = _emoji_png(cluster)
             target_h = max(1, size)
             target_w = max(1, round(tile.width * target_h / tile.height))
             tile = tile.resize((target_w, target_h), Image.Resampling.LANCZOS)
