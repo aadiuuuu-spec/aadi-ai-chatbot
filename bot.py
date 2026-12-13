@@ -1000,39 +1000,23 @@ async def ban_one(update,ctx):
             message="Telegram rejected the ban request."
         return await msg.reply_text(small_caps_html("❌ <b>BAN FAILED</b>\n"+html.escape(message)),parse_mode="HTML")
 
-async def banall(update,ctx):
-    if update.effective_user.id not in OWNER_IDS or update.effective_chat.type not in ("group","supergroup"): return
-    kb=InlineKeyboardMarkup([[InlineKeyboardButton("CONFIRM",callback_data="banall:yes",style="danger"),
-                             InlineKeyboardButton("CANCEL",callback_data="banall:no",style="primary")]])
-    await update.message.reply_text(small_caps_html("This will ban every tracked non-admin member of this group. Confirm only if you really intend this."),reply_markup=kb)
+async def banall(update, ctx):
+    """Keep the legacy command registered, but make bulk banning unavailable."""
+    msg = update.effective_message
+    if msg:
+        await msg.reply_text(
+            small_caps_html("⚠️ /banall is temporarily disabled. Use individual moderation commands instead.")
+        )
 
-async def banall_confirm(update,ctx):
-    q=update.callback_query
-    if q.from_user.id not in OWNER_IDS: return await q.answer("Owner only.",show_alert=True)
-    if q.data=="banall:no":
-        await q.answer("Cancelled.")
-        return await q.edit_message_text("Bulk ban cancelled.")
-    await q.answer("Processing…")
-    chat=q.message.chat
-    try:
-        admins=await ctx.bot.get_chat_administrators(chat.id)
-        admin_ids={a.user.id for a in admins}
-    except Exception as e:
-        return await q.edit_message_text(f"Could not read group admins: {e}")
-    with conn() as c: rows=c.execute("SELECT id FROM users").fetchall()
-    count=0
-    for row in rows:
-        uid=row["id"]
-        if uid in admin_ids or uid in OWNER_IDS or uid==ctx.bot.id: continue
-        try:
-            member=await ctx.bot.get_chat_member(chat.id,uid)
-            if member.status in ("member","restricted"):
-                await ctx.bot.ban_chat_member(chat.id,uid)
-                count+=1
-                await asyncio.sleep(.5)
-        except Exception:
-            pass
-    await q.edit_message_text(f"Bulk moderation finished. Banned {count} tracked member(s).")
+
+async def banall_confirm(update, ctx):
+    """Neutralize old inline confirmation buttons without performing any action."""
+    query = update.callback_query
+    if query:
+        await query.answer(
+            "/banall is temporarily disabled.",
+            show_alert=True,
+        )
 
 async def unban_one(update,ctx):
     msg=update.effective_message
