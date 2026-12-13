@@ -4,6 +4,7 @@ import re
 import logging
 import time
 import uuid
+from html import escape
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 from telegram import InputSticker, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import CommandHandler, CallbackQueryHandler, MessageHandler, filters
@@ -183,10 +184,12 @@ async def qcolor_command(update, context):
 
 
 async def qemoji_command(update, context):
-    msg, chat = update.effective_message, update.effective_chat
+    msg, chat, user = update.effective_message, update.effective_chat, update.effective_user
     current = _setting(context, chat.id, "emoji", "💬")
     if not context.args:
         return await msg.reply_text(f"Current sticker emoji: {current}\\nUse /qemoji ✨ to change it.")
+    if not await _is_chat_admin(context, chat.id, user.id):
+        return await msg.reply_text("Only group admins can change the default sticker emoji.")
     emoji = context.args[0].strip()
     if len(emoji) > 8 or any(ch.isspace() for ch in emoji):
         return await msg.reply_text("Send one emoji only. Example: /qemoji ✨")
@@ -261,7 +264,7 @@ async def qtop_command(update, context):
     for i, row in enumerate(rows, 1):
         avg = row["rating_sum"] / row["rating_count"] if row["rating_count"] else 0
         snippet = (row["quote_text"] or "Media quote").replace("\\n", " ")[:90]
-        lines.append(f"{i}. {row['author_name']} — {snippet} ({avg:.1f}/5) · /q_{row['id']}")
+        lines.append(f"{i}. {escape(str(row['author_name']))} — {escape(str(snippet))} ({avg:.1f}/5) · /q_{row['id']}")
     await update.effective_message.reply_text("\\n".join(lines))
 
 
@@ -294,7 +297,7 @@ async def qfind_command(update, context):
         return await msg.reply_text("No saved quotes matched that search.")
     lines = ["QUOTE SEARCH"]
     for row in rows:
-        lines.append(f"• {row['author_name']}: {(row['quote_text'] or 'Media quote')[:100]} · /q_{row['id']}")
+        lines.append(f"• {escape(str(row['author_name']))}: {escape(str((row['quote_text'] or 'Media quote')[:100]))} · /q_{row['id']}")
     await msg.reply_text("\\n".join(lines))
 
 
