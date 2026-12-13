@@ -436,7 +436,10 @@ async def q_command(update, context):
         )
         emoji = _setting(context, chat.id, "emoji", "💬")
         if output == "photo":
-            return await msg.reply_photo(photo=data, caption="Quote image")
+            with Image.open(io.BytesIO(data)) as image:
+                png = io.BytesIO()
+                image.convert("RGBA").save(png, format="PNG", optimize=True)
+            return await msg.reply_photo(photo=png.getvalue(), caption="Quote image")
         if output == "document":
             return await msg.reply_document(document=data, filename="quote.webp")
         sent = await msg.reply_sticker(data, emoji=emoji)
@@ -450,12 +453,19 @@ async def q_command(update, context):
         )
         quote_text = _clean_quote_text(plain_text if plain_text is not None else
                                        ((target.text or target.caption or "") if target else ""))
-        quote_id = _save_quote(
-            context, chat.id, target.message_id if target else msg.message_id,
-            author_id, author_name, quote_text, sent.sticker.file_id,
-        )
+        quote_id = None
+        try:
+            quote_id = _save_quote(
+                context, chat.id, target.message_id if target else msg.message_id,
+                author_id, author_name, quote_text, sent.sticker.file_id,
+            )
+        except Exception:
+            log.exception("Could not persist generated quote")
         if quote_id and (rate_requested or _setting(context, chat.id, "rating", "off") == "on"):
-            await sent.edit_reply_markup(reply_markup=_rating_keyboard(quote_id))
+            try:
+                await sent.edit_reply_markup(reply_markup=_rating_keyboard(quote_id))
+            except Exception:
+                log.exception("Could not attach quote rating buttons")
         saved = await _save_to_personal_pack(context, user, sent.sticker)
         if saved and saved.get("needs_start"):
             url = saved["private_url"]
