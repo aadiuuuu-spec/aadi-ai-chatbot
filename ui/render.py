@@ -19,6 +19,7 @@ from ui.theme import (
 log = logging.getLogger("disha.stickers.renderer")
 FONT_DIR = Path(__file__).resolve().parents[1] / "assets" / "fonts"
 LATIN_FONT = FONT_DIR / "NotoSans-Regular.ttf"
+DEVANAGARI_FONT = FONT_DIR / "NotoSansDevanagari-Regular.ttf"
 EMOJI_DIR = Path(__file__).resolve().parents[1] / "assets" / "emoji"
 _EMOJI_CACHE = {}
 
@@ -75,6 +76,7 @@ def _clusters(text):
             or is_tag
             or char in ("\ufe0e", "\ufe0f", "\u200d", "\u20e3")
             or result[-1].endswith("\u200d")
+            or result[-1].endswith("\u094d")
             or (is_regional and previous_is_single_regional)
         ):
             result[-1] += char
@@ -84,8 +86,13 @@ def _clusters(text):
 
 
 def _script_font(cluster, size, cache):
+    """Choose a bundled font by Unicode script; never assume Latin covers all text."""
     codepoints = [ord(ch) for ch in cluster if ch not in ("\u200d", "\ufe0e", "\ufe0f")]
-    key, path = ("latin", size), LATIN_FONT
+    if any(0x0900 <= cp <= 0x097F or 0xA8E0 <= cp <= 0xA8FF for cp in codepoints):
+        path, family = DEVANAGARI_FONT, "devanagari"
+    else:
+        path, family = LATIN_FONT, "latin"
+    key = (family, size)
     if key not in cache:
         cache[key] = _load_font(path, size)
     return cache[key]
