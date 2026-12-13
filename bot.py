@@ -547,33 +547,36 @@ async def remove_sticker(update,ctx):
     await update.message.reply_text(small_caps_html(f"🗑️ /{action} se {n} sticker remove hue."))
 
 def menu():
+    """Compact, paginated command centre. Only implemented features are listed."""
     return InlineKeyboardMarkup([
-        [InlineKeyboardButton("ʜᴏᴡ ᴛᴏ ᴜsᴇ",callback_data="how",style="primary"),
-         InlineKeyboardButton("ғᴇᴀᴛᴜʀᴇs",callback_data="hot",style="primary")],
-        [InlineKeyboardButton("ᴄʜᴀᴛ & ᴍᴇᴅɪᴀ",callback_data="chat",style="primary"),
-         InlineKeyboardButton("ᴘʀᴏғɪʟᴇ & ᴘʀᴏɢʀᴇss",callback_data="profile",style="primary")],
-        [InlineKeyboardButton("ᴇᴄᴏɴᴏᴍʏ",callback_data="eco",style="primary"),
-         InlineKeyboardButton("ɢᴀᴍᴇs & ᴘᴜᴢᴢʟᴇs",callback_data="games",style="primary")],
-        [InlineKeyboardButton("ғʀɪᴇɴᴅs & ᴛᴀɢs",callback_data="friends",style="primary"),
-         InlineKeyboardButton("sᴏᴄɪᴀʟ ᴀᴄᴛɪᴏɴs",callback_data="actions",style="primary")],
-        [InlineKeyboardButton("sᴛɪᴄᴋᴇʀ sᴛᴜᴅɪᴏ",callback_data="stickers",style="primary"),
-         InlineKeyboardButton("ɢʀᴏᴜᴘ ᴀᴅᴍɪɴ",callback_data="moderation",style="primary")],
-        [InlineKeyboardButton("ɢʀᴏᴜᴘ ᴛᴏᴏʟs",callback_data="grouptools",style="primary"),
-         InlineKeyboardButton("ᴏᴡɴᴇʀ & ᴜᴛɪʟɪᴛɪᴇs",callback_data="utility",style="primary")],
-        [InlineKeyboardButton("ᴀʟʟ ᴄᴏᴍᴍᴀɴᴅs",callback_data="commands",style="success")],
-        [InlineKeyboardButton("sᴜᴘᴘᴏʀᴛ",url="https://t.me/+xbOwGbcZA-AwZDkx",style="danger"),
-         InlineKeyboardButton("ᴅᴇᴠᴇʟᴏᴘᴇʀ",url="https://t.me/II_YUTA_II",style="danger")],
+        [InlineKeyboardButton("💬 CHAT & MEDIA", callback_data="chat", style="primary"),
+         InlineKeyboardButton("👤 PROFILE & XP", callback_data="profile", style="primary")],
+        [InlineKeyboardButton("💰 ECONOMY", callback_data="eco", style="primary"),
+         InlineKeyboardButton("🎮 GAMES", callback_data="games", style="primary")],
+        [InlineKeyboardButton("👥 FRIENDS & TAGS", callback_data="friends", style="primary"),
+         InlineKeyboardButton("✨ SOCIAL ACTIONS", callback_data="actions", style="primary")],
+        [InlineKeyboardButton("🎨 STICKER STUDIO", callback_data="stickers", style="primary"),
+         InlineKeyboardButton("🛡️ ADMIN ACTIONS", callback_data="moderation", style="primary")],
+        [InlineKeyboardButton("⚠️ WARN & MUTE", callback_data="warnmute", style="primary"),
+         InlineKeyboardButton("🚫 BAN & KICK", callback_data="bankick", style="primary")],
+        [InlineKeyboardButton("📌 MESSAGES", callback_data="messages", style="primary"),
+         InlineKeyboardButton("⚙️ GROUP TOOLS", callback_data="grouptools", style="primary")],
+        [InlineKeyboardButton("ℹ️ GENERAL & HELP", callback_data="general", style="primary"),
+         InlineKeyboardButton("🔧 OWNER & UTILITIES", callback_data="utility", style="primary")],
+        [InlineKeyboardButton("✦ FEATURE OVERVIEW", callback_data="hot", style="success"),
+         InlineKeyboardButton("📚 ALL COMMANDS", callback_data="commands", style="success")],
+        [InlineKeyboardButton("SUPPORT", url="https://t.me/+xbOwGbcZA-AwZDkx", style="danger"),
+         InlineKeyboardButton("DEVELOPER", url="https://t.me/II_YUTA_II", style="danger")],
     ])
 
 
 HOT=("🔷 <b>DISHA — FEATURE OVERVIEW</b>\n\n"
-     "<b>AI Conversation</b>\nChat naturally in private. In groups, mention Disha or reply to her message.\n\n"
-     "<b>Social Actions &amp; Stickers</b>\nUse reaction commands, save action stickers, create quote stickers and manage your personal pack.\n\n"
-     "<b>Friends &amp; Tags</b>\nSave group members, organise tags and mention selected friends.\n\n"
-     "<b>Virtual Economy &amp; Progress</b>\nEarn in-bot coins, XP, levels and streaks. View rankings and profiles.\n\n"
-     "<b>Games &amp; Puzzles</b>\nPlay number guessing, Tic-Tac-Toe, puzzles and other group games.\n\n"
-     "<b>Group Management</b>\nModeration, welcome messages, filters, blacklist, rules and join-request tools.\n\n"
-     "<b>Media &amp; Recognition</b>\nIdentify fictional characters with /waifu and get a direct image URL with /url.")
+     "<b>Chat &amp; Media</b>\nAI conversations, image recognition and image URL tools.\n\n"
+     "<b>Profile &amp; Progress</b>\nCoins, XP, levels, streaks and rankings.\n\n"
+     "<b>Games &amp; Challenges</b>\nNumber guessing, Tic-Tac-Toe, puzzles, truth and safe dares.\n\n"
+     "<b>Community</b>\nFriends, tags, social reactions and group interactions.\n\n"
+     "<b>Sticker Studio</b>\nQuote stickers, photo-to-sticker conversion and personal packs.\n\n"
+     "<b>Group Management</b>\nMember moderation, warnings, pins, rules, filters and join requests.")
 
 
 async def start(update,ctx):
@@ -591,9 +594,11 @@ async def start(update,ctx):
             "✦ Sticker Pack setup complete. Ab group mein wapas jaakar /own ya /kang retry karo."
         )
     await update.message.reply_text(small_caps_html(
-        f"🔷 <b>ᴅɪsʜᴀ | ᴀɪ ᴄᴏᴍᴘᴀɴɪᴏɴ</b>\nᴡᴇʟᴄᴏᴍᴇ, {html.escape(update.effective_user.first_name or 'there')}.\n"
-        f"━━━━━━━━━━━━━━━━━━\n💰 <b>{r['coins']}</b> ᴄᴏɪɴs  ·  ⭐ <b>ʟᴇᴠᴇʟ {r['level']}</b>  ·  🔥 <b>{r['streak']}</b>-ᴅᴀʏ sᴛʀᴇᴀᴋ\n\n"
-        "<blockquote>Choose a section below to explore Disha's commands and features.</blockquote>"),
+        f"🔷 <b>ᴅɪsʜᴀ | ᴄᴏᴍᴍᴀɴᴅ ᴄᴇɴᴛᴇʀ</b>\n"
+        f"ᴡᴇʟᴄᴏᴍᴇ, {html.escape(update.effective_user.first_name or 'there')}.\n"
+        f"━━━━━━━━━━━━━━━━━━\n"
+        f"💰 <b>{r['coins']}</b> ᴄᴏɪɴs  ·  ⭐ <b>ʟᴇᴠᴇʟ {r['level']}</b>  ·  🔥 <b>{r['streak']}</b>-ᴅᴀʏ sᴛʀᴇᴀᴋ\n\n"
+        "<blockquote>Choose a category to explore commands, examples and requirements.</blockquote>"),
         parse_mode=ParseMode.HTML,reply_markup=menu())
 
 
@@ -606,129 +611,160 @@ async def buttons(update,ctx):
     action_pack_names=" ".join("/add"+x+" /remove"+x for x in ACTIONS)
     pages={
         "hot":HOT,
-        "how":(
-            "🔷 <b>HOW TO USE DISHA</b>\n\n"
-            "<b>Private chat:</b> Send a normal message to chat with Disha.\n"
-            "<b>Group chat:</b> Mention Disha, mention the bot username, or reply to Disha's message.\n"
-            "<b>Reply commands:</b> Many moderation, friend and social commands can target a replied-to member.\n"
-            "<b>Sticker replies:</b> Send or reply to a sticker to use Disha's sticker reactions.\n"
-            "<b>Quick help:</b> /help · <b>Full directory:</b> /commands"
+        "general":(
+            "ℹ️ <b>GENERAL &amp; HELP</b>\n\n"
+            "/start — open the command centre\n"
+            "/help — command guide and menu\n"
+            "/about — about Disha\n"
+            "/info — bot information\n"
+            "/commands — complete command directory\n"
+            "/ping — check bot response\n"
+            "/developer — developer contact"
         ),
         "chat":(
             "💬 <b>CHAT &amp; MEDIA</b>\n\n"
-            "<b>AI chat</b>\nSend any normal message in private chat. In groups, mention Disha or reply to her message.\n\n"
-            "<b>Image recognition</b>\n/waifu — identify a fictional character from a photo or replied image.\n\n"
-            "<b>Image URL</b>\n/url — reply to an image to get its direct URL.\n\n"
-            "<b>Other input</b>\nSticker messages can trigger sticker replies. Voice messages can trigger voice-chat handling."
+            "<b>AI conversation</b>\nSend a normal message in private chat. In groups, mention Disha or reply to her message.\n\n"
+            "<b>Image tools</b>\n/waifu — identify a fictional character from a photo or replied image.\n"
+            "/url — reply to an image to get its direct URL.\n\n"
+            "<b>Other media</b>\nSticker messages can trigger Disha's sticker reactions. Voice messages can trigger voice-chat handling."
         ),
         "profile":(
-            f"👤 <b>YOUR PROFILE</b>\n\n"
+            f"👤 <b>PROFILE &amp; PROGRESS</b>\n\n"
             f"Name: <b>{html.escape(r['name'] or 'User')}</b>\n"
-            f"Coins: <b>{r['coins']}</b>\nLevel: <b>{r['level']}</b>\n"
-            f"XP: <b>{r['xp']}</b>\nDaily streak: <b>{r['streak']}</b>\n"
-            f"Game eliminations: <b>{r['kills']}</b> · Game losses: <b>{r['deaths']}</b>\n\n"
-            "<b>Progress commands</b>\n/level · /xp · /rank · /streak · /leaderboard"
+            f"Coins: <b>{r['coins']}</b> · Level: <b>{r['level']}</b>\n"
+            f"XP: <b>{r['xp']}</b> · Streak: <b>{r['streak']}</b>\n"
+            f"Game eliminations: <b>{r['kills']}</b> · Losses: <b>{r['deaths']}</b>\n\n"
+            "<b>Commands</b>\n/level · /xp · /rank · /streak · /leaderboard"
         ),
         "eco":(
             "💰 <b>VIRTUAL ECONOMY</b>\n\n"
-            "/bal — check your balance\n/daily — claim a daily reward\n"
-            "/work — earn coins\n/give amount — transfer coins by replying to a member\n"
+            "/bal — check your balance\n"
+            "/daily — claim a daily reward\n"
+            "/work — earn coins\n"
+            "/give amount — transfer coins by replying to a member\n"
             "/rob — try the virtual coin game by replying to a member\n"
-            "/protect — use in-game protection\n/top — view the coin leaderboard\n\n"
-            "<blockquote>Coins are in-bot points and have no cash value.</blockquote>"
+            "/protect — use in-game protection\n"
+            "/top — view the coin leaderboard\n\n"
+            "<blockquote>Coins are virtual in-bot points and have no cash value.</blockquote>"
         ),
         "games":(
-            "🎮 <b>GAMES &amp; PUZZLES</b>\n\n"
+            "🎮 <b>GAMES &amp; CHALLENGES</b>\n\n"
             "/g number — guess the active event number (100–999)\n"
-            "/couple — randomly pair two group members\n"
-            "/tictactoe — start a Tic-Tac-Toe match by replying to a member\n"
+            "/tictactoe — start a match by replying to a member\n"
             "/puzzle — get a puzzle and answer in chat\n"
-            "/kill · /revive · /protect · /rob — virtual game mechanics\n"
-            "/truth · /dare · /tr hi — truth and safe dares\n"
+            "/couple — randomly pair group members\n"
+            "/truth — get a truth question\n"
+            "/dare — get a safe group challenge\n"
+            "/tr hi — use Hindi truth/dare prompts\n"
             "/game · /join · /endgame — quick group-game controls\n\n"
-            "<blockquote>All game mechanics are fictional and stay inside the bot.</blockquote>"
+            "<blockquote>Only games currently implemented in Disha are listed here.</blockquote>"
         ),
         "friends":(
             "👥 <b>FRIENDS &amp; TAGS</b>\n\n"
             "/addf tag_name — reply to a member to save them\n"
             "/tag name1 name2 — mention selected saved friends\n"
             "/tag all or /t all — mention saved friends (maximum 10)\n"
-            "/ctag new_tag — reply to a saved friend to rename their tag\n"
-            "/delf — reply to a friend to remove them\n"
-            "/delf tag_name — remove by saved tag\n"
-            "/allf — list saved friends · /friend — count\n"
+            "/ctag new_tag — rename a saved friend's tag\n"
+            "/delf — remove a friend by reply or tag\n"
+            "/allf — list saved friends\n"
+            "/friend — count saved friends\n"
             "/friends — detailed usage help\n"
-            "/setemoji — reply to a saved friend and attach a Telegram premium custom emoji"
+            "/setemoji — set a Telegram custom emoji for a saved friend"
         ),
         "actions":(
             "✨ <b>SOCIAL ACTIONS</b>\n\n"
-            "Send a reaction command directly, or reply to a member to target them.\n\n"
+            "Send an action command directly, or reply to a member to target them.\n\n"
             + action_names +
-            "\n\n<b>Sticker shortcuts</b>\n" + action_pack_names +
-            "\n\n/addACTION saves a custom action sticker. /removeACTION removes it."
+            "\n\n<b>Custom sticker shortcuts</b>\n" + action_pack_names +
+            "\n\n/addACTION saves a sticker for that action. /removeACTION removes it."
         ),
         "stickers":(
             "🎨 <b>STICKER STUDIO</b>\n\n"
-            "<b>Quote maker</b>\n/q — reply to a message to make a compact quote sticker\n"
-            "/q Your text — text quote\n/q red Your text — solid colour\n"
-            "/q gradient blue,pink Your text — gradient\n"
+            "<b>Quote maker</b>\n/q — reply to a message to create a compact quote sticker\n"
+            "/q Your text — create a text quote\n"
+            "/q red Your text — choose a solid colour\n"
+            "/q gradient blue,pink Your text — use a gradient\n"
             "/q p — PNG/photo output · /q i — WebP document\n"
-            "/q r — include reply context · /q rate — attach ratings\n\n"
-            "<b>Quote library &amp; settings</b>\n"
-            "/qcolor · /qemoji · /qb · /qrate · /qtop · /qrand · /qfind · /q_ID\n"
-            "/privacy — hide your identity · /hidden — group-wide anonymous quotes\n\n"
-            "<b>Personal sticker pack</b>\n"
-            "/sticker · /own · /kang · /addsticker · /qs · /pack · /delsticker · /qd · /stickerhelp"
+            "/q r — include reply context · /q rate — attach rating buttons\n\n"
+            "<b>Library &amp; settings</b>\n/qcolor · /qemoji · /qb · /qrate · /qtop · /qrand · /qfind · /q_ID\n"
+            "/privacy — personal quote privacy · /hidden — group-wide anonymous quotes\n\n"
+            "<b>Personal pack</b>\n/sticker · /own · /kang · /addsticker · /qs · /pack · /delsticker · /qd · /stickerhelp"
         ),
         "moderation":(
-            "🛡️ <b>GROUP MODERATION</b>\n\n"
-            "Reply to a member or use their @username / Telegram user ID where supported.\n\n"
-            "/kick · /ban · /unban\n/mute · /unmute\n/warn · /warnings · /resetwarns\n"
-            "/promote · /demote\n\n"
-            "<blockquote>These commands require group permissions. Some actions also require Disha to be an administrator.</blockquote>"
+            "🛡️ <b>ADMIN ACTIONS</b>\n\n"
+            "Reply to a member or use a supported @username / Telegram user ID.\n\n"
+            "/promote — promote a member\n"
+            "/demote — remove admin rights\n"
+            "/kick — remove a member\n"
+            "/pin — pin a replied message\n\n"
+            "<blockquote>Requires appropriate Telegram admin rights. Disha must also have the permissions needed for each action.</blockquote>"
+        ),
+        "warnmute":(
+            "⚠️ <b>WARNINGS &amp; MUTE</b>\n\n"
+            "/warn — issue a warning to a replied member\n"
+            "/warnings — view a member's warning count\n"
+            "/resetwarns — clear a member's warnings\n"
+            "/mute — temporarily restrict a replied member\n"
+            "/unmute — restore member permissions\n\n"
+            "<blockquote>These commands require group admin permissions. Current warning command does not automatically ban at a threshold.</blockquote>"
+        ),
+        "bankick":(
+            "🚫 <b>BAN &amp; KICK</b>\n\n"
+            "/ban — ban a replied member\n"
+            "/unban — unban by reply or user ID\n"
+            "/kick — remove a member from the group\n\n"
+            "<blockquote>Telegram permissions and target status are checked by the moderation handler.</blockquote>"
+        ),
+        "messages":(
+            "📌 <b>MESSAGES &amp; PINS</b>\n\n"
+            "/pin — reply to a message to pin it\n"
+            "/unpin — unpin a replied message, or clear all pins\n"
+            "/purge — reply to the earliest message in a range to delete recent messages\n"
+            "/d — delete the replied message\n"
+            ".d — short delete shortcut in groups"
         ),
         "grouptools":(
             "⚙️ <b>GROUP TOOLS &amp; SETTINGS</b>\n\n"
-            "<b>Messages</b>\n/pin · /unpin · /purge · /d · .d\n\n"
-            "<b>Rules &amp; filters</b>\n/rules · /setrules\n/filters · /delfilters · /filterlist\n"
-            "/addblacklist · /removeblock · /blocklist\n\n"
+            "<b>Rules</b>\n/rules — show group rules\n/setrules — save group rules\n\n"
+            "<b>Filters &amp; blacklist</b>\n/filters — add a keyword response\n/delfilters — remove a filter\n/filterlist — list filters\n/addblacklist · /removeblock · /blocklist\n\n"
             "<b>Welcome &amp; join requests</b>\n/setwelcome · /delsetwelcome\n/approve · /unapprove\n\n"
-            "<b>Group info</b>\n/admin · /admins · /report"
+            "<b>Group information</b>\n/admin · /admins · /report"
         ),
         "utility":(
             "🔧 <b>OWNER &amp; UTILITIES</b>\n\n"
-            "/ping — check bot response\n/about · /info — bot information\n"
-            "/developer — developer contact\n/commands — command directory\n"
             "/say — send text as Disha (restricted)\n"
             "/broadcast — owner broadcast (restricted)\n"
             "/banall — protected bulk moderation control (restricted)\n"
-            "/google query — create a Google search link"
+            "/google query — create a Google search link\n"
+            "/developer — developer contact\n"
+            "/ping — check bot response\n\n"
+            "<blockquote>Restricted commands are available only to authorized owners.</blockquote>"
         ),
         "commands":(
-            "📚 <b>COMPLETE COMMAND DIRECTORY</b>\n\n"
-            "<b>Core:</b> /start /help /about /info /profile /commands /ping /developer\n"
-            "<b>Media:</b> /waifu /url\n"
-            "<b>Progress:</b> /level /xp /rank /streak /leaderboard\n"
+            "📚 <b>COMMAND DIRECTORY</b>\n\n"
+            "<b>General:</b> /start /help /about /info /commands /ping /developer\n"
+            "<b>Chat &amp; media:</b> /waifu /url\n"
+            "<b>Profile:</b> /profile /level /xp /rank /streak /leaderboard\n"
             "<b>Economy:</b> /bal /daily /work /give /rob /protect /top\n"
             "<b>Games:</b> /g /couple /tictactoe /puzzle /kill /revive /truth /dare /tr /game /join /endgame\n"
             "<b>Friends:</b> /addf /tag /t /ctag /delf /allf /friend /friends /setemoji\n"
-            "<b>Moderation:</b> /kick /ban /unban /mute /unmute /warn /warnings /resetwarns /promote /demote\n"
+            "<b>Group moderation:</b> /kick /ban /unban /mute /unmute /warn /warnings /resetwarns /promote /demote\n"
             "<b>Group tools:</b> /pin /unpin /purge /d /rules /setrules /filters /delfilters /filterlist /addblacklist /removeblock /blocklist /approve /unapprove /setwelcome /delsetwelcome /admin /admins /report\n"
             "<b>Sticker Studio:</b> /q /qcolor /qemoji /qb /qrate /qtop /qrand /qfind /privacy /hidden /sticker /own /kang /addsticker /qs /pack /delsticker /qd /stickerhelp\n"
-            "<b>Social:</b> " + action_names + "\n"
+            "<b>Social actions:</b> " + action_names + "\n"
             "<b>Owner:</b> /say /broadcast /banall"
         ),
     }
     if d=="back":
         return await q.edit_message_text(
-            small_caps_html("🔷 <b>DISHA | MAIN MENU</b>\nChoose a section to continue:"),
+            small_caps_html("🔷 <b>DISHA | COMMAND CENTER</b>\nChoose a category to continue:"),
             parse_mode=ParseMode.HTML,reply_markup=menu()
         )
     await q.edit_message_text(
         small_caps_html(pages.get(d,"Disha is here!")),
         parse_mode=ParseMode.HTML,
         reply_markup=InlineKeyboardMarkup([[
-            InlineKeyboardButton("‹ BACK TO MENU",callback_data="back",style="primary")
+            InlineKeyboardButton("‹ BACK TO COMMAND CENTER",callback_data="back",style="primary")
         ]])
     )
 
