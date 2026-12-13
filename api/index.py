@@ -25,13 +25,35 @@ MAX_WEBHOOK_BYTES = 1024 * 1024
 
 async def get_telegram_app():
     global telegram_app
-    if telegram_app is None:
-        async with init_lock:
-            if telegram_app is None:
-                telegram_app = build_application()
-                await telegram_app.initialize()
-                await set_disha_commands(telegram_app)
-    return telegram_app
+    if telegram_app is not None:
+        return telegram_app
+
+    async with init_lock:
+        if telegram_app is not None:
+            return telegram_app
+
+        # Do not publish a half-initialized Application to concurrent requests.
+        # A transient Telegram API/network error during initialize() must be
+        # retryable on the next webhook delivery.
+        candidate = build_application()
+        try:
+            await candidate.initialize()
+        except Exception:
+            try:
+                await candidate.shutdown()
+            except Exception:
+                log.debug("Cleanup after failed Telegram initialization failed", exc_info=True)
+            raise
+
+        # Command-menu sync is useful but must not prevent update processing.
+        # Telegram API connectivity can be temporarily unavailable.
+        try:
+            await set_disha_commands(candidate)
+        except Exception:
+            log.warning("Could not sync Telegram command menu during startup", exc_info=True)
+
+        telegram_app = candidate
+        return telegram_app
 
 
 @app.get("/")
