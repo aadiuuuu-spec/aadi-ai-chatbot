@@ -3,7 +3,7 @@ import io
 import re
 import logging
 from PIL import Image, ImageDraw, ImageFont, ImageOps
-from telegram import InputSticker
+from telegram import InputSticker, InlineKeyboardButton, InlineKeyboardMarkup, BotCommand, BotCommandScopeDefault, BotCommandScopeAllPrivateChats, BotCommandScopeAllGroupChats
 from telegram.ext import CommandHandler
 
 log = logging.getLogger("disha.stickers")
