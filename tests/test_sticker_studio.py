@@ -1,4 +1,5 @@
 from io import BytesIO
+import asyncio
 
 from PIL import Image, ImageDraw, ImageFont
 import pytest
@@ -208,8 +209,7 @@ def test_private_stickerpack_deep_link_is_scoped_to_private_chat():
     assert is_private_stickerpack_start([], "private") is False
 
 
-@pytest.mark.asyncio
-async def test_q_command_returns_clear_hindi_unsupported_message():
+def test_q_command_returns_clear_hindi_unsupported_message():
     from types import SimpleNamespace
 
     class FakeMessage:
@@ -229,6 +229,6 @@ async def test_q_command_returns_clear_hindi_unsupported_message():
     user = SimpleNamespace(id=42, full_name="Test User", first_name="Test")
     update = SimpleNamespace(effective_message=msg, effective_user=user)
     context = SimpleNamespace(args=["नमस्ते"], bot=FakeBot())
-    await q_command(update, context)
+    asyncio.run(q_command(update, context))
     assert msg.responses
     assert "is text ka font abhi supported nahi hai" in msg.responses[0][0]
