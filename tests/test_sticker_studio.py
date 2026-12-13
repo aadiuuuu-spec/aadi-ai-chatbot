@@ -160,11 +160,26 @@ def test_zwj_and_skin_tone_emoji_load_from_local_bundle(monkeypatch, tmp_path):
     assert image.size == (512, 512)
 
 
-def test_unbundled_emoji_returns_clear_missing_glyph_error(monkeypatch, tmp_path):
+def test_unbundled_emoji_uses_placeholder_instead_of_crashing(monkeypatch, tmp_path):
     monkeypatch.setattr(renderer, "EMOJI_DIR", tmp_path)
     renderer._EMOJI_CACHE.clear()
-    with pytest.raises(MissingGlyphError):
-        renderer._emoji_png("🪿")
+    tile = renderer._emoji_png("🪿")
+    assert tile.size == (64, 64)
+    image = open_webp(render_quote_sticker("Hello 🪿 world", "Member"))
+    assert image.size == (512, 512)
+
+
+def test_real_bundled_font_and_core_twemoji_assets_exist():
+    assert renderer.LATIN_FONT.is_file(), "Noto Sans Regular must be bundled"
+    font = renderer._load_font(renderer.LATIN_FONT, 28)
+    assert font.getlength("English quote") > 0
+    for emoji in ("😀", "🌸", "❤️", "👍🏽", "👨‍👩‍👧‍👦"):
+        assert renderer._emoji_png(emoji).size == (64, 64)
+
+
+def test_bundled_emoji_manifest_is_not_empty():
+    assets = list(renderer.EMOJI_DIR.glob("*.png"))
+    assert len(assets) >= 200, "Expected the full curated Twemoji asset bundle"
 
 
 def test_hindi_script_uses_explicit_unsupported_glyph_path():
