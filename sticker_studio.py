@@ -653,28 +653,78 @@ async def delsticker_command(update, context):
 
 
 
-async def sticker_help(update, context):
-    text = (
-        "✦ <b>DISHA STICKER STUDIO</b>\n━━━━━━━━━━━━━━━━━━\n"
-        "<b>QUOTE MAKER</b>\n"
-        "<code>Reply → /q</code> — compact quote sticker\n"
-        "<code>/q Your text</code> — text quote\n"
-        "<code>/q red Your text</code> — solid colour\n"
-        "<code>/q gradient blue,pink Your text</code> — gradient\n"
-        "<code>/q p</code> — photo output · <code>/q i</code> — WebP document\n"
-        "<code>/q r</code> — reply context · <code>/q rate</code> — rating buttons\n\n"
-        "<b>QUOTE SETTINGS</b>\n"
-        "<code>/qcolor blue</code> · <code>/qemoji ✨</code> · <code>/qb</code>\n"
-        "<code>/qrate on|off</code> · <code>/qtop</code> · <code>/qrand</code> · <code>/qfind words</code>\n"
-        "<code>/privacy</code> — hide your identity · <code>/hidden</code> — anonymize group quotes\n\n"
-        "<b>PERSONAL STICKER PACK</b>\n"
-        "<code>/sticker</code> — convert a replied photo\n"
-        "<code>/own</code> or <code>/kang</code> — save a replied sticker\n"
-        "<code>/pack</code> — open your pack · <code>/delsticker</code> — remove a sticker\n"
-        "<code>/qs</code> add · <code>/qd</code> delete\n\n"
-        "<i>Multi-message history and non-Twemoji emoji brands need extra backend/assets.</i>"
+
+def _sticker_menu_keyboard(section="home"):
+    if section == "home":
+        return InlineKeyboardMarkup([
+            [InlineKeyboardButton("💬 Quote Maker", callback_data="sticker:quote"),
+             InlineKeyboardButton("🎨 Settings", callback_data="sticker:settings")],
+            [InlineKeyboardButton("📦 My Pack", callback_data="sticker:pack"),
+             InlineKeyboardButton("🔎 Saved Quotes", callback_data="sticker:search")],
+        ])
+    return InlineKeyboardMarkup([[InlineKeyboardButton("‹ Back to Studio", callback_data="sticker:home")]])
+
+
+async def sticker_menu_callback(update, context):
+    query = update.callback_query
+    section = query.data.split(":", 1)[1]
+    panels = {
+        "home": (
+            "✦ <b>DISHA STICKER STUDIO</b> ✦\\n"
+            "Turn messages and photos into clean, compact stickers.\\n\\n"
+            "<b>Choose a section below.</b>"
+        ),
+        "quote": (
+            "💬 <b>QUOTE MAKER</b>\\n"
+            "<code>Reply → /q</code> — create a compact quote sticker\\n"
+            "<code>/q Your text</code> — make a text quote\\n"
+            "<code>/q red Your text</code> — solid colour\\n"
+            "<code>/q gradient blue,pink Your text</code> — gradient\\n"
+            "<code>/q p</code> — image · <code>/q i</code> — WebP file\\n"
+            "<code>/q r</code> — include reply context · <code>/q rate</code> — rating buttons"
+        ),
+        "settings": (
+            "🎨 <b>STUDIO SETTINGS</b>\\n"
+            "<code>/qcolor blue</code> — default group colour\\n"
+            "<code>/qemoji ✨</code> — sticker emoji\\n"
+            "<code>/qb</code> — view bundled emoji artwork\\n"
+            "<code>/qrate on|off</code> — group quote ratings\\n"
+            "<code>/privacy</code> — hide your identity\\n"
+            "<code>/hidden</code> — anonymize all new group quotes"
+        ),
+        "pack": (
+            "📦 <b>PERSONAL STICKER PACK</b>\\n"
+            "<code>/sticker</code> — convert a replied photo\\n"
+            "<code>/own</code> or <code>/kang</code> — save a replied sticker\\n"
+            "<code>/pack</code> — open your personal pack\\n"
+            "<code>/delsticker</code> — remove a sticker\\n"
+            "<code>/qs</code> add · <code>/qd</code> delete"
+        ),
+        "search": (
+            "🔎 <b>SAVED QUOTES</b>\\n"
+            "<code>/qtop</code> — top-rated quotes\\n"
+            "<code>/qrand</code> — random saved quote\\n"
+            "<code>/qfind words</code> — search this chat\\n"
+            "<code>/q_ID</code> — recall a saved quote\\n\\n"
+            "Quotes are stored per chat. Rating buttons appear when enabled."
+        ),
+    }
+    text = panels.get(section, panels["home"])
+    await query.answer()
+    await query.edit_message_text(
+        text, parse_mode="HTML", reply_markup=_sticker_menu_keyboard(section)
     )
-    await update.effective_message.reply_text(text, parse_mode="HTML", disable_web_page_preview=True)
+
+
+async def sticker_help(update, context):
+    await update.effective_message.reply_text(
+        "✦ <b>DISHA STICKER STUDIO</b> ✦\\n"
+        "A compact quote and personal sticker-pack toolkit.\\n\\n"
+        "<b>Choose what you want to do.</b>",
+        parse_mode="HTML",
+        reply_markup=_sticker_menu_keyboard(),
+        disable_web_page_preview=True,
+    )
 
 
 def is_private_stickerpack_start(args, chat_type):
@@ -696,6 +746,7 @@ def register_sticker_studio_handlers(application):
     for name, callback in handlers.items():
         application.add_handler(CommandHandler(name, callback))
     application.add_handler(CallbackQueryHandler(quote_rating_callback, pattern=r"^qrate:"))
+    application.add_handler(CallbackQueryHandler(sticker_menu_callback, pattern=r"^sticker:"))
     application.add_handler(MessageHandler(
         filters.COMMAND & filters.Regex(r"^/q_[a-f0-9]{10}(?:@\w+)?$"), quote_by_id
     ))
