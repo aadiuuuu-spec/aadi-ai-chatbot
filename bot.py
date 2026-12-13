@@ -2483,22 +2483,10 @@ async def group_tools(update,ctx):
     if cmd=="info":
         return await msg.reply_text(small_caps_html("✨ Disha AI — group assistant, moderation and fun commands."))
     if cmd=="commands":
-        return await msg.reply_text(small_caps_html(
-            "📚 <b>DISHA COMPLETE COMMAND DIRECTORY</b>\n\n"
-            "<b>CORE:</b> /start /help /about /info /profile /commands /ping /developer\n"
-            "<b>MEDIA:</b> /waifu /url\n"
-            "<b>PROGRESS:</b> /level /xp /rank /streak /leaderboard\n"
-            "<b>ECONOMY:</b> /bal /daily /work /give /rob /protect /top\n"
-            "<b>GAMES:</b> /g /couple /tictactoe /puzzle /kill /revive /truth /dare /tr /game /join /endgame\n"
-            "<b>FRIENDS:</b> /addf /tag /t /ctag /delf /allf /friend /friends /setemoji\n"
-            "<b>MODERATION:</b> /kick /ban /unban /mute /unmute /warn /warnings /resetwarns /promote /demote\n"
-            "<b>GROUP TOOLS:</b> /pin /unpin /purge /d /rules /setrules /filters /delfilters /filterlist /addblacklist /removeblock /blocklist /approve /unapprove /setwelcome /delsetwelcome /admin /admins /report\n"
-            "<b>STICKERS:</b> /q /qcolor /qemoji /qb /qrate /qtop /qrand /qfind /privacy /hidden /sticker /own /kang /pack /delsticker /stickerhelp\n"
-            "<b>SOCIAL ACTIONS:</b> " + " ".join("/"+x for x in ACTIONS) + "\n"
-            "<b>STICKER SHORTCUTS:</b> " + " ".join("/add"+x+" /remove"+x for x in ACTIONS) + "\n"
-            "<b>OWNER:</b> /say /broadcast /banall\n\n"
-            "Use /start to open the interactive command menu. Some commands require admin rights or a replied-to message."
-        ),parse_mode="HTML")
+        return await msg.reply_text(
+            small_caps_html("📚 <b>DISHA COMMAND DIRECTORY</b>\nOpen a category below to browse commands, usage and permissions."),
+            parse_mode="HTML", reply_markup=menu()
+        )
     return await msg.reply_text(small_caps_html("Command abhi available nahi hai."))
 
 async def group_text_tools(update,ctx):
@@ -2678,7 +2666,7 @@ def build_application():
     app.add_handler(ChatMemberHandler(member_left, ChatMemberHandler.CHAT_MEMBER))
     app.add_handler(CallbackQueryHandler(banall_confirm,pattern=r"^banall:(yes|no)$"))
     app.add_handler(CallbackQueryHandler(ttt_move,pattern=r"^ttt:"))
-    app.add_handler(CallbackQueryHandler(buttons,pattern=r"^(how|hot|chat|actions|eco|games|friends|stickers|moderation|grouptools|utility|profile|commands|back)$"))
+    app.add_handler(CallbackQueryHandler(buttons,pattern=r"^(hot|general|chat|profile|eco|games|friends|actions|stickers|moderation|warnmute|bankick|messages|grouptools|utility|commands|back)$"))
     app.add_handler(MessageHandler(filters.PHOTO & filters.CaptionRegex(r"^/waifu"),waifu))
     app.add_handler(MessageHandler(filters.Sticker.ALL,sticker_reply))
     app.add_handler(MessageHandler(filters.VOICE,voice_chat_reply))
