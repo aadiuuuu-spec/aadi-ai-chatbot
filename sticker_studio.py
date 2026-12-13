@@ -189,7 +189,7 @@ async def q_command(update, context):
         else:
             await msg.reply_text("Quote sticker ban gaya! Auto-save nahi ho paaya. Sticker par reply karke /own bhejo.")
     except MissingGlyphError:
-        await msg.reply_text("Is text ka font abhi supported nahi hai. English ya Japanese text try karo.")
+        await msg.reply_text("is text ka font abhi supported nahi hai — emoji ya script abhi supported nahi hai.")
     except Exception as exc:
         log.exception("Quote sticker generation failed")
         await msg.reply_text(f"Quote sticker nahi ban paaya: {str(exc)[:180]}")
