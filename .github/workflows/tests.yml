@@ -19,4 +19,6 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt pytest
       - name: Run unit tests
-        run: pytest -q
+        env:
+          PYTHONPATH: .
+        run: python -m pytest -q
