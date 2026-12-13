@@ -109,6 +109,8 @@ def _emoji_png(cluster):
 
 def _font_has_glyph(font, text):
     """Compare a glyph mask against the font's .notdef mask."""
+    if text.isspace():
+        return True
     try:
         missing = bytes(font.getmask("\U0010FFFF"))
         actual = bytes(font.getmask(text))
