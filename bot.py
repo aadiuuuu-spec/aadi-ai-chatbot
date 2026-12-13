@@ -548,22 +548,33 @@ async def remove_sticker(update,ctx):
 
 def menu():
     return InlineKeyboardMarkup([
-        [InlineKeyboardButton("ʜᴏᴡ ᴛᴏ ᴜsᴇ",callback_data="how",style="primary"),InlineKeyboardButton("ғᴇᴀᴛᴜʀᴇs",callback_data="hot",style="primary")],
-        [InlineKeyboardButton("ᴀᴄᴛɪᴏɴs",callback_data="actions",style="primary"),InlineKeyboardButton("ᴇᴄᴏɴᴏᴍʏ",callback_data="eco",style="primary")],
-        [InlineKeyboardButton("ᴘᴜᴢᴢʟᴇs",callback_data="puz",style="primary"),InlineKeyboardButton("ɢᴀᴍᴇs",callback_data="games",style="primary")],
-        [InlineKeyboardButton("ᴘʀᴏғɪʟᴇ",callback_data="profile",style="primary"),InlineKeyboardButton("ᴄᴏᴍᴍᴀɴᴅs",callback_data="commands",style="primary")],
-        [InlineKeyboardButton("sᴜᴘᴘᴏʀᴛ",url="https://t.me/+xbOwGbcZA-AwZDkx",style="danger"),InlineKeyboardButton("ᴅᴇᴠᴇʟᴏᴘᴇʀ",url="https://t.me/II_YUTA_II",style="danger")]])
+        [InlineKeyboardButton("ʜᴏᴡ ᴛᴏ ᴜsᴇ",callback_data="how",style="primary"),
+         InlineKeyboardButton("ғᴇᴀᴛᴜʀᴇs",callback_data="hot",style="primary")],
+        [InlineKeyboardButton("ᴄʜᴀᴛ & ᴍᴇᴅɪᴀ",callback_data="chat",style="primary"),
+         InlineKeyboardButton("ᴘʀᴏғɪʟᴇ & ᴘʀᴏɢʀᴇss",callback_data="profile",style="primary")],
+        [InlineKeyboardButton("ᴇᴄᴏɴᴏᴍʏ",callback_data="eco",style="primary"),
+         InlineKeyboardButton("ɢᴀᴍᴇs & ᴘᴜᴢᴢʟᴇs",callback_data="games",style="primary")],
+        [InlineKeyboardButton("ғʀɪᴇɴᴅs & ᴛᴀɢs",callback_data="friends",style="primary"),
+         InlineKeyboardButton("sᴏᴄɪᴀʟ ᴀᴄᴛɪᴏɴs",callback_data="actions",style="primary")],
+        [InlineKeyboardButton("sᴛɪᴄᴋᴇʀ sᴛᴜᴅɪᴏ",callback_data="stickers",style="primary"),
+         InlineKeyboardButton("ɢʀᴏᴜᴘ ᴀᴅᴍɪɴ",callback_data="moderation",style="primary")],
+        [InlineKeyboardButton("ɢʀᴏᴜᴘ ᴛᴏᴏʟs",callback_data="grouptools",style="primary"),
+         InlineKeyboardButton("ᴏᴡɴᴇʀ & ᴜᴛɪʟɪᴛɪᴇs",callback_data="utility",style="primary")],
+        [InlineKeyboardButton("ᴀʟʟ ᴄᴏᴍᴍᴀɴᴅs",callback_data="commands",style="success")],
+        [InlineKeyboardButton("sᴜᴘᴘᴏʀᴛ",url="https://t.me/+xbOwGbcZA-AwZDkx",style="danger"),
+         InlineKeyboardButton("ᴅᴇᴠᴇʟᴏᴘᴇʀ",url="https://t.me/II_YUTA_II",style="danger")],
+    ])
+
 
 HOT=("🔷 <b>DISHA — FEATURE OVERVIEW</b>\n\n"
-     "<b>1. AI Conversation</b>\nChat naturally with Disha in private. In groups, mention <b>Disha</b>, use the bot username, or reply to one of her messages.\n\n"
-     "<b>2. Social Actions &amp; Stickers</b>\nUse reactions such as /hug, /love, /laugh and /wow. Reply to a member to direct an action at them. Disha can also respond to sticker messages.\n\n"
-     "<b>3. Friends &amp; Tags</b>\nSave members with /addf, organise them using tags, mention selected friends with /tag or /t, and manage them with /ctag, /delf, /allf and /friend.\n\n"
-     "<b>4. Virtual Economy</b>\nEarn coins with /daily and /work, check /bal, transfer coins with /give, and use the game features /rob and /protect.\n\n"
-     "<b>5. Progress &amp; Rankings</b>\nEarn XP through activity, increase your level, maintain a daily streak, and compare progress using /rank, /level, /xp, /streak, /leaderboard and /top.\n\n"
-     "<b>6. Games &amp; Puzzles</b>\nTry /puzzle or challenge a group member with /tictactoe.\n\n"
-     "<b>7. Image Recognition</b>\nUse /waifu with an image or reply to an image to identify a fictional character and its anime, manga or game series. Recognizes fanart, 3D renders and alternate outfits; results may be uncertain.\n\n"
-     "<b>8. Group Utilities</b>\nCheck administrators with /admin or /admins and send a report to admins with /report.\n\n"
-     "<blockquote>Important: Coins, robbery, elimination, revival and protection are virtual game mechanics. They do not affect real accounts or people.</blockquote>")
+     "<b>AI Conversation</b>\nChat naturally in private. In groups, mention Disha or reply to her message.\n\n"
+     "<b>Social Actions &amp; Stickers</b>\nUse reaction commands, save action stickers, create quote stickers and manage your personal pack.\n\n"
+     "<b>Friends &amp; Tags</b>\nSave group members, organise tags and mention selected friends.\n\n"
+     "<b>Virtual Economy &amp; Progress</b>\nEarn in-bot coins, XP, levels and streaks. View rankings and profiles.\n\n"
+     "<b>Games &amp; Puzzles</b>\nPlay number guessing, Tic-Tac-Toe, puzzles and other group games.\n\n"
+     "<b>Group Management</b>\nModeration, welcome messages, filters, blacklist, rules and join-request tools.\n\n"
+     "<b>Media &amp; Recognition</b>\nIdentify fictional characters with /waifu and get a direct image URL with /url.")
+
 
 async def start(update,ctx):
     try:
@@ -580,30 +591,147 @@ async def start(update,ctx):
             "✦ Sticker Pack setup complete. Ab group mein wapas jaakar /own ya /kang retry karo."
         )
     await update.message.reply_text(small_caps_html(
-        f"🔷 <b>ᴅɪsʜᴀ | ᴀɪ ᴄᴏᴍᴘᴀɴɪᴏɴ</b>\nᴡᴇʟᴄᴏᴍᴇ, {html.escape(update.effective_user.first_name or 'there')} .\n"
+        f"🔷 <b>ᴅɪsʜᴀ | ᴀɪ ᴄᴏᴍᴘᴀɴɪᴏɴ</b>\nᴡᴇʟᴄᴏᴍᴇ, {html.escape(update.effective_user.first_name or 'there')}.\n"
         f"━━━━━━━━━━━━━━━━━━\n💰 <b>{r['coins']}</b> ᴄᴏɪɴs  ·  ⭐ <b>ʟᴇᴠᴇʟ {r['level']}</b>  ·  🔥 <b>{r['streak']}</b>-ᴅᴀʏ sᴛʀᴇᴀᴋ\n\n"
-        "<blockquote>sᴛᴀʀᴛ ᴀ ᴄᴏɴᴠᴇʀsᴀᴛɪᴏɴ ʙʏ sᴇɴᴅɪɴɢ ᴀ ᴍᴇssᴀɢᴇ, ᴏʀ ᴄʜᴏᴏsᴇ ᴀ sᴇᴄᴛɪᴏɴ ʙᴇʟᴏᴡ ᴛᴏ ᴇxᴘʟᴏʀᴇ ᴅɪsʜᴀ's ғᴇᴀᴛᴜʀᴇs.</blockquote>"),parse_mode=ParseMode.HTML,reply_markup=menu())
+        "<blockquote>Choose a section below to explore Disha's commands and features.</blockquote>"),
+        parse_mode=ParseMode.HTML,reply_markup=menu())
+
 
 async def buttons(update,ctx):
-    q=update.callback_query; await q.answer(); d=q.data; r=user(q.from_user)
+    q=update.callback_query
+    await q.answer()
+    d=q.data
+    r=user(q.from_user)
+    action_names=" ".join("/"+x for x in ACTIONS)
+    action_pack_names=" ".join("/add"+x+" /remove"+x for x in ACTIONS)
     pages={
         "hot":HOT,
-        "how":"🔷 <b>HOW TO USE DISHA</b>\n\n"
-              "<b>Private chat:</b> Send any normal message to start an AI conversation.\n"
-              "<b>Group chat:</b> Mention <b>Disha</b>, mention the bot username, or reply to Disha's message.\n"
-              "<b>Targeted actions:</b> Reply to a member's message and send an action such as /hug or /wow.\n"
-              "<b>Games:</b> Use /tictactoe for a board game or /couple to match two random group members.\n"
-              "<blockquote>Tip: Use /help for a quick command index and /friends for friend-management instructions.</blockquote>",
-        "actions":"🔷 <b>SOCIAL ACTIONS</b>\nUse these commands to send a reaction or sticker:\n\n"+" ".join("/"+x for x in ACTIONS)+"\n\n<blockquote>Reply to a member's message to direct an action at that person. Some actions also support a name after the command.</blockquote>",
-        "eco":"🔷 <b>VIRTUAL ECONOMY</b>\n/bal — view your coin balance\n/daily — claim a daily reward (24-hour cooldown)\n/work — earn coins (30-minute cooldown)\n/give amount — transfer coins by replying to a member\n/rob — attempt a virtual coin heist by replying to a member\n/protect — activate in-game protection\n/top — view the coin leaderboard\n\n<blockquote>All coins are in-bot points and have no cash value.</blockquote>",
-        "puz":"🔷 <b>PUZZLES</b>\n/puzzle — receive a puzzle and submit your answer in the chat.\n\n<blockquote>A correct answer awards virtual coins. Use /puzzle again to request another puzzle.</blockquote>",
-        "games":"🔷 <b>GAMES</b>\n/tictactoe — reply to another member's message to start a Tic-Tac-Toe match.\n/couple — randomly pair two group members with a playful compatibility score.\n/kill, /revive, /protect and /rob — virtual game mechanics.\n\n<blockquote>These commands are fictional gameplay only; they do not cause real-world harm.</blockquote>",
-        "profile":f"🔷 <b>YOUR PROFILE</b>\n👤 Name: <b>{html.escape(r['name'] or 'User')}</b>\n💰 Coins: <b>{r['coins']}</b>\n⭐ Level: <b>{r['level']}</b>\n✨ XP: <b>{r['xp']}</b>\n🔥 Daily streak: <b>{r['streak']}</b>\n💀 Game eliminations: <b>{r['kills']}</b>  ·  ☠️ Game losses: <b>{r['deaths']}</b>",
-        "commands":"🔷 <b>COMMAND DIRECTORY</b>\n\n<b>Core:</b> /start /help /about /profile\n<b>Progress:</b> /bal /level /xp /rank /streak /leaderboard\n<b>Economy:</b> /daily /work /give /rob /protect /top\n<b>Games:</b> /kill /revive /puzzle /tictactoe /couple\n<b>Image:</b> /waifu\n<b>Friends:</b> /addf /tag /t /ctag /delf /allf /friend /friends /setemoji\n<b>Group tools:</b> /admin /admins /report\n<b>Social actions:</b> "+" ".join("/"+x for x in ACTIONS)+"\n\n<blockquote>Some commands require a reply to another member. Use /friends for detailed friend commands.</blockquote>"}
+        "how":(
+            "🔷 <b>HOW TO USE DISHA</b>\n\n"
+            "<b>Private chat:</b> Send a normal message to chat with Disha.\n"
+            "<b>Group chat:</b> Mention Disha, mention the bot username, or reply to Disha's message.\n"
+            "<b>Reply commands:</b> Many moderation, friend and social commands can target a replied-to member.\n"
+            "<b>Sticker replies:</b> Send or reply to a sticker to use Disha's sticker reactions.\n"
+            "<b>Quick help:</b> /help · <b>Full directory:</b> /commands"
+        ),
+        "chat":(
+            "💬 <b>CHAT &amp; MEDIA</b>\n\n"
+            "<b>AI chat</b>\nSend any normal message in private chat. In groups, mention Disha or reply to her message.\n\n"
+            "<b>Image recognition</b>\n/waifu — identify a fictional character from a photo or replied image.\n\n"
+            "<b>Image URL</b>\n/url — reply to an image to get its direct URL.\n\n"
+            "<b>Other input</b>\nSticker messages can trigger sticker replies. Voice messages can trigger voice-chat handling."
+        ),
+        "profile":(
+            f"👤 <b>YOUR PROFILE</b>\n\n"
+            f"Name: <b>{html.escape(r['name'] or 'User')}</b>\n"
+            f"Coins: <b>{r['coins']}</b>\nLevel: <b>{r['level']}</b>\n"
+            f"XP: <b>{r['xp']}</b>\nDaily streak: <b>{r['streak']}</b>\n"
+            f"Game eliminations: <b>{r['kills']}</b> · Game losses: <b>{r['deaths']}</b>\n\n"
+            "<b>Progress commands</b>\n/level · /xp · /rank · /streak · /leaderboard"
+        ),
+        "eco":(
+            "💰 <b>VIRTUAL ECONOMY</b>\n\n"
+            "/bal — check your balance\n/daily — claim a daily reward\n"
+            "/work — earn coins\n/give amount — transfer coins by replying to a member\n"
+            "/rob — try the virtual coin game by replying to a member\n"
+            "/protect — use in-game protection\n/top — view the coin leaderboard\n\n"
+            "<blockquote>Coins are in-bot points and have no cash value.</blockquote>"
+        ),
+        "games":(
+            "🎮 <b>GAMES &amp; PUZZLES</b>\n\n"
+            "/g number — guess the active event number (100–999)\n"
+            "/couple — randomly pair two group members\n"
+            "/tictactoe — start a Tic-Tac-Toe match by replying to a member\n"
+            "/puzzle — get a puzzle and answer in chat\n"
+            "/kill · /revive · /protect · /rob — virtual game mechanics\n"
+            "/truth · /dare · /tr hi — truth and safe dares\n"
+            "/game · /join · /endgame — quick group-game controls\n\n"
+            "<blockquote>All game mechanics are fictional and stay inside the bot.</blockquote>"
+        ),
+        "friends":(
+            "👥 <b>FRIENDS &amp; TAGS</b>\n\n"
+            "/addf tag_name — reply to a member to save them\n"
+            "/tag name1 name2 — mention selected saved friends\n"
+            "/tag all or /t all — mention saved friends (maximum 10)\n"
+            "/ctag new_tag — reply to a saved friend to rename their tag\n"
+            "/delf — reply to a friend to remove them\n"
+            "/delf tag_name — remove by saved tag\n"
+            "/allf — list saved friends · /friend — count\n"
+            "/friends — detailed usage help\n"
+            "/setemoji — reply to a saved friend and attach a Telegram premium custom emoji"
+        ),
+        "actions":(
+            "✨ <b>SOCIAL ACTIONS</b>\n\n"
+            "Send a reaction command directly, or reply to a member to target them.\n\n"
+            + action_names +
+            "\n\n<b>Sticker shortcuts</b>\n" + action_pack_names +
+            "\n\n/addACTION saves a custom action sticker. /removeACTION removes it."
+        ),
+        "stickers":(
+            "🎨 <b>STICKER STUDIO</b>\n\n"
+            "<b>Quote maker</b>\n/q — reply to a message to make a compact quote sticker\n"
+            "/q Your text — text quote\n/q red Your text — solid colour\n"
+            "/q gradient blue,pink Your text — gradient\n"
+            "/q p — PNG/photo output · /q i — WebP document\n"
+            "/q r — include reply context · /q rate — attach ratings\n\n"
+            "<b>Quote library &amp; settings</b>\n"
+            "/qcolor · /qemoji · /qb · /qrate · /qtop · /qrand · /qfind · /q_ID\n"
+            "/privacy — hide your identity · /hidden — group-wide anonymous quotes\n\n"
+            "<b>Personal sticker pack</b>\n"
+            "/sticker · /own · /kang · /addsticker · /qs · /pack · /delsticker · /qd · /stickerhelp"
+        ),
+        "moderation":(
+            "🛡️ <b>GROUP MODERATION</b>\n\n"
+            "Reply to a member or use their @username / Telegram user ID where supported.\n\n"
+            "/kick · /ban · /unban\n/mute · /unmute\n/warn · /warnings · /resetwarns\n"
+            "/promote · /demote\n\n"
+            "<blockquote>These commands require group permissions. Some actions also require Disha to be an administrator.</blockquote>"
+        ),
+        "grouptools":(
+            "⚙️ <b>GROUP TOOLS &amp; SETTINGS</b>\n\n"
+            "<b>Messages</b>\n/pin · /unpin · /purge · /d · .d\n\n"
+            "<b>Rules &amp; filters</b>\n/rules · /setrules\n/filters · /delfilters · /filterlist\n"
+            "/addblacklist · /removeblock · /blocklist\n\n"
+            "<b>Welcome &amp; join requests</b>\n/setwelcome · /delsetwelcome\n/approve · /unapprove\n\n"
+            "<b>Group info</b>\n/admin · /admins · /report"
+        ),
+        "utility":(
+            "🔧 <b>OWNER &amp; UTILITIES</b>\n\n"
+            "/ping — check bot response\n/about · /info — bot information\n"
+            "/developer — developer contact\n/commands — command directory\n"
+            "/say — send text as Disha (restricted)\n"
+            "/broadcast — owner broadcast (restricted)\n"
+            "/banall — protected bulk moderation control (restricted)\n"
+            "/google query — create a Google search link"
+        ),
+        "commands":(
+            "📚 <b>COMPLETE COMMAND DIRECTORY</b>\n\n"
+            "<b>Core:</b> /start /help /about /info /profile /commands /ping /developer\n"
+            "<b>Media:</b> /waifu /url\n"
+            "<b>Progress:</b> /level /xp /rank /streak /leaderboard\n"
+            "<b>Economy:</b> /bal /daily /work /give /rob /protect /top\n"
+            "<b>Games:</b> /g /couple /tictactoe /puzzle /kill /revive /truth /dare /tr /game /join /endgame\n"
+            "<b>Friends:</b> /addf /tag /t /ctag /delf /allf /friend /friends /setemoji\n"
+            "<b>Moderation:</b> /kick /ban /unban /mute /unmute /warn /warnings /resetwarns /promote /demote\n"
+            "<b>Group tools:</b> /pin /unpin /purge /d /rules /setrules /filters /delfilters /filterlist /addblacklist /removeblock /blocklist /approve /unapprove /setwelcome /delsetwelcome /admin /admins /report\n"
+            "<b>Sticker Studio:</b> /q /qcolor /qemoji /qb /qrate /qtop /qrand /qfind /privacy /hidden /sticker /own /kang /pack /delsticker /stickerhelp\n"
+            "<b>Social:</b> " + action_names + "\n"
+            "<b>Owner:</b> /say /broadcast /banall"
+        ),
+    }
     if d=="back":
-        return await q.edit_message_text(small_caps_html("🔷 <b>DISHA | MAIN MENU</b>\nChoose a section to continue:"),parse_mode=ParseMode.HTML,reply_markup=menu())
-    await q.edit_message_text(small_caps_html(pages.get(d,"Disha is here!")),parse_mode=ParseMode.HTML,
-        reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("BACK TO MENU",callback_data="back",style="primary")]]))
+        return await q.edit_message_text(
+            small_caps_html("🔷 <b>DISHA | MAIN MENU</b>\nChoose a section to continue:"),
+            parse_mode=ParseMode.HTML,reply_markup=menu()
+        )
+    await q.edit_message_text(
+        small_caps_html(pages.get(d,"Disha is here!")),
+        parse_mode=ParseMode.HTML,
+        reply_markup=InlineKeyboardMarkup([[
+            InlineKeyboardButton("‹ BACK TO MENU",callback_data="back",style="primary")
+        ]])
+    )
+
 
 async def help_cmd(update,ctx):
     touch(update.effective_user)
@@ -2498,7 +2626,7 @@ def build_application():
     app.add_handler(ChatMemberHandler(member_left, ChatMemberHandler.CHAT_MEMBER))
     app.add_handler(CallbackQueryHandler(banall_confirm,pattern=r"^banall:(yes|no)$"))
     app.add_handler(CallbackQueryHandler(ttt_move,pattern=r"^ttt:"))
-    app.add_handler(CallbackQueryHandler(buttons,pattern=r"^(how|hot|actions|eco|puz|games|profile|commands|back)$"))
+    app.add_handler(CallbackQueryHandler(buttons,pattern=r"^(how|hot|chat|actions|eco|games|friends|stickers|moderation|grouptools|utility|profile|commands|back)$"))
     app.add_handler(MessageHandler(filters.PHOTO & filters.CaptionRegex(r"^/waifu"),waifu))
     app.add_handler(MessageHandler(filters.Sticker.ALL,sticker_reply))
     app.add_handler(MessageHandler(filters.VOICE,voice_chat_reply))
