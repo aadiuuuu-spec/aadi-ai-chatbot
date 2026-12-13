@@ -2394,6 +2394,11 @@ async def set_disha_commands(application):
         ("bye", "sᴀʏ ɢᴏᴏᴅʙʏᴇ"),
         ("sorry", "sᴇɴᴅ ᴀɴ ᴀᴘᴏʟᴏɢʏ ʀᴇᴀᴄᴛɪᴏɴ"),
         ("slap", "ᴘʟᴀʏғᴜʟ ɢᴀᴍᴇ ʀᴇᴀᴄᴛɪᴏɴ"),
+        ("q", "ᴄʀᴇᴀᴛᴇ ᴀ ǫᴜᴏᴛᴇ ᴏʀ ᴛᴇxᴛ sᴛɪᴄᴋᴇʀ"),
+        ("sticker", "ᴄᴏɴᴠᴇʀᴛ ᴀ ʀᴇᴘʟɪᴇᴅ ᴘʜᴏᴛᴏ ᴛᴏ ᴀ sᴛɪᴄᴋᴇʀ"),
+        ("own", "sᴀᴠᴇ ᴀ ʀᴇᴘʟɪᴇᴅ sᴛɪᴄᴋᴇʀ ᴛᴏ ʏᴏᴜʀ ᴘᴀᴄᴋ"),
+        ("pack", "ᴏᴘᴇɴ ʏᴏᴜʀ ᴘᴇʀsᴏɴᴀʟ sᴛɪᴄᴋᴇʀ ᴘᴀᴄᴋ"),
+        ("stickerhelp", "ᴏᴘᴇɴ ᴛʜᴇ sᴛɪᴄᴋᴇʀ sᴛᴜᴅɪᴏ ɢᴜɪᴅᴇ"),
     ]
     telegram_commands = [BotCommand(name, description) for name, description in commands]
     for scope in (BotCommandScopeDefault(), BotCommandScopeAllPrivateChats(), BotCommandScopeAllGroupChats()):
