@@ -21,9 +21,13 @@ def _font(size):
     candidates = (
         "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
         "/usr/share/fonts/truetype/noto/NotoSansCJK-Bold.ttc",
+        "/usr/share/fonts/truetype/noto/NotoSansDevanagari-Bold.ttf",
+        "/usr/share/fonts/truetype/noto/NotoSansJP-Bold.otf",
         "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc",
         "DejaVuSans-Bold.ttf",
         "NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf",
+        "/usr/share/fonts/truetype/noto/NotoSansJP-Regular.otf",
     )
     for name in candidates:
         try:
@@ -38,31 +42,34 @@ def _font(size):
 
 
 def _wrap(draw, text, font, max_width):
-    """Wrap text by measured glyph width; also supports scripts without spaces."""
-    lines, current = [], ""
+    """Wrap measured words and glyphs, including CJK text without spaces."""
+    lines = []
     for paragraph in (text or "").splitlines() or [""]:
         if not paragraph:
             lines.append("")
             continue
-        tokens = re.findall(r"\S+\s*|\s+", paragraph)
-        for token in tokens:
-            candidate = current + token
-            if not current or draw.textbbox((0, 0), candidate.rstrip(), font=font)[2] <= max_width:
-                current = candidate
-                continue
-            if current.strip():
-                lines.append(current.strip())
-            current = ""
-            for char in token:
-                candidate = current + char
+        current = ""
+        for word in re.findall(r"\S+", paragraph):
+            chunks, chunk = [], ""
+            for char in word:
+                candidate = chunk + char
+                if chunk and draw.textbbox((0, 0), candidate, font=font)[2] > max_width:
+                    chunks.append(chunk)
+                    chunk = char
+                else:
+                    chunk = candidate
+            if chunk:
+                chunks.append(chunk)
+
+            for part in chunks:
+                candidate = (current + " " + part).strip()
                 if current and draw.textbbox((0, 0), candidate, font=font)[2] > max_width:
-                    lines.append(current.rstrip())
-                    current = char
+                    lines.append(current)
+                    current = part
                 else:
                     current = candidate
-        if current.strip():
-            lines.append(current.strip())
-            current = ""
+        if current:
+            lines.append(current)
     return lines or [""]
 
 
@@ -467,11 +474,11 @@ async def sticker_help(update, context):
         "Profile photo available na ho toh initials show honge.\n\n"
         "<b>✨ TEXT STICKERS</b>\n"
         "<code>/q Hello</code> — dark quote-card sticker\n"
-        "<code>/q red Hello</code> — red colour\n"
-        "<code>/q blue Hello</code> — blue colour\n"
-        "<code>/q green Hello</code> — green colour\n"
-        "<code>/q pink Hello</code> — pink colour\n"
-        "<code>/q red,blue,green Hello</code> — same dark quote-card layout\n"
+        "<code>/q red Hello</code> — same dark quote-card design\n"
+        "<code>/q blue Hello</code> — same dark quote-card design\n"
+        "<code>/q green Hello</code> — same dark quote-card design\n"
+        "<code>/q pink Hello</code> — same dark quote-card design\n"
+        "<code>/q red,blue,green Hello</code> — same dark quote-card design\n"
         "<code>Reply to text → /q</code> — replied text sticker\n"
         "<code>Reply to photo → /q</code> — photo sticker\n\n"
         "<b>📦 PERSONAL STICKER PACK</b>\n"
