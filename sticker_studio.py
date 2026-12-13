@@ -169,7 +169,7 @@ async def qcolor_command(update, context):
     current = _setting(context, chat.id, "color", "black")
     if not context.args:
         return await msg.reply_text(
-            f"QUOTE COLOUR\\nCurrent: {current}\\nAvailable: {', '.join(sorted(COLORS))}\\n"
+            f"QUOTE COLOUR\nCurrent: {current}\nAvailable: {', '.join(sorted(COLORS))}\n"
             "Use /qcolor blue or /qcolor default."
         )
     value = context.args[0].lower()
@@ -187,7 +187,7 @@ async def qemoji_command(update, context):
     msg, chat, user = update.effective_message, update.effective_chat, update.effective_user
     current = _setting(context, chat.id, "emoji", "💬")
     if not context.args:
-        return await msg.reply_text(f"Current sticker emoji: {current}\\nUse /qemoji ✨ to change it.")
+        return await msg.reply_text(f"Current sticker emoji: {current}\nUse /qemoji ✨ to change it.")
     if not await _is_chat_admin(context, chat.id, user.id):
         return await msg.reply_text("Only group admins can change the default sticker emoji.")
     emoji = context.args[0].strip()
@@ -263,9 +263,9 @@ async def qtop_command(update, context):
     lines = ["TOP QUOTES"]
     for i, row in enumerate(rows, 1):
         avg = row["rating_sum"] / row["rating_count"] if row["rating_count"] else 0
-        snippet = (row["quote_text"] or "Media quote").replace("\\n", " ")[:90]
+        snippet = (row["quote_text"] or "Media quote").replace("\n", " ")[:90]
         lines.append(f"{i}. {escape(str(row['author_name']))} — {escape(str(snippet))} ({avg:.1f}/5) · /q_{row['id']}")
-    await update.effective_message.reply_text("\\n".join(lines))
+    await update.effective_message.reply_text("\n".join(lines))
 
 
 async def qrand_command(update, context):
@@ -298,12 +298,12 @@ async def qfind_command(update, context):
     lines = ["QUOTE SEARCH"]
     for row in rows:
         lines.append(f"• {escape(str(row['author_name']))}: {escape(str((row['quote_text'] or 'Media quote')[:100]))} · /q_{row['id']}")
-    await msg.reply_text("\\n".join(lines))
+    await msg.reply_text("\n".join(lines))
 
 
 async def quote_by_id(update, context):
     msg = update.effective_message
-    match = re.search(r"/q_([a-f0-9]{10})(?:@\\w+)?", msg.text or "", re.I)
+    match = re.search(r"/q_([a-f0-9]{10})(?:@\w+)?", msg.text or "", re.I)
     if not match:
         return
     connection = _db(context)
@@ -423,8 +423,8 @@ async def q_command(update, context):
     plain_text = text if text else None
     if target is None and not plain_text:
         return await msg.reply_text(
-            "DISHA STICKER STUDIO\\nReply to a message with /q.\\n"
-            "Use /q Your text for a quote card.\\n"
+            "DISHA STICKER STUDIO\nReply to a message with /q.\n"
+            "Use /q Your text for a quote card.\n"
             "Flags: p = photo, i = document, r = reply context, rate = rating buttons."
         )
     hidden = _setting(context, chat.id, "hidden", "off") == "on"
@@ -654,23 +654,23 @@ async def delsticker_command(update, context):
 
 async def sticker_help(update, context):
     text = (
-        "✦ <b>DISHA STICKER STUDIO</b>\\n━━━━━━━━━━━━━━━━━━\\n"
-        "<b>QUOTE MAKER</b>\\n"
-        "<code>Reply → /q</code> — compact quote sticker\\n"
-        "<code>/q Your text</code> — text quote\\n"
-        "<code>/q red Your text</code> — solid colour\\n"
-        "<code>/q gradient blue,pink Your text</code> — gradient\\n"
-        "<code>/q p</code> — photo output · <code>/q i</code> — WebP document\\n"
-        "<code>/q r</code> — reply context · <code>/q rate</code> — rating buttons\\n\\n"
-        "<b>QUOTE SETTINGS</b>\\n"
-        "<code>/qcolor blue</code> · <code>/qemoji ✨</code> · <code>/qb</code>\\n"
-        "<code>/qrate on|off</code> · <code>/qtop</code> · <code>/qrand</code> · <code>/qfind words</code>\\n"
-        "<code>/privacy</code> — hide your identity · <code>/hidden</code> — anonymize group quotes\\n\\n"
-        "<b>PERSONAL STICKER PACK</b>\\n"
-        "<code>/sticker</code> — convert a replied photo\\n"
-        "<code>/own</code> or <code>/kang</code> — save a replied sticker\\n"
-        "<code>/pack</code> — open your pack · <code>/delsticker</code> — remove a sticker\\n"
-        "<code>/qs</code> add · <code>/qd</code> delete\\n\\n"
+        "✦ <b>DISHA STICKER STUDIO</b>\n━━━━━━━━━━━━━━━━━━\n"
+        "<b>QUOTE MAKER</b>\n"
+        "<code>Reply → /q</code> — compact quote sticker\n"
+        "<code>/q Your text</code> — text quote\n"
+        "<code>/q red Your text</code> — solid colour\n"
+        "<code>/q gradient blue,pink Your text</code> — gradient\n"
+        "<code>/q p</code> — photo output · <code>/q i</code> — WebP document\n"
+        "<code>/q r</code> — reply context · <code>/q rate</code> — rating buttons\n\n"
+        "<b>QUOTE SETTINGS</b>\n"
+        "<code>/qcolor blue</code> · <code>/qemoji ✨</code> · <code>/qb</code>\n"
+        "<code>/qrate on|off</code> · <code>/qtop</code> · <code>/qrand</code> · <code>/qfind words</code>\n"
+        "<code>/privacy</code> — hide your identity · <code>/hidden</code> — anonymize group quotes\n\n"
+        "<b>PERSONAL STICKER PACK</b>\n"
+        "<code>/sticker</code> — convert a replied photo\n"
+        "<code>/own</code> or <code>/kang</code> — save a replied sticker\n"
+        "<code>/pack</code> — open your pack · <code>/delsticker</code> — remove a sticker\n"
+        "<code>/qs</code> add · <code>/qd</code> delete\n\n"
         "<i>Multi-message history and non-Twemoji emoji brands need extra backend/assets.</i>"
     )
     await update.effective_message.reply_text(text, parse_mode="HTML", disable_web_page_preview=True)
@@ -696,5 +696,5 @@ def register_sticker_studio_handlers(application):
         application.add_handler(CommandHandler(name, callback))
     application.add_handler(CallbackQueryHandler(quote_rating_callback, pattern=r"^qrate:"))
     application.add_handler(MessageHandler(
-        filters.COMMAND & filters.Regex(r"^/q_[a-f0-9]{10}(?:@\\w+)?$"), quote_by_id
+        filters.COMMAND & filters.Regex(r"^/q_[a-f0-9]{10}(?:@\w+)?$"), quote_by_id
     ))
