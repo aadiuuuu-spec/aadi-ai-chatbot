@@ -40,6 +40,7 @@ from telegram import BotCommand, BotCommandScopeDefault, BotCommandScopeAllPriva
 from telegram.ext import ChatMemberHandler, Defaults
 from telegram.constants import ParseMode
 from telegram.ext import Application, CommandHandler, CallbackQueryHandler, MessageHandler, ContextTypes, filters
+from sticker_studio import register_sticker_studio_handlers
 
 TOKEN = os.getenv("BOT_TOKEN", "").strip()
 KEY = os.getenv("GROQ_API_KEY", "").strip()
@@ -561,6 +562,11 @@ async def start(update,ctx):
     except Exception:
         log.debug("Could not add heart reaction to /start message",exc_info=True)
     r=touch(update.effective_user)
+    if (ctx.args and ctx.args[0] == "stickerpack"
+            and update.effective_chat and update.effective_chat.type == "private"):
+        return await update.effective_message.reply_text(
+            "✦ Sticker Pack setup complete. Ab group mein wapas jaakar /own ya /kang retry karo."
+        )
     await update.message.reply_text(small_caps_html(
         f"🔷 <b>ᴅɪsʜᴀ | ᴀɪ ᴄᴏᴍᴘᴀɴɪᴏɴ</b>\nᴡᴇʟᴄᴏᴍᴇ, {html.escape(update.effective_user.first_name or 'there')} .\n"
         f"━━━━━━━━━━━━━━━━━━\n💰 <b>{r['coins']}</b> ᴄᴏɪɴs  ·  ⭐ <b>ʟᴇᴠᴇʟ {r['level']}</b>  ·  🔥 <b>{r['streak']}</b>-ᴅᴀʏ sᴛʀᴇᴀᴋ\n\n"
@@ -2421,6 +2427,9 @@ async def set_disha_commands(application):
         ("sticker", "ᴄᴏɴᴠᴇʀᴛ ᴀ ʀᴇᴘʟɪᴇᴅ ᴘʜᴏᴛᴏ ᴛᴏ ᴀ sᴛɪᴄᴋᴇʀ"),
         ("own", "sᴀᴠᴇ ᴀ ʀᴇᴘʟɪᴇᴅ sᴛɪᴄᴋᴇʀ ᴛᴏ ʏᴏᴜʀ ᴘᴀᴄᴋ"),
         ("pack", "ᴏᴘᴇɴ ʏᴏᴜʀ ᴘᴇʀsᴏɴᴀʟ sᴛɪᴄᴋᴇʀ ᴘᴀᴄᴋ"),
+        ("kang", "sᴀᴠᴇ ᴀ ʀᴇᴘʟɪᴇᴅ sᴛɪᴄᴋᴇʀ ᴛᴏ ʏᴏᴜʀ ᴘᴀᴄᴋ"),
+        ("addsticker", "ᴀᴅᴅ ᴀ sᴛɪᴄᴋᴇʀ ᴛᴏ ʏᴏᴜʀ ᴘᴀᴄᴋ"),
+        ("delsticker", "ʀᴇᴍᴏᴠᴇ ᴀ sᴛɪᴄᴋᴇʀ ғʀᴏᴍ ʏᴏᴜʀ ᴘᴀᴄᴋ"),
         ("stickerhelp", "ᴏᴘᴇɴ ᴛʜᴇ sᴛɪᴄᴋᴇʀ sᴛᴜᴅɪᴏ ɢᴜɪᴅᴇ"),
     ]
     telegram_commands = [BotCommand(name, description) for name, description in commands]
@@ -2431,6 +2440,7 @@ async def set_disha_commands(application):
 def build_application():
     if not TOKEN: raise RuntimeError("BOT_TOKEN missing. Set it in Vercel environment variables.")
     init(); app=Application.builder().token(TOKEN).defaults(Defaults(parse_mode=ParseMode.HTML)).post_init(set_disha_commands).build()
+    register_sticker_studio_handlers(app)
     commands={
         "start":start,"g":number_guess,"help":help_cmd,"about":about,"profile":profile,"bal":bal,"couple":couple,
         "level":level_cmd,"xp":level_cmd,"rank":rank_cmd,"streak":streak_cmd,
