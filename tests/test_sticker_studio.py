@@ -4,6 +4,15 @@ from PIL import Image, ImageDraw, ImageFont
 import pytest
 import ui.render as renderer
 
+@pytest.fixture(autouse=True)
+def use_test_latin_font_if_bundle_is_missing(monkeypatch):
+    # Exercise layout/render paths without pretending the real font binary is present.
+    if not renderer.LATIN_FONT.is_file():
+        monkeypatch.setattr(
+            renderer, "_load_font",
+            lambda path, size, **kwargs: ImageFont.load_default(),
+        )
+
 from sticker_studio import (
     COLORS,
     DEFAULT_COLORS,
