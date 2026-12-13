@@ -110,8 +110,8 @@ def _emoji_png(cluster):
 def _font_has_glyph(font, text):
     """Compare a glyph mask against the font's .notdef mask."""
     try:
-        missing = font.getmask("\U0010FFFF").tobytes()
-        actual = font.getmask(text).tobytes()
+        missing = bytes(font.getmask("\U0010FFFF"))
+        actual = bytes(font.getmask(text))
         return bool(actual) and actual != missing
     except (OSError, ValueError):
         return False
