@@ -251,12 +251,18 @@ async def sticker_help(update, context):
         "<code>/q blue Hello</code> — blue background\n"
         "<code>/q green Hello</code> — green background\n"
         "<code>/q pink Hello</code> — pink background\n"
+        "<code>/q purple Hello</code> — purple background\n"
+        "<code>/q black Hello</code> — black background\n"
+        "<code>/q white Hello</code> — white background\n"
+        "<code>/q yellow Hello</code> — yellow background\n"
+        "<code>/q orange Hello</code> — orange background\n"
+        "<code>/q cyan Hello</code> — cyan background\n"
         "<code>/q red,blue,green Hello</code> — multi-colour gradient\n"
         "<code>/q</code> — reply to a text message to turn it into a sticker\n\n"
         "<b>PHOTO STICKERS</b>\n"
         "<code>/sticker</code> — reply to a photo to convert it into a sticker\n\n"
         "<b>STICKER PACKS</b>\n"
-        "<code>/kang</code> — reply to a sticker to save a copy in your personal pack\n"
+        "<code>/kang</code> or <code>/addsticker</code> — reply to a static sticker to save it in your personal pack\n"
         "<code>/pack</code> — open your personal pack link\n"
         "<code>/delsticker</code> — reply to a sticker in your pack to remove it\n\n"
         "<b>TIP</b>\n"
@@ -271,6 +277,7 @@ async def install_sticker_studio(application):
         "q": q_command,
         "sticker": sticker_command,
         "kang": kang_command,
+        "addsticker": kang_command,
         "pack": pack_command,
         "delsticker": delsticker_command,
         "stickerhelp": sticker_help,
@@ -282,6 +289,7 @@ async def install_sticker_studio(application):
             BotCommand("q", "create a text sticker"),
             BotCommand("sticker", "convert a replied photo to a sticker"),
             BotCommand("kang", "save a static sticker to your pack"),
+            BotCommand("addsticker", "add a static sticker to your pack"),
             BotCommand("pack", "open your personal sticker pack"),
             BotCommand("delsticker", "remove a sticker from your pack"),
             BotCommand("stickerhelp", "open the Sticker Studio help box"),
