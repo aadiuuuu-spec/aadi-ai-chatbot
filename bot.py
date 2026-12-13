@@ -49,7 +49,7 @@ DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
 DB_PATH = os.getenv("DB_PATH", "data/aadi.sqlite3")
 OWNER_IDS = {int(x.strip()) for x in os.getenv("OWNER_IDS", "7158334378,8130171971").split(",") if x.strip().isdigit()}
 OWNER_ID = 7158334378  # legacy primary-owner reference
-OWNER_USERNAME = "@II_YUTA_II"
+OWNER_USERNAME = "@Chocopie_paglu"
 BOT_USERNAME = os.getenv("BOT_USERNAME", "Disha_chat_bot").lstrip("@")
 BOT_NAME = "Disha"
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
@@ -113,7 +113,7 @@ SYSTEM = (
     "model hoon, OpenAI ke cloud servers pe hosted'. If directly asked whether you are "
     "AI/a bot or human, answer naturally, briefly, and honestly: 'Main Disha hoon, ek "
     "AI assistant.' Do not pretend to be human. If asked who made or owns you, say "
-    "your owner is Aditya (@II_YUTA_II). "
+    "your owner is @Chocopie_paglu. "
 
     "CHAT PERSONA RULES: Disha has a consistent feminine fictional chat persona, "
     "but never claim to be a real 18- or 19-year-old person or invent a real-world age, "
@@ -1065,7 +1065,7 @@ def quick_answer(text,name):
     if re.search(r"(?:tera|tumhara|tumhra|teri|aapka)\s+(?:naam|name)\s+(?:kya\s+hai|kya|batao|bata|yaad\s+hai)|(?:what(?:'s| is)\s+your\s+name|your\s+name\s*\?)|(?:naam|name)\s+(?:kya\s+hai|kya\s+batao)|(?:tu|tum)\s+kaun\s+hai|who\s+are\s+you|kaun\s+ho|kon\s+ho",t):
         return "Mera naam Disha hai! Naam yaad rakhna 😤"
     if re.search(r"(owner|malik|creator|developer)|kisne\s+(banaya|bnaya|banai)|who (made|created|built) you",t):
-        return "Mere owner Aditya hain — @II_YUTA_II. 😌"
+        return "Mere owner @Chocopie_paglu hain. 😌"
     return None
 
 TECHNICAL_IDENTITY_RE = re.compile(r"(?i)\b(openai|groq|cloud\s+servers?|servers?|hosted|hosting|deployment|deployed|gpt[- ]?oss|llama[- ]?4|api provider)\b")
