@@ -342,7 +342,7 @@ async def quote_rating_callback(update, context):
         log.exception("Quote rating callback failed")
         await query.answer("Could not save your rating.", show_alert=True)
 
-async def _make_quote_sticker(context, replied, requester=None, plain_text=None, bubble_color=None, gradient_colors=None, include_reply_preview=False, hide_author=False):
+async def _make_quote_sticker(context, replied, requester=None, plain_text=None, bubble_color=None, gradient_colors=None, text_color=None, include_reply_preview=False, hide_author=False):
     sender = replied.from_user if replied else requester
     if hide_author or (sender and _privacy_hidden(context, sender.id)):
         sender = None
@@ -352,6 +352,8 @@ async def _make_quote_sticker(context, replied, requester=None, plain_text=None,
     if not sender_name and replied and replied.sender_chat:
         sender_name = replied.sender_chat.title
     sender_name = sender_name or "Telegram User"
+    if include_reply_preview and sender and getattr(sender, "username", None):
+        sender_name = f"{sender_name} (@{sender.username})"
 
     quote_text = plain_text if plain_text is not None else (replied.text or replied.caption or "")
     if replied and not quote_text and not replied.photo:
@@ -394,6 +396,7 @@ async def _make_quote_sticker(context, replied, requester=None, plain_text=None,
         quote_text, sender_name, avatar_bytes,
         photo_bytes=photo_bytes, reply_preview=reply_preview,
         bubble_color=bubble_color, gradient_colors=gradient_colors,
+        text_color=text_color,
     )
 
 
@@ -414,11 +417,13 @@ async def q_command(update, context):
         else: content_tokens.append(token)
     if include_reply and not replied:
         return await msg.reply_text("Reply to a message and use /q r.")
+    explicit_text_color = bool(content_tokens and content_tokens[0].lower() in COLORS)
     colors, rounded, text, gradient = _color_args(content_tokens)
     if not colors:
         colors = [COLORS.get(_setting(context, chat.id, "color", "black"), COLORS["black"])]
-    bubble_color = tuple(colors[0]) + (255,) if colors and not gradient else None
+    bubble_color = tuple(colors[0]) + (255,) if colors and not gradient and not explicit_text_color else None
     gradient_colors = colors if gradient else None
+    text_color = tuple(colors[0]) + (255,) if explicit_text_color and not gradient else None
     target = replied if replied and (not text or include_reply) else None
     plain_text = text if text else None
     if target is None and not plain_text:
@@ -432,7 +437,7 @@ async def q_command(update, context):
         data = await _make_quote_sticker(
             context, target, requester=user, plain_text=plain_text,
             bubble_color=bubble_color, gradient_colors=gradient_colors,
-            include_reply_preview=include_reply, hide_author=hidden,
+            text_color=text_color, include_reply_preview=include_reply, hide_author=hidden,
         )
         emoji = _setting(context, chat.id, "emoji", "💬")
         if output == "photo":
@@ -466,23 +471,7 @@ async def q_command(update, context):
                 await sent.edit_reply_markup(reply_markup=_rating_keyboard(quote_id))
             except Exception:
                 log.exception("Could not attach quote rating buttons")
-        saved = await _save_to_personal_pack(context, user, sent.sticker)
-        if saved and saved.get("needs_start"):
-            url = saved["private_url"]
-            await msg.reply_text(
-                sticker_messages.needs_private_start(url)[0],
-                reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("OPEN DISHA", url=url)]]),
-            )
-        elif saved and saved.get("limit_reached"):
-            await msg.reply_text("Tumhara Static Pack Telegram ki 120-sticker limit tak pahunch gaya hai.")
-        elif saved and saved.get("url"):
-            await msg.reply_text(
-                _saved_pack_text(saved["count"], saved.get("created", False)),
-                reply_markup=_pack_button(saved["url"]),
-                disable_web_page_preview=True,
-            )
-        else:
-            await msg.reply_text("Quote sticker ban gaya. Auto-save nahi hua; sticker par reply karke /own bhejo.")
+        await msg.reply_text("Quote sticker ready. Pack mein save karne ke liye is sticker par reply karke /own bhejo.")
     except MissingGlyphError:
         await msg.reply_text("is text ka font abhi supported nahi hai — emoji ya script abhi supported nahi hai.")
     except Exception as exc:
@@ -529,22 +518,8 @@ async def sticker_command(update, context):
         return await msg.reply_text("Photo par reply karke /sticker bhejo.")
     try:
         data = await _photo_to_webp(context, source)
-        sent = await msg.reply_sticker(data, emoji="✨")
-        saved = await _save_to_personal_pack(context, update.effective_user, sent.sticker)
-        if saved and saved.get("needs_start"):
-            url = saved["private_url"]
-            await msg.reply_text(
-                sticker_messages.needs_private_start(url)[0],
-                reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("OPEN DISHA", url=url)]]),
-            )
-        elif saved and saved.get("url"):
-            await msg.reply_text(
-                _saved_pack_text(saved["count"], saved.get("created", False)),
-                reply_markup=_pack_button(saved["url"]),
-                disable_web_page_preview=True,
-            )
-        else:
-            await msg.reply_text("Sticker ban gaya, lekin pack save nahi hua. /pack se status check karo aur /own retry karo.")
+        await msg.reply_sticker(data, emoji="✨")
+        await msg.reply_text("Sticker ready. Pack mein save karne ke liye is sticker par reply karke /own bhejo.")
     except Exception:
         log.exception("Photo-to-sticker conversion failed")
         await msg.reply_text("Is media ko sticker mein convert nahi kar paayi. Ek normal photo try karo.")
