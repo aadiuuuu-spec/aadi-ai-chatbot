@@ -311,6 +311,19 @@ def init():
 
     with conn() as c:
         c.execute("CREATE TABLE IF NOT EXISTS group_settings(chat_id BIGINT NOT NULL,setting_key TEXT NOT NULL,setting_value TEXT,PRIMARY KEY(chat_id,setting_key))")
+        c.execute("""CREATE TABLE IF NOT EXISTS quote_stickers(
+            id TEXT PRIMARY KEY,chat_id BIGINT NOT NULL,message_id BIGINT,
+            author_id BIGINT,author_name TEXT NOT NULL,quote_text TEXT NOT NULL,
+            sticker_file_id TEXT NOT NULL,created_at DOUBLE PRECISION NOT NULL,
+            rating_sum INTEGER DEFAULT 0,rating_count INTEGER DEFAULT 0)""")
+        c.execute("""CREATE TABLE IF NOT EXISTS quote_ratings(
+            quote_id TEXT NOT NULL,user_id BIGINT NOT NULL,rating INTEGER NOT NULL,
+            PRIMARY KEY(quote_id,user_id))""")
+        c.execute("""CREATE TABLE IF NOT EXISTS quote_settings(
+            chat_id BIGINT NOT NULL,setting_key TEXT NOT NULL,setting_value TEXT,
+            PRIMARY KEY(chat_id,setting_key))""")
+        c.execute("""CREATE TABLE IF NOT EXISTS quote_privacy(
+            user_id BIGINT PRIMARY KEY,hidden INTEGER NOT NULL DEFAULT 0)""")
         c.execute("CREATE TABLE IF NOT EXISTS active_groups(chat_id BIGINT PRIMARY KEY, title TEXT DEFAULT '', added_at DOUBLE PRECISION DEFAULT 0)")
         c.execute("CREATE TABLE IF NOT EXISTS number_games(chat_id BIGINT PRIMARY KEY, secret INTEGER NOT NULL, low INTEGER NOT NULL, high INTEGER NOT NULL, guesses_left INTEGER NOT NULL, created_at DOUBLE PRECISION NOT NULL)")
         if DATABASE_URL:
@@ -2431,6 +2444,17 @@ async def set_disha_commands(application):
         ("delsticker", "ʀᴇᴍᴏᴠᴇ ᴀ sᴛɪᴄᴋᴇʀ ғʀᴏᴍ ʏᴏᴜʀ ᴘᴀᴄᴋ"),
         ("stickerhelp", "ᴏᴘᴇɴ ᴛʜᴇ sᴛɪᴄᴋᴇʀ sᴛᴜᴅɪᴏ ɢᴜɪᴅᴇ"),
     ]
+    commands.extend([
+        ("qcolor", "sᴇᴛ ᴛʜᴇ ǫᴜᴏᴛᴇ sᴛɪᴄᴋᴇʀ ᴄᴏʟᴏᴜʀ"),
+        ("qemoji", "sᴇᴛ ᴛʜᴇ ǫᴜᴏᴛᴇ sᴛɪᴄᴋᴇʀ ᴇᴍᴏᴊɪ"),
+        ("qb", "ᴄʜᴇᴄᴋ sᴜᴘᴘᴏʀᴛᴇᴅ ᴇᴍᴏᴊɪ ʙʀᴀɴᴅs"),
+        ("qrate", "ᴛᴏɢɢʟᴇ ǫᴜᴏᴛᴇ ʀᴀᴛɪɴɢs"),
+        ("qtop", "sʜᴏᴡ ᴛᴏᴘ ǫᴜᴏᴛᴇs"),
+        ("qrand", "sʜᴏᴡ ᴀ ʀᴀɴᴅᴏᴍ ǫᴜᴏᴛᴇ"),
+        ("qfind", "sᴇᴀʀᴄʜ sᴀᴠᴇᴅ ǫᴜᴏᴛᴇs"),
+        ("privacy", "ᴛᴏɢɢʟᴇ ʏᴏᴜʀ ǫᴜᴏᴛᴇ ᴘʀɪᴠᴀᴄʏ"),
+        ("hidden", "ᴛᴏɢɢʟᴇ ᴀɴᴏɴʏᴍᴏᴜs ǫᴜᴏᴛᴇs ғᴏʀ ᴛʜᴇ ɢʀᴏᴜᴘ"),
+    ])
     telegram_commands = [BotCommand(name, description) for name, description in commands]
     for scope in (BotCommandScopeDefault(), BotCommandScopeAllPrivateChats(), BotCommandScopeAllGroupChats()):
         await application.bot.set_my_commands(telegram_commands, scope=scope)
@@ -2439,6 +2463,7 @@ async def set_disha_commands(application):
 def build_application():
     if not TOKEN: raise RuntimeError("BOT_TOKEN missing. Set it in Vercel environment variables.")
     init(); app=Application.builder().token(TOKEN).defaults(Defaults(parse_mode=ParseMode.HTML)).post_init(set_disha_commands).build()
+    app.bot_data["db_conn"] = conn
     register_sticker_studio_handlers(app)
     commands={
         "start":start,"g":number_guess,"help":help_cmd,"about":about,"profile":profile,"bal":bal,"couple":couple,
