@@ -255,7 +255,9 @@ async def q_command(update, context):
             data = await _make_quote_sticker(context, replied)
             sent = await msg.reply_sticker(data, emoji="💬")
             saved = await _save_to_personal_pack(context, user, sent.sticker)
-            if saved:
+            if saved and saved.get("needs_start"):
+                await msg.reply_text("Sticker ban gaya! Pack save karne ke liye Disha PM mein /start bhejo, phir /own use karo.")
+            elif saved:
                 await msg.reply_text(
                     f"✅ Quote sticker saved to your Static pack #{saved['count']}\\n{saved['url']}",
                     disable_web_page_preview=True,
@@ -275,7 +277,9 @@ async def q_command(update, context):
             data = await _photo_to_webp(context, replied.photo[-1], rounded)
             sent = await msg.reply_sticker(data, emoji="✨")
             saved = await _save_to_personal_pack(context, user, sent.sticker)
-            if saved:
+            if saved and saved.get("needs_start"):
+                await msg.reply_text("Sticker ban gaya! Pack save karne ke liye Disha PM mein /start bhejo, phir /own use karo.")
+            elif saved:
                 await msg.reply_text(
                     f"✅ Sticker saved to your Static pack #{saved['count']}\\n{saved['url']}",
                     disable_web_page_preview=True,
@@ -348,8 +352,12 @@ async def sticker_command(update, context):
         data = await _photo_to_webp(context, source)
         sent = await msg.reply_sticker(data, emoji="✨")
         saved = await _save_to_personal_pack(context, update.effective_user, sent.sticker)
-        if saved: await msg.reply_text(f"✅ Sticker saved to your Static pack #{saved['count']}\\n{saved['url']}", disable_web_page_preview=True)
-        else: await msg.reply_text("Sticker ban gaya, lekin auto-save nahi hua. Sticker par reply karke /own bhejo.")
+        if saved and saved.get("needs_start"):
+            await msg.reply_text("Sticker ban gaya! Pack save karne ke liye Disha PM mein /start bhejo, phir /own use karo.")
+        elif saved:
+            await msg.reply_text(f"✅ Sticker saved to your Static pack #{saved['count']}\\n{saved['url']}", disable_web_page_preview=True)
+        else:
+            await msg.reply_text("Sticker ban gaya, lekin pack save nahi hua. Disha PM mein /start karke /own retry karo.")
     except Exception:
         log.exception("Photo-to-sticker conversion failed")
         await msg.reply_text("Is media ko sticker mein convert nahi kar paayi. Ek normal photo try karo.")
@@ -389,8 +397,12 @@ async def kang_command(update, context):
     src = msg.reply_to_message.sticker if msg.reply_to_message else None
     if not src: return await msg.reply_text("Jis sticker ko save karna hai us par reply karke /own bhejo.")
     saved = await _save_to_personal_pack(context, user, src)
-    if saved: await msg.reply_text(f"✅ Sticker saved to your Static pack #{saved['count']}\\n{saved['url']}", disable_web_page_preview=True)
-    else: await msg.reply_text("Pack update nahi ho paaya. Abhi static stickers hi supported hain; phir retry karo.")
+    if saved and saved.get("needs_start"):
+        await msg.reply_text("Pack save ke liye Disha ko private chat mein open karke /start bhejo, phir /own retry karo.")
+    elif saved:
+        await msg.reply_text(f"✅ Sticker saved to your Static pack #{saved['count']}\\n{saved['url']}", disable_web_page_preview=True)
+    else:
+        await msg.reply_text("Pack update nahi ho paaya. Abhi static stickers hi supported hain; phir retry karo.")
 
 
 async def pack_command(update, context):
