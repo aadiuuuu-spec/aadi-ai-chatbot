@@ -546,9 +546,9 @@ async def remove_sticker(update,ctx):
         else: return await update.message.reply_text(small_caps_html(f"Sticker par reply karo ya /{cmd} all likho."))
     await update.message.reply_text(small_caps_html(f"🗑️ /{action} se {n} sticker remove hue."))
 
-def menu():
-    """Compact, paginated command centre. Only implemented features are listed."""
-    return InlineKeyboardMarkup([
+def menu(user_id=None):
+    """Compact command centre; owner tools are only shown to authorized owners."""
+    rows = [
         [InlineKeyboardButton("💬 CHAT & MEDIA", callback_data="chat", style="primary"),
          InlineKeyboardButton("👤 PROFILE & XP", callback_data="profile", style="primary")],
         [InlineKeyboardButton("💰 ECONOMY", callback_data="eco", style="primary"),
@@ -561,13 +561,17 @@ def menu():
          InlineKeyboardButton("🚫 BAN & KICK", callback_data="bankick", style="primary")],
         [InlineKeyboardButton("📌 MESSAGES", callback_data="messages", style="primary"),
          InlineKeyboardButton("⚙️ GROUP TOOLS", callback_data="grouptools", style="primary")],
-        [InlineKeyboardButton("ℹ️ GENERAL & HELP", callback_data="general", style="primary"),
-         InlineKeyboardButton("🔧 OWNER & UTILITIES", callback_data="utility", style="primary")],
+        [InlineKeyboardButton("ℹ️ GENERAL & HELP", callback_data="general", style="primary")],
+    ]
+    if user_id in OWNER_IDS:
+        rows.append([InlineKeyboardButton("🔧 OWNER & UTILITIES", callback_data="utility", style="primary")])
+    rows.extend([
         [InlineKeyboardButton("✦ FEATURE OVERVIEW", callback_data="hot", style="success"),
          InlineKeyboardButton("📚 BROWSE COMMANDS", callback_data="commands", style="success")],
         [InlineKeyboardButton("SUPPORT", url="https://t.me/+xbOwGbcZA-AwZDkx", style="danger"),
          InlineKeyboardButton("DEVELOPER", url="https://t.me/II_YUTA_II", style="primary")],
     ])
+    return InlineKeyboardMarkup(rows)
 
 
 HOT=("🔷 <b>DISHA — FEATURE OVERVIEW</b>\n\n"
@@ -600,13 +604,15 @@ async def start(update,ctx):
         f"💰 <b>{r['coins']}</b> coins   ·   ⭐ <b>Level {r['level']}</b>   ·   🔥 <b>{r['streak']}</b>-day streak\n\n"
         "<b>EXPLORE</b>\nChoose a section below. Each category includes commands, examples and permission notes.\n\n"
         "<i>Tip: /help and /commands open this same menu.</i>"),
-        parse_mode=ParseMode.HTML,reply_markup=menu())
+        parse_mode=ParseMode.HTML,reply_markup=menu(update.effective_user.id))
 
 
 async def buttons(update,ctx):
     q=update.callback_query
-    await q.answer()
     d=q.data
+    if d=="utility" and q.from_user.id not in OWNER_IDS:
+        return await q.answer("This section is restricted to bot owners.", show_alert=True)
+    await q.answer()
     r=user(q.from_user)
     action_names=" ".join("/"+x for x in ACTIONS)
     action_names_list=list(ACTIONS)
@@ -615,7 +621,7 @@ async def buttons(update,ctx):
         return await q.edit_message_text(
             small_caps_html("🔷 <b>DISHA · COMMAND CENTER</b>\nChoose a category to browse the complete command guide.\n\nUse /help or /commands any time to reopen this menu."),
             parse_mode=ParseMode.HTML,
-            reply_markup=menu(),
+            reply_markup=menu(q.from_user.id),
         )
     pages={
         "hot":HOT,
@@ -749,10 +755,15 @@ async def buttons(update,ctx):
             ".d — short delete shortcut in groups"
         ),
         "grouptools":(
-            "⚙️ <b>GROUP TOOLS &amp; SETTINGS</b>\n\n"
+            "⚙️ <b>GROUP TOOLS · 1/2</b>\n\n"
             "<b>Rules</b>\n/rules — show group rules\n/setrules — save group rules\n\n"
-            "<b>Filters &amp; blacklist</b>\n/filters — add a keyword response\n/delfilters — remove a filter\n/filterlist — list filters\n/addblacklist · /removeblock · /blocklist\n\n"
-            "<b>Welcome &amp; join requests</b>\n/setwelcome · /delsetwelcome\n/approve · /unapprove\n\n"
+            "<b>Filters</b>\n/filters — add a keyword response\n/delfilters — remove a filter\n/filterlist — list filters\n\n"
+            "<b>Blacklist</b>\n/addblacklist — add a blocked word\n/removeblock — remove a blocked word\n/blocklist — view blocked words"
+        ),
+        "grouptools2":(
+            "⚙️ <b>GROUP TOOLS · 2/2</b>\n\n"
+            "<b>Welcome messages</b>\n/setwelcome — set the group welcome text\n/delsetwelcome — remove the custom welcome\n\n"
+            "<b>Join requests</b>\n/approve — approve a join request\n/unapprove — decline a join request\n\n"
             "<b>Group information</b>\n/admin · /admins · /report"
         ),
         "utility":(
@@ -783,7 +794,7 @@ async def buttons(update,ctx):
     if d=="back":
         return await q.edit_message_text(
             small_caps_html("🔷 <b>DISHA | COMMAND CENTER</b>\nChoose a category to continue:"),
-            parse_mode=ParseMode.HTML,reply_markup=menu()
+            parse_mode=ParseMode.HTML,reply_markup=menu(q.from_user.id)
         )
     if d=="actions":
         nav=InlineKeyboardMarkup([
@@ -811,6 +822,16 @@ async def buttons(update,ctx):
             [InlineKeyboardButton("‹ PREVIOUS",callback_data="stickers",style="primary")],
             [InlineKeyboardButton("‹ BACK TO COMMAND CENTER",callback_data="back",style="primary")]
         ])
+    elif d=="grouptools":
+        nav=InlineKeyboardMarkup([
+            [InlineKeyboardButton("MORE GROUP TOOLS ›",callback_data="grouptools2",style="primary")],
+            [InlineKeyboardButton("‹ BACK TO COMMAND CENTER",callback_data="back",style="primary")]
+        ])
+    elif d=="grouptools2":
+        nav=InlineKeyboardMarkup([
+            [InlineKeyboardButton("‹ PREVIOUS",callback_data="grouptools",style="primary")],
+            [InlineKeyboardButton("‹ BACK TO COMMAND CENTER",callback_data="back",style="primary")]
+        ])
     else:
         nav=InlineKeyboardMarkup([[
             InlineKeyboardButton("‹ BACK TO COMMAND CENTER",callback_data="back",style="primary")
@@ -836,7 +857,7 @@ async def help_cmd(update,ctx):
             "Some commands work only in groups, need a reply, or require administrator permissions."
         ),
         parse_mode=ParseMode.HTML,
-        reply_markup=menu(),
+        reply_markup=menu(update.effective_user.id),
     )
 
 async def about(update,ctx):
@@ -2538,7 +2559,7 @@ async def group_tools(update,ctx):
     if cmd=="commands":
         return await msg.reply_text(
             small_caps_html("📚 <b>DISHA COMMAND DIRECTORY</b>\nOpen a category below to browse commands, usage and permissions."),
-            parse_mode="HTML", reply_markup=menu()
+            parse_mode="HTML", reply_markup=menu(update.effective_user.id)
         )
     return await msg.reply_text(small_caps_html("Command abhi available nahi hai."))
 
@@ -2719,7 +2740,7 @@ def build_application():
     app.add_handler(ChatMemberHandler(member_left, ChatMemberHandler.CHAT_MEMBER))
     app.add_handler(CallbackQueryHandler(banall_confirm,pattern=r"^banall:(yes|no)$"))
     app.add_handler(CallbackQueryHandler(ttt_move,pattern=r"^ttt:"))
-    app.add_handler(CallbackQueryHandler(buttons,pattern=r"^(hot|general|chat|profile|eco|games|friends|actions|actions2|actions3|stickers|stickers2|moderation|warnmute|bankick|messages|grouptools|utility|commands|back)$"))
+    app.add_handler(CallbackQueryHandler(buttons,pattern=r"^(hot|general|chat|profile|eco|games|friends|actions|actions2|actions3|stickers|stickers2|moderation|warnmute|bankick|messages|grouptools|grouptools2|utility|commands|back)$"))
     app.add_handler(MessageHandler(filters.PHOTO & filters.CaptionRegex(r"^/waifu"),waifu))
     app.add_handler(MessageHandler(filters.Sticker.ALL,sticker_reply))
     app.add_handler(MessageHandler(filters.VOICE,voice_chat_reply))
