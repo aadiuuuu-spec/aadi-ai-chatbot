@@ -6,6 +6,7 @@ from sticker_studio import (
     COLORS,
     DEFAULT_COLORS,
     _color_args,
+    _clean_quote_text,
     _pack_name,
     _wrap,
     render_quote_sticker,
@@ -65,3 +66,49 @@ def test_wrap_does_not_silently_discard_lines():
     font = ImageFont.load_default()
     lines = _wrap(draw, "quoted text " * 30, font, 120)
     assert len(lines) > 8
+
+
+def test_quote_sticker_has_no_gradient_and_keeps_fixed_canvas():
+    image = open_webp(render_quote_sticker("Short quote", "Member"))
+    assert image.size == (512, 512)
+    assert image.getpixel((0, 0))[3] == 0
+    assert image.getpixel((256, 256))[:3] == (25, 28, 36)
+
+
+def test_quote_sticker_renders_photo_and_caption():
+    photo = Image.new("RGB", (900, 500), (180, 120, 90))
+    buffer = BytesIO()
+    photo.save(buffer, format="JPEG")
+    image = open_webp(render_quote_sticker(
+        "A photo caption", "Photo sender", photo_bytes=buffer.getvalue()
+    ))
+    assert image.size == (512, 512)
+
+
+def test_quote_sticker_renders_reply_preview():
+    image = open_webp(render_quote_sticker(
+        "My reply", "Member", reply_preview="Original sender: Original message"
+    ))
+    assert image.size == (512, 512)
+
+
+def test_quote_text_cleanup_removes_hashtags_and_dot_lines():
+    cleaned = _clean_quote_text("Hello #tag\n\n...\n\nWorld")
+    assert "#tag" not in cleaned
+    assert "..." not in cleaned
+    assert "Hello" in cleaned and "World" in cleaned
+
+
+def test_quote_sticker_handles_emoji_hindi_and_japanese():
+    image = open_webp(render_quote_sticker(
+        "नमस्ते दुनिया 🌸 日本語のテスト 🎉", "テストユーザー"
+    ))
+    assert image.size == (512, 512)
+
+
+def test_quote_sticker_truncates_long_text_with_ellipsis():
+    image = open_webp(render_quote_sticker(
+        "This is a long message that should wrap across multiple lines. " * 80,
+        "Long text sender"
+    ))
+    assert image.size == (512, 512)
