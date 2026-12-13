@@ -44,7 +44,7 @@ def _wrap(draw, text, font, max_width):
         if not paragraph:
             lines.append("")
             continue
-        tokens = re.findall(r"\\S+\\s*|\\s+", paragraph)
+        tokens = re.findall(r"\S+\s*|\s+", paragraph)
         for token in tokens:
             candidate = current + token
             if not current or draw.textbbox((0, 0), candidate.rstrip(), font=font)[2] <= max_width:
@@ -53,7 +53,6 @@ def _wrap(draw, text, font, max_width):
             if current.strip():
                 lines.append(current.strip())
             current = ""
-            # Split an overlong token (CJK and long URLs included) by glyph.
             for char in token:
                 candidate = current + char
                 if current and draw.textbbox((0, 0), candidate, font=font)[2] > max_width:
@@ -68,32 +67,12 @@ def _wrap(draw, text, font, max_width):
 
 
 def _clean_quote_text(value):
-    value = (value or "").replace("\\r", "").replace("\\x00", "")
-    value = re.sub(r"(?<!\\w)#[\\w\\u00c0-\\u024f]+", "", value)
-    value = re.sub(r"(?m)^\\s*[.。·…]{1,}\\s*$", "", value)
-    value = re.sub(r"[ \\t]+", " ", value)
-    value = re.sub(r"\\n[ \\t]*\\n(?:[ \\t]*\\n)+", "\\n\\n", value)
-    return value.strip(" \\n\\t")
-
-def _wrap(draw, text, font, max_width):
-    words = []
-    for word in text.split():
-        chunk = ""
-        for char in word:
-            candidate = chunk + char
-            if chunk and draw.textbbox((0, 0), candidate, font=font)[2] > max_width:
-                words.append(chunk); chunk = char
-            else: chunk = candidate
-        if chunk: words.append(chunk)
-    lines, current = [], ""
-    for word in words:
-        candidate = (current + " " + word).strip()
-        if draw.textbbox((0, 0), candidate, font=font)[2] <= max_width: current = candidate
-        else:
-            if current: lines.append(current)
-            current = word
-    if current: lines.append(current)
-    return lines
+    value = (value or "").replace("\r", "").replace("\x00", "")
+    value = re.sub(r"(?<!\w)#[\w\u00c0-\u024f]+", "", value)
+    value = re.sub(r"(?m)^\s*[.。·…]{1,}\s*$", "", value)
+    value = re.sub(r"[ \t]+", " ", value)
+    value = re.sub(r"\n[ \t]*\n(?:[ \t]*\n)+", "\n\n", value)
+    return value.strip(" \n\t")
 
 
 def render_text_sticker(text, colors=None, rounded=False, sender_name="Telegram User", avatar_bytes=None):
@@ -280,9 +259,7 @@ async def _make_quote_sticker(context, replied, requester=None, plain_text=None)
     reply_preview = ""
     if replied and replied.reply_to_message:
         quoted = replied.reply_to_message
-        reply_preview = quoted.text or quoted.caption or (
-            "Photo" if quoted.photo else "Media message"
-        )
+        reply_preview = quoted.text or quoted.caption or ("Photo" if quoted.photo else "Media message")
         reply_sender = getattr(quoted.from_user, "full_name", None) if quoted.from_user else ""
         if reply_sender:
             reply_preview = f"{reply_sender}: {reply_preview}"
@@ -292,6 +269,7 @@ async def _make_quote_sticker(context, replied, requester=None, plain_text=None)
         photo_bytes=photo_bytes, reply_preview=reply_preview,
     )
 
+
 async def q_command(update, context):
     msg, user = update.effective_message, update.effective_user
     if not msg or not user:
@@ -299,73 +277,39 @@ async def q_command(update, context):
 
     replied = msg.reply_to_message
     args = context.args or []
+    quote_mode = bool(args and args[0].lower() == "r")
 
-    # /q r is Baka-style quote mode: render the replied sender's avatar, name and message.
-    if args and args[0].lower() == "r":
-        if not replied:
-            return await msg.reply_text(
-                "💬 <b>QUOTE STICKER</b>\\n"
-                "Jis user ka quote sticker banana hai, uske message par reply karke <code>/q r</code> bhejo.\\n"
-                "Uska profile photo, name aur message ek rounded sticker mein aayega.",
-                parse_mode="HTML",
-            )
-        try:
-            data = await _make_quote_sticker(context, replied)
-            sent = await msg.reply_sticker(data, emoji="💬")
-            saved = await _save_to_personal_pack(context, user, sent.sticker)
-            if saved and saved.get("needs_start"):
-                await msg.reply_text("Sticker ban gaya! Pack save karne ke liye Disha PM mein /start bhejo, phir /own use karo.")
-            elif saved and saved.get("limit_reached"):
-                await msg.reply_text("Tumhara Static Pack Telegram ki 120-sticker limit tak pahunch gaya hai.")
-            elif saved:
-                await msg.reply_text(
-                    f"✅ Quote sticker saved to your Static pack #{saved['count']}\\n{saved['url']}",
-                    disable_web_page_preview=True,
-                )
-            else:
-                await msg.reply_text(
-                    "Quote sticker ban gaya! Auto-save nahi ho paaya. Sticker par reply karke /own bhejo."
-                )
-        except Exception:
-            log.exception("Quote sticker generation failed")
-            await msg.reply_text("Quote sticker nahi ban paaya. Kisi user ke normal text message par reply karke try karo.")
-        return
-
-    colors, rounded, text = _color_args(args)
-    if replied and replied.photo and not text:
-        try:
-            data = await _photo_to_webp(context, replied.photo[-1], rounded)
-            sent = await msg.reply_sticker(data, emoji="✨")
-            saved = await _save_to_personal_pack(context, user, sent.sticker)
-            if saved and saved.get("needs_start"):
-                await msg.reply_text("Sticker ban gaya! Pack save karne ke liye Disha PM mein /start bhejo, phir /own use karo.")
-            elif saved:
-                await msg.reply_text(
-                    f"✅ Sticker saved to your Static pack #{saved['count']}\\n{saved['url']}",
-                    disable_web_page_preview=True,
-                )
-            else:
-                await msg.reply_text("Sticker ban gaya! Auto-save fail hua. Is sticker par reply karke /own bhejo.")
-        except Exception:
-            log.exception("Reply-photo quick sticker failed")
-            await msg.reply_text("Photo sticker nahi ban paaya. Ek normal photo try karo.")
-        return
-
-    if not text and replied:
-        text = replied.text or replied.caption or ""
-    if not text:
+    if quote_mode and not replied:
         return await msg.reply_text(
-            "🎨 <b>DISHA QUICK STICKERS</b>\\n"
-            "<code>/q Hello</code> — gradient text sticker\\n"
-            "<code>/q r</code> — replied user ka avatar + name + message quote sticker\\n"
-            "<code>/q red Hello</code> — colour style\\n"
-            "Photo par <code>/q</code> reply — photo sticker\\n"
-            "Generated stickers automatically save to your Static pack.",
-            parse_mode="HTML",
+            "Reply to a message and use /q r to create its quote sticker.",
         )
+
+    colors, rounded, text = _color_args(args[1:] if quote_mode else args)
+    if quote_mode:
+        target = replied
+        plain_text = None
+    elif replied and not text:
+        target = replied
+        plain_text = None
+    else:
+        target = None
+        plain_text = text
+
+    if target is None and not plain_text:
+        return await msg.reply_text(
+            "DISHA QUOTE STICKER\n"
+            "Reply to a message and use /q or /q r.\n"
+            "Use /q Your text to create a quote card.",
+        )
+
     try:
-        data = render_text_sticker(text, colors, rounded)
-        sent = await msg.reply_sticker(data, emoji="✨")
+        data = await _make_quote_sticker(
+            context,
+            target,
+            requester=user,
+            plain_text=plain_text,
+        )
+        sent = await msg.reply_sticker(data, emoji="💬")
         saved = await _save_to_personal_pack(context, user, sent.sticker)
         if saved and saved.get("needs_start"):
             await msg.reply_text("Sticker ban gaya! Pack save karne ke liye Disha PM mein /start bhejo, phir /own use karo.")
@@ -373,14 +317,16 @@ async def q_command(update, context):
             await msg.reply_text("Tumhara Static Pack Telegram ki 120-sticker limit tak pahunch gaya hai.")
         elif saved:
             await msg.reply_text(
-                f"✅ Sticker saved to your Static pack #{saved['count']}\\n{saved['url']}",
+                f"Quote sticker saved to your Static pack #{saved['count']}\n{saved['url']}",
                 disable_web_page_preview=True,
             )
         else:
-            await msg.reply_text("Sticker ban gaya, lekin pack save nahi hua. Disha PM mein /start karke /own retry karo.")
-    except Exception:
-        log.exception("Quick sticker generation failed")
-        await msg.reply_text("Sticker create nahi ho paaya. Thoda chhota text try karo.")
+            await msg.reply_text("Quote sticker ban gaya! Auto-save nahi ho paaya. Sticker par reply karke /own bhejo.")
+    except Exception as exc:
+        log.exception("Quote sticker generation failed")
+        await msg.reply_text(f"Quote sticker nahi ban paaya: {str(exc)[:180]}")
+
+
 
 
 
