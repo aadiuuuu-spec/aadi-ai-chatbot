@@ -714,7 +714,7 @@ async def buttons(update,ctx):
             "<b>Friends:</b> /addf /tag /t /ctag /delf /allf /friend /friends /setemoji\n"
             "<b>Moderation:</b> /kick /ban /unban /mute /unmute /warn /warnings /resetwarns /promote /demote\n"
             "<b>Group tools:</b> /pin /unpin /purge /d /rules /setrules /filters /delfilters /filterlist /addblacklist /removeblock /blocklist /approve /unapprove /setwelcome /delsetwelcome /admin /admins /report\n"
-            "<b>Sticker Studio:</b> /q /qcolor /qemoji /qb /qrate /qtop /qrand /qfind /privacy /hidden /sticker /own /kang /pack /delsticker /stickerhelp\n"
+            "<b>Sticker Studio:</b> /q /qcolor /qemoji /qb /qrate /qtop /qrand /qfind /privacy /hidden /sticker /own /kang /addsticker /qs /pack /delsticker /qd /stickerhelp\n"
             "<b>Social:</b> " + action_names + "\n"
             "<b>Owner:</b> /say /broadcast /banall"
         ),
