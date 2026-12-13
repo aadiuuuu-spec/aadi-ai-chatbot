@@ -2,7 +2,7 @@ name: tests
 
 on:
   push:
-    branches: [main]
+    branches: [main, design/sticker-studio-batch-1]
   pull_request:
 
 jobs:
