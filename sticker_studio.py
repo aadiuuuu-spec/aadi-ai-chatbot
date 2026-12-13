@@ -24,11 +24,11 @@ def _pack_button(url):
 def _saved_pack_text(count, created=False):
     if created:
         return (
-            f"✨ New Static pack #{count} created & sticker saved!\\n"
+            f"✨ New Static pack #{count} created & sticker saved!\n"
             "⚡ It can take 2–3 mins to reflect."
         )
     return (
-        f"✅ Sticker saved to your Static pack #{count}\\n"
+        f"✅ Sticker saved to your Static pack #{count}\n"
         "⚡ It can take 2–3 mins to reflect."
     )
 
