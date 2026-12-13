@@ -18,29 +18,62 @@ DEFAULT_COLORS = [(94, 82, 220), (236, 92, 150)]
 
 
 def _font(size):
-    for name in ("DejaVuSans-Bold.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"):
+    candidates = (
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+        "/usr/share/fonts/truetype/noto/NotoSansCJK-Bold.ttc",
+        "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc",
+        "DejaVuSans-Bold.ttf",
+        "NotoSansCJK-Regular.ttc",
+    )
+    for name in candidates:
         try:
             return ImageFont.truetype(name, size)
-        except Exception:
-            pass
-    return ImageFont.load_default()
+        except (OSError, ValueError):
+            continue
+    # Pillow's scalable default avoids silently dropping to a tiny bitmap font.
+    try:
+        return ImageFont.load_default(size=size)
+    except TypeError as exc:
+        raise RuntimeError("No scalable Unicode font is available for sticker rendering") from exc
 
 
-def _gradient(size, colors):
-    w, h = size
-    image = Image.new("RGB", size)
-    px = image.load()
-    stops = colors or DEFAULT_COLORS
-    for x in range(w):
-        p = x / max(1, w - 1) * (len(stops) - 1)
-        i = min(int(p), len(stops) - 2) if len(stops) > 1 else 0
-        t = p - i if len(stops) > 1 else 0
-        a, b = stops[i], stops[min(i + 1, len(stops) - 1)]
-        c = tuple(int(a[k] * (1 - t) + b[k] * t) for k in range(3))
-        for y in range(h):
-            px[x, y] = c
-    return image
+def _wrap(draw, text, font, max_width):
+    """Wrap text by measured glyph width; also supports scripts without spaces."""
+    lines, current = [], ""
+    for paragraph in (text or "").splitlines() or [""]:
+        if not paragraph:
+            lines.append("")
+            continue
+        tokens = re.findall(r"\\S+\\s*|\\s+", paragraph)
+        for token in tokens:
+            candidate = current + token
+            if not current or draw.textbbox((0, 0), candidate.rstrip(), font=font)[2] <= max_width:
+                current = candidate
+                continue
+            if current.strip():
+                lines.append(current.strip())
+            current = ""
+            # Split an overlong token (CJK and long URLs included) by glyph.
+            for char in token:
+                candidate = current + char
+                if current and draw.textbbox((0, 0), candidate, font=font)[2] > max_width:
+                    lines.append(current.rstrip())
+                    current = char
+                else:
+                    current = candidate
+        if current.strip():
+            lines.append(current.strip())
+            current = ""
+    return lines or [""]
 
+
+def _clean_quote_text(value):
+    value = (value or "").replace("\\r", "").replace("\\x00", "")
+    value = re.sub(r"(?<!\\w)#[\\w\\u00c0-\\u024f]+", "", value)
+    value = re.sub(r"(?m)^\\s*[.。·…]{1,}\\s*$", "", value)
+    value = re.sub(r"[ \\t]+", " ", value)
+    value = re.sub(r"\\n[ \\t]*\\n(?:[ \\t]*\\n)+", "\\n\\n", value)
+    return value.strip(" \\n\\t")
 
 def _wrap(draw, text, font, max_width):
     words = []
@@ -63,40 +96,13 @@ def _wrap(draw, text, font, max_width):
     return lines
 
 
-def render_text_sticker(text, colors=None, rounded=False):
-    text = (text or "").strip()[:180]
-    if not text:
-        raise ValueError("Text is empty")
-    im = _gradient((512, 512), colors or DEFAULT_COLORS).convert("RGBA")
-    if rounded:
-        mask = Image.new("L", (512, 512), 0)
-        md = ImageDraw.Draw(mask)
-        md.rounded_rectangle((12, 12, 500, 500), radius=112, fill=255)
-        im.putalpha(mask)
-    draw = ImageDraw.Draw(im)
-    font_size = 76 if len(text) < 18 else 60 if len(text) < 38 else 46
-    font = _font(font_size)
-    lines = _wrap(draw, text, font, 420)
-    while font_size > 28 and any(draw.textbbox((0, 0), line, font=font)[2] > 420 for line in lines):
-        font_size -= 3
-        font = _font(font_size)
-        lines = _wrap(draw, text, font, 420)
-    line_heights = [draw.textbbox((0, 0), line, font=font)[3] - draw.textbbox((0, 0), line, font=font)[1] for line in lines]
-    total_h = sum(line_heights) + max(0, len(lines) - 1) * 14
-    y = (512 - total_h) / 2
-    for line, height in zip(lines, line_heights):
-        box = draw.textbbox((0, 0), line, font=font, stroke_width=3)
-        x = (512 - (box[2] - box[0])) / 2
-        draw.text((x, y), line, font=font, fill="white", stroke_width=4, stroke_fill=(20, 20, 30, 190))
-        y += height + 14
-    out = io.BytesIO()
-    im.save(out, "WEBP", quality=88, method=6)
-    data = out.getvalue()
-    if len(data) > 512 * 1024:
-        out = io.BytesIO()
-        im.save(out, "WEBP", quality=72, method=4)
-        data = out.getvalue()
-    return data
+def render_text_sticker(text, colors=None, rounded=False, sender_name="Telegram User", avatar_bytes=None):
+    """Render a text sticker using the same dark quote-card design."""
+    return render_quote_sticker(
+        text=text,
+        sender_name=sender_name,
+        avatar_bytes=avatar_bytes,
+    )
 
 
 def _color_args(args):
@@ -122,26 +128,19 @@ def _color_args(args):
 
 
 
-def render_quote_sticker(text, sender_name, avatar_bytes=None):
-    """Create a rounded quote card showing the replied user's identity and message."""
-    text = (text or "").strip()
-    if not text:
-        text = "Shared a media message"
-    text = text[:600]
-    sender_name = (sender_name or "Telegram User").strip()[:48]
-
+def render_quote_sticker(text, sender_name, avatar_bytes=None, photo_bytes=None, reply_preview=None):
+    """Render a 512x512 dark quote card with optional photo and replied-message preview."""
     size = 512
-    outer = _gradient((size, size), DEFAULT_COLORS).convert("RGBA")
-    outer_mask = Image.new("L", (size, size), 0)
-    ImageDraw.Draw(outer_mask).rounded_rectangle((7, 7, 505, 505), radius=76, fill=255)
-    outer.putalpha(outer_mask)
+    canvas = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    card_box = (12, 12, 500, 500)
+    draw = ImageDraw.Draw(canvas)
+    draw.rounded_rectangle(card_box, radius=42, fill=(25, 28, 36, 255))
 
-    card = Image.new("RGBA", (472, 472), (25, 28, 43, 255))
-    d = ImageDraw.Draw(card)
-    d.rounded_rectangle((0, 0, 471, 471), radius=58, fill=(25, 28, 43, 248))
-    d.rounded_rectangle((22, 24, 30, 448), radius=4, fill=(239, 105, 170, 255))
+    sender_name = _clean_quote_text(sender_name or "Telegram User")[:48] or "Telegram User"
+    body = _clean_quote_text(text)[:3000]
+    preview = _clean_quote_text(reply_preview or "")[:240]
 
-    avatar_size = 88
+    avatar_size = 70
     avatar = None
     if avatar_bytes:
         try:
@@ -150,80 +149,111 @@ def render_quote_sticker(text, sender_name, avatar_bytes=None):
         except Exception:
             log.exception("Quote avatar decode failed")
     if avatar is None:
-        avatar = Image.new("RGBA", (avatar_size, avatar_size), (105, 87, 220, 255))
+        avatar = Image.new("RGBA", (avatar_size, avatar_size), (77, 91, 118, 255))
         ad = ImageDraw.Draw(avatar)
-        initial = (sender_name[:1] or "?").upper()
-        af = _font(48)
+        initial = sender_name[:1].upper()
+        af = _font(36)
         bb = ad.textbbox((0, 0), initial, font=af)
         ad.text(((avatar_size - (bb[2] - bb[0])) / 2 - bb[0],
                  (avatar_size - (bb[3] - bb[1])) / 2 - bb[1]),
                 initial, font=af, fill=(255, 255, 255, 255))
-    avatar_mask = Image.new("L", (avatar_size, avatar_size), 0)
-    ImageDraw.Draw(avatar_mask).ellipse((0, 0, avatar_size - 1, avatar_size - 1), fill=255)
-    avatar.putalpha(avatar_mask)
-    card.alpha_composite(avatar, (50, 48))
+    mask = Image.new("L", (avatar_size, avatar_size), 0)
+    ImageDraw.Draw(mask).ellipse((0, 0, avatar_size - 1, avatar_size - 1), fill=255)
+    avatar.putalpha(mask)
+    canvas.alpha_composite(avatar, (38, 34))
 
-    name_font_size = 29
-    while name_font_size > 18:
-        name_font = _font(name_font_size)
-        if d.textbbox((0, 0), sender_name, font=name_font)[2] <= 300:
+    draw = ImageDraw.Draw(canvas)
+    name_font = _font(27)
+    while draw.textbbox((0, 0), sender_name, font=name_font)[2] > 390:
+        if getattr(name_font, "size", 28) <= 20:
             break
-        name_font_size -= 2
-    name_font = _font(name_font_size)
-    name_x, name_y = 155, 62
-    d.text((name_x, name_y), sender_name, font=name_font, fill=(255, 255, 255, 255))
-    d.rounded_rectangle((155, 108, 420, 114), radius=3, fill=(239, 105, 170, 255))
-    d.text((50, 151), "“", font=_font(66), fill=(239, 105, 170, 255))
+        name_font = _font(max(20, name_font.size - 2))
+    draw.text((126, 53), sender_name, font=name_font, fill=(246, 247, 250, 255))
+    draw.text((126, 88), "Telegram message", font=_font(17), fill=(151, 160, 175, 255))
 
-    body = text.replace("\\r", "")
-    paragraphs = body.splitlines() or [body]
-    font_size = 35
-    while font_size >= 22:
-        body_font = _font(font_size)
-        lines = []
-        for paragraph in paragraphs:
-            lines.extend(_wrap(d, paragraph, body_font, 365) or [""])
-        if len(lines) <= 8:
-            heights = [d.textbbox((0, 0), line or " ", font=body_font)[3] -
-                       d.textbbox((0, 0), line or " ", font=body_font)[1] for line in lines]
-            total_h = sum(heights) + max(0, len(heights) - 1) * 12
-            if total_h <= 252:
-                break
-        font_size -= 2
+    y = 122
+    if preview:
+        preview_box = (36, y, 476, y + 58)
+        draw.rounded_rectangle(preview_box, radius=14, fill=(43, 48, 60, 255))
+        draw.rounded_rectangle((36, y, 41, y + 58), radius=2, fill=(129, 145, 170, 255))
+        preview_font = _font(19)
+        preview_lines = _wrap(draw, preview, preview_font, 410)[:2]
+        for i, line in enumerate(preview_lines):
+            draw.text((54, y + 9 + i * 22), line, font=preview_font, fill=(190, 198, 211, 255))
+        y += 70
 
-    if len(lines) > 8:
-        lines = lines[:8]
-        if lines:
-            lines[-1] = lines[-1][:max(1, len(lines[-1]) - 1)] + "…"
-    heights = [d.textbbox((0, 0), line or " ", font=body_font)[3] -
-               d.textbbox((0, 0), line or " ", font=body_font)[1] for line in lines]
-    total_h = sum(heights) + max(0, len(heights) - 1) * 12
-    y = max(176, 220 + (235 - total_h) / 2)
-    for line, line_h in zip(lines, heights):
-        d.text((54, y), line, font=body_font, fill=(248, 248, 252, 255))
-        y += line_h + 12
+    if photo_bytes:
+        try:
+            with Image.open(io.BytesIO(photo_bytes)) as source:
+                source.load()
+                photo = ImageOps.contain(source.convert("RGB"), (420, 178), method=Image.Resampling.LANCZOS)
+            photo_layer = Image.new("RGBA", (420, 178), (35, 39, 49, 255))
+            photo_layer.alpha_composite(photo.convert("RGBA"), ((420-photo.width)//2, (178-photo.height)//2))
+            photo_mask = Image.new("L", (420, 178), 0)
+            ImageDraw.Draw(photo_mask).rounded_rectangle((0, 0, 419, 177), radius=18, fill=255)
+            photo_layer.putalpha(photo_mask)
+            canvas.alpha_composite(photo_layer, (46, y))
+            y += 190
+        except Exception as exc:
+            raise ValueError("The replied photo could not be decoded") from exc
 
-    outer.alpha_composite(card, (20, 20))
+    body = body or ("Photo" if photo_bytes else "Shared a media message")
+    body_top = y + 6
+    bottom = 476
+    available_h = max(34, bottom - body_top)
+    max_lines = min(12, max(1, (available_h + 5) // 34))
+    body_font_size = 34
+    body_lines = []
+    while body_font_size >= 28:
+        body_font = _font(body_font_size)
+        body_lines = _wrap(draw, body, body_font, 420)
+        line_height = max(32, body_font_size + 7)
+        if len(body_lines) <= max_lines and len(body_lines) * line_height <= available_h:
+            break
+        body_font_size -= 2
+    body_font_size = max(28, body_font_size)
+    body_font = _font(body_font_size)
+    body_lines = _wrap(draw, body, body_font, 420)
+    line_height = max(34, body_font_size + 7)
+    max_visible = min(12, max(1, available_h // line_height))
+    if len(body_lines) > max_visible:
+        body_lines = body_lines[:max_visible]
+        last = body_lines[-1].rstrip()
+        while last and draw.textbbox((0, 0), last + "…", font=body_font)[2] > 420:
+            last = last[:-1]
+        body_lines[-1] = (last or body_lines[-1][:1]) + "…"
+
+    for line in body_lines:
+        if y + line_height > bottom:
+            break
+        draw.text((46, y + 4), line, font=body_font, fill=(246, 247, 250, 255))
+        y += line_height
+
     output = io.BytesIO()
-    outer.save(output, "WEBP", quality=90, method=6)
-    return output.getvalue()
+    canvas.save(output, "WEBP", quality=88, method=6)
+    data = output.getvalue()
+    if len(data) > 512 * 1024:
+        output = io.BytesIO()
+        canvas.save(output, "WEBP", quality=72, method=6)
+        data = output.getvalue()
+    if len(data) > 512 * 1024:
+        raise ValueError("Rendered sticker exceeds Telegram's 512 KB static sticker limit")
+    return data
 
 
-async def _make_quote_sticker(context, replied):
-    sender = replied.from_user
+async def _make_quote_sticker(context, replied, requester=None, plain_text=None):
+    sender = replied.from_user if replied else requester
     sender_name = getattr(sender, "full_name", None) if sender else None
-    if not sender_name and replied.sender_chat:
+    if not sender_name and replied and replied.sender_chat:
         sender_name = replied.sender_chat.title
     sender_name = sender_name or "Telegram User"
 
-    quote_text = replied.text or replied.caption or ""
-    if not quote_text:
+    quote_text = plain_text if plain_text is not None else (replied.text or replied.caption or "")
+    if replied and not quote_text and not replied.photo:
         if replied.sticker:
             quote_text = "Sent a sticker"
-        elif replied.photo:
-            quote_text = replied.caption or "Shared a photo"
         elif replied.video or replied.animation:
-            quote_text = replied.caption or "Shared a video"
+            quote_text = "Shared a video"
         elif replied.voice or replied.audio:
             quote_text = "Shared a voice message"
         else:
@@ -238,7 +268,29 @@ async def _make_quote_sticker(context, replied):
                 avatar_bytes = bytes(await avatar_file.download_as_bytearray())
         except Exception:
             log.info("Could not retrieve quote profile photo; using initials fallback", exc_info=True)
-    return render_quote_sticker(quote_text, sender_name, avatar_bytes)
+
+    photo_bytes = None
+    if replied and replied.photo:
+        try:
+            photo_file = await context.bot.get_file(replied.photo[-1].file_id)
+            photo_bytes = bytes(await photo_file.download_as_bytearray())
+        except Exception as exc:
+            raise ValueError("Could not download the replied photo") from exc
+
+    reply_preview = ""
+    if replied and replied.reply_to_message:
+        quoted = replied.reply_to_message
+        reply_preview = quoted.text or quoted.caption or (
+            "Photo" if quoted.photo else "Media message"
+        )
+        reply_sender = getattr(quoted.from_user, "full_name", None) if quoted.from_user else ""
+        if reply_sender:
+            reply_preview = f"{reply_sender}: {reply_preview}"
+
+    return render_quote_sticker(
+        quote_text, sender_name, avatar_bytes,
+        photo_bytes=photo_bytes, reply_preview=reply_preview,
+    )
 
 async def q_command(update, context):
     msg, user = update.effective_message, update.effective_user
