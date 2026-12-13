@@ -185,7 +185,7 @@ async def kang_command(update, context):
     user = update.effective_user
     src = msg.reply_to_message.sticker if msg.reply_to_message else None
     if not src:
-        return await msg.reply_text("Jis sticker ko save karna hai us par reply karke /kang bhejo.")
+        return await msg.reply_text("Jis sticker ko save karna hai us par reply karke /own bhejo.")
     bot_info = await context.bot.get_me()
     name = _pack_name(user.id, bot_info.username)
     title = f"{(user.first_name or 'User')[:42]}'s Disha Stickers"
@@ -219,7 +219,7 @@ async def pack_command(update, context):
             parse_mode="HTML", disable_web_page_preview=True
         )
     except Exception:
-        await update.effective_message.reply_text("Abhi tumhara pack nahi bana. Kisi sticker par reply karke /kang use karo.")
+        await update.effective_message.reply_text("Abhi tumhara pack nahi bana. Kisi sticker par reply karke /own use karo.")
 
 
 async def delsticker_command(update, context):
@@ -262,7 +262,7 @@ async def sticker_help(update, context):
         "<b>PHOTO STICKERS</b>\n"
         "<code>/sticker</code> — reply to a photo to convert it into a sticker\n\n"
         "<b>STICKER PACKS</b>\n"
-        "<code>/kang</code> or <code>/addsticker</code> — reply to a static sticker to save it in your personal pack\n"
+        "<code>/own</code>, <code>/kang</code> or <code>/addsticker</code> — reply to any static sticker to save it in your personal pack\n"
         "<code>/pack</code> — open your personal pack link\n"
         "<code>/delsticker</code> — reply to a sticker in your pack to remove it\n\n"
         "<b>TIP</b>\n"
@@ -277,6 +277,7 @@ async def install_sticker_studio(application):
         "q": q_command,
         "sticker": sticker_command,
         "kang": kang_command,
+        "own": kang_command,
         "addsticker": kang_command,
         "pack": pack_command,
         "delsticker": delsticker_command,
@@ -289,6 +290,7 @@ async def install_sticker_studio(application):
             BotCommand("q", "create a text sticker"),
             BotCommand("sticker", "convert a replied photo to a sticker"),
             BotCommand("kang", "save a static sticker to your pack"),
+            BotCommand("own", "save replied sticker to your personal pack"),
             BotCommand("addsticker", "add a static sticker to your pack"),
             BotCommand("pack", "open your personal sticker pack"),
             BotCommand("delsticker", "remove a sticker from your pack"),
