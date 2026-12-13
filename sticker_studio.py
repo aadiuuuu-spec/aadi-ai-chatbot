@@ -3,7 +3,7 @@ import io
 import re
 import logging
 from PIL import Image, ImageDraw, ImageFont, ImageOps
-from telegram import InputSticker
+from telegram import (\n    InputSticker, BotCommand, BotCommandScopeDefault,\n    BotCommandScopeAllPrivateChats, BotCommandScopeAllGroupChats,\n)
 from telegram.ext import CommandHandler
 
 log = logging.getLogger("disha.stickers")
@@ -123,100 +123,128 @@ def _color_args(args):
 
 
 def render_quote_sticker(text, sender_name, avatar_bytes=None):
-    """Render a compact, content-sized quote sticker with a clean editorial layout."""
+    """Create a compact Baka-inspired quote card: identity header + inset message bubble."""
     text = (text or "").strip() or "Shared a media message"
-    text = text[:420]
+    text = text[:600]
     sender_name = (sender_name or "Telegram User").strip()[:48]
 
-    canvas_size, card_width, inner_width = 512, 440, 360
+    canvas_size = 512
+    card_width = 390
+    avatar_size = 44
+    body_font_size = 18
+    body_font = _font(body_font_size)
+    name_font = _font(18)
+    label_font = _font(11)
+
     outer = Image.new("RGBA", (canvas_size, canvas_size), (0, 0, 0, 0))
     measure = ImageDraw.Draw(outer)
-    avatar_size = 66
+    inner_width = card_width - 64
 
-    name_font = _font(24)
-    while measure.textbbox((0, 0), sender_name, font=name_font)[2] > 275 and name_font.size > 17:
-        name_font = _font(name_font.size - 1)
-
-    body_font_size = 31
     lines = []
-    while body_font_size >= 21:
-        body_font = _font(body_font_size)
-        lines = []
-        for paragraph in text.splitlines() or [text]:
-            lines.extend(_wrap(measure, paragraph, body_font, inner_width) or [""])
-        heights = [
-            measure.textbbox((0, 0), line or " ", font=body_font)[3]
-            - measure.textbbox((0, 0), line or " ", font=body_font)[1]
-            for line in lines
-        ]
-        body_height = sum(heights) + max(0, len(lines) - 1) * 8
-        if len(lines) <= 6 and body_height <= 190:
-            break
-        body_font_size -= 1
-
-    if len(lines) > 6:
-        lines = lines[:6]
-        lines[-1] = lines[-1].rstrip(" .") + "…"
-    heights = [
+    for paragraph in text.splitlines() or [text]:
+        lines.extend(_wrap(measure, paragraph, body_font, inner_width) or [""])
+    line_heights = [
         measure.textbbox((0, 0), line or " ", font=body_font)[3]
         - measure.textbbox((0, 0), line or " ", font=body_font)[1]
         for line in lines
     ]
-    body_height = sum(heights) + max(0, len(lines) - 1) * 8
-    card_height = max(205, min(390, 154 + body_height))
-    top, left = (canvas_size - card_height) // 2, (canvas_size - card_width) // 2
+    line_gap = 6
+    max_lines = 9
+    if len(lines) > max_lines:
+        lines = lines[:max_lines]
+        last = lines[-1].rstrip(" .")
+        while last and measure.textbbox((0, 0), last + "…", font=body_font)[2] > inner_width:
+            last = last[:-1]
+        lines[-1] = (last or "…") + "…"
+        line_heights = [
+            measure.textbbox((0, 0), line or " ", font=body_font)[3]
+            - measure.textbbox((0, 0), line or " ", font=body_font)[1]
+            for line in lines
+        ]
 
-    rim = _gradient((card_width, card_height), DEFAULT_COLORS).convert("RGBA")
-    rim_mask = Image.new("L", (card_width, card_height), 0)
-    ImageDraw.Draw(rim_mask).rounded_rectangle(
-        (0, 0, card_width - 1, card_height - 1), radius=42, fill=255
-    )
-    rim.putalpha(rim_mask)
-    outer.alpha_composite(rim, (left, top))
+    body_height = sum(line_heights) + max(0, len(lines) - 1) * line_gap
+    bubble_padding_y = 15
+    bubble_height = body_height + bubble_padding_y * 2
+    header_height = 76
+    card_height = max(164, header_height + bubble_height + 22)
+    card_height = min(card_height, 410)
+    card_left = (canvas_size - card_width) // 2
+    card_top = (canvas_size - card_height) // 2
 
-    card = Image.new("RGBA", (card_width - 8, card_height - 8), (24, 27, 39, 255))
-    card_mask = Image.new("L", card.size, 0)
-    ImageDraw.Draw(card_mask).rounded_rectangle(
-        (0, 0, card.width - 1, card.height - 1), radius=38, fill=255
-    )
-    card.putalpha(card_mask)
-    d = ImageDraw.Draw(card)
+    # Restrained charcoal surface, fine outline and a separate inset message surface.
+    draw = ImageDraw.Draw(outer)
+    card_box = (card_left, card_top, card_left + card_width, card_top + card_height)
+    draw.rounded_rectangle(card_box, radius=27, fill=(20, 23, 32, 255),
+                           outline=(57, 62, 77, 255), width=2)
 
     avatar = None
     if avatar_bytes:
         try:
             avatar = Image.open(io.BytesIO(avatar_bytes)).convert("RGBA")
-            avatar = ImageOps.fit(avatar, (avatar_size, avatar_size), method=Image.Resampling.LANCZOS)
+            avatar = ImageOps.fit(
+                avatar, (avatar_size, avatar_size), method=Image.Resampling.LANCZOS
+            )
         except Exception:
             log.info("Quote avatar decode failed; using initials", exc_info=True)
+
     if avatar is None:
-        avatar = Image.new("RGBA", (avatar_size, avatar_size), (105, 87, 220, 255))
+        avatar = Image.new("RGBA", (avatar_size, avatar_size), (75, 83, 111, 255))
         ad = ImageDraw.Draw(avatar)
         initial = (sender_name[:1] or "?").upper()
-        initial_font = _font(36)
-        box = ad.textbbox((0, 0), initial, font=initial_font)
+        initial_font = _font(23)
+        initial_box = ad.textbbox((0, 0), initial, font=initial_font)
         ad.text(
-            ((avatar_size - (box[2] - box[0])) / 2 - box[0],
-             (avatar_size - (box[3] - box[1])) / 2 - box[1]),
-            initial, font=initial_font, fill=(255, 255, 255, 255)
+            ((avatar_size - (initial_box[2] - initial_box[0])) / 2 - initial_box[0],
+             (avatar_size - (initial_box[3] - initial_box[1])) / 2 - initial_box[1]),
+            initial, font=initial_font, fill=(248, 249, 252, 255)
         )
+
     avatar_mask = Image.new("L", (avatar_size, avatar_size), 0)
     ImageDraw.Draw(avatar_mask).ellipse((0, 0, avatar_size - 1, avatar_size - 1), fill=255)
     avatar.putalpha(avatar_mask)
-    card.alpha_composite(avatar, (30, 26))
+    outer.alpha_composite(avatar, (card_left + 19, card_top + 16))
 
-    d.text((112, 38), sender_name, font=name_font, fill=(250, 250, 253, 255))
-    d.text((112, 70), "QUOTE", font=_font(13), fill=(185, 174, 220, 255))
-    d.rounded_rectangle((30, 106, card.width - 30, 109), radius=2, fill=(92, 82, 145, 255))
+    text_draw = ImageDraw.Draw(outer)
+    name_size = 18
+    while name_size > 13:
+        name_font = _font(name_size)
+        if text_draw.textbbox((0, 0), sender_name, font=name_font)[2] <= card_width - 104:
+            break
+        name_size -= 1
+    name_box = text_draw.textbbox((0, 0), sender_name, font=name_font)
+    text_draw.text(
+        (card_left + 76, card_top + 19 - name_box[1]),
+        sender_name, font=name_font, fill=(244, 246, 250, 255)
+    )
+    text_draw.text(
+        (card_left + 77, card_top + 44),
+        "QUOTED MESSAGE", font=label_font, fill=(151, 158, 178, 255)
+    )
 
-    y = 126
-    for line, line_height in zip(lines, heights):
-        d.text((32, y), line, font=body_font, fill=(245, 246, 250, 255))
-        y += line_height + 8
+    bubble_left = card_left + 16
+    bubble_top = card_top + header_height
+    bubble_right = card_left + card_width - 16
+    bubble_bottom = bubble_top + bubble_height
+    text_draw.rounded_rectangle(
+        (bubble_left, bubble_top, bubble_right, bubble_bottom),
+        radius=17, fill=(31, 35, 47, 255)
+    )
+    text_draw.rounded_rectangle(
+        (bubble_left + 11, bubble_top + 13, bubble_left + 14, bubble_bottom - 13),
+        radius=2, fill=(133, 121, 235, 255)
+    )
 
-    outer.alpha_composite(card, (left + 4, top + 4))
+    y = bubble_top + bubble_padding_y
+    for line, line_height in zip(lines, line_heights):
+        box = text_draw.textbbox((0, 0), line or " ", font=body_font)
+        text_draw.text(
+            (bubble_left + 25, y - box[1]),
+            line, font=body_font, fill=(231, 234, 241, 255)
+        )
+        y += line_height + line_gap
+
     output = io.BytesIO()
-    outer.save(output, "WEBP", quality=91, method=6)
+    outer.save(output, "WEBP", quality=92, method=6)
     return output.getvalue()
 
 
@@ -263,8 +291,8 @@ async def q_command(update, context):
     if args and args[0].lower() == "r":
         if not replied:
             return await msg.reply_text(
-                "💬 <b>QUOTE STICKER</b>\\n"
-                "Jis user ka quote sticker banana hai, uske message par reply karke <code>/q r</code> bhejo.\\n"
+                "💬 <b>QUOTE STICKER</b>\n"
+                "Jis user ka quote sticker banana hai, uske message par reply karke <code>/q r</code> bhejo.\n"
                 "Uska profile photo, name aur message ek rounded sticker mein aayega.",
                 parse_mode="HTML",
             )
@@ -314,11 +342,11 @@ async def q_command(update, context):
         text = replied.text or replied.caption or ""
     if not text:
         return await msg.reply_text(
-            "🎨 <b>DISHA QUICK STICKERS</b>\\n"
-            "<code>/q Hello</code> — gradient text sticker\\n"
-            "<code>/q r</code> — replied user ka avatar + name + message quote sticker\\n"
-            "<code>/q red Hello</code> — colour style\\n"
-            "Photo par <code>/q</code> reply — photo sticker\\n"
+            "🎨 <b>DISHA QUICK STICKERS</b>\n"
+            "<code>/q Hello</code> — gradient text sticker\n"
+            "<code>/q r</code> — replied user ka avatar + name + message quote sticker\n"
+            "<code>/q red Hello</code> — colour style\n"
+            "Photo par <code>/q</code> reply — photo sticker\n"
             "Generated stickers automatically save to your Static pack.",
             parse_mode="HTML",
         )
