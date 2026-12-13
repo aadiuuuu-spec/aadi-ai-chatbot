@@ -7,6 +7,7 @@ from sticker_studio import (
     DEFAULT_COLORS,
     _color_args,
     _pack_name,
+    _pack_success_text,
     _wrap,
     render_quote_sticker,
     render_text_sticker,
@@ -65,3 +66,35 @@ def test_wrap_does_not_silently_discard_lines():
     font = ImageFont.load_default()
     lines = _wrap(draw, "quoted text " * 30, font, 120)
     assert len(lines) > 8
+
+
+
+def test_quote_sticker_is_compact_and_centered():
+    image = open_webp(render_quote_sticker("A short quoted message.", "Sam"))
+    alpha = image.getchannel("A")
+    bbox = alpha.getbbox()
+    assert bbox is not None
+    left, top, right, bottom = bbox
+    assert right - left == 390
+    assert 164 <= bottom - top <= 200
+    assert abs((left + right) / 2 - 256) <= 1
+    assert abs((top + bottom) / 2 - 256) <= 1
+
+
+def test_quote_sticker_long_text_stays_inside_canvas():
+    image = open_webp(render_quote_sticker("This is a longer quoted message. " * 40, "Long Name"))
+    bbox = image.getchannel("A").getbbox()
+    assert bbox is not None
+    left, top, right, bottom = bbox
+    assert left >= 0 and top >= 0
+    assert right <= 512 and bottom <= 512
+    assert bottom - top <= 410
+
+
+def test_pack_confirmation_distinguishes_creation_from_addition():
+    created = _pack_success_text({"created": True, "count": 1, "url": "https://t.me/addstickers/example"})
+    added = _pack_success_text({"created": False, "count": 4, "url": "https://t.me/addstickers/example"})
+    assert "New Static pack #1 created" in created
+    assert "2-3 mins" in created
+    assert "4 stickers" in added
+    assert "New Static pack" not in added
