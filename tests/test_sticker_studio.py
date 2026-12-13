@@ -1,6 +1,8 @@
 from io import BytesIO
 
 from PIL import Image, ImageDraw, ImageFont
+import pytest
+import ui.render as renderer
 
 from sticker_studio import (
     COLORS,
@@ -11,6 +13,7 @@ from sticker_studio import (
     _wrap,
     render_quote_sticker,
     render_text_sticker,
+    MissingGlyphError,
 )
 
 
@@ -39,18 +42,28 @@ def test_quote_sticker_accepts_profile_photo_bytes():
     assert image.mode == "RGBA"
 
 
-def test_color_parser_supports_multiple_colors():
-    colors, rounded, text = _color_args(["red,blue,green", "Rainbow"])
+def test_color_parser_supports_explicit_gradient():
+    colors, rounded, text, gradient = _color_args(["gradient", "red,blue,green", "Rainbow"])
     assert colors == [COLORS["red"], COLORS["blue"], COLORS["green"]]
     assert rounded is False
     assert text == "Rainbow"
+    assert gradient is True
+
+
+def test_color_parser_keeps_named_bubbles_solid():
+    colors, rounded, text, gradient = _color_args(["red", "Hello"])
+    assert colors == [COLORS["red"]]
+    assert rounded is False
+    assert text == "Hello"
+    assert gradient is False
 
 
 def test_round_variant_is_recognized():
-    colors, rounded, text = _color_args(["r", "Hello"])
-    assert colors == DEFAULT_COLORS
+    colors, rounded, text, gradient = _color_args(["r", "Hello"])
+    assert colors is None
     assert rounded is True
     assert text == "Hello"
+    assert gradient is False
 
 
 def test_pack_name_obeys_bot_suffix_convention():
@@ -99,10 +112,57 @@ def test_quote_text_cleanup_removes_hashtags_and_dot_lines():
     assert "Hello" in cleaned and "World" in cleaned
 
 
-def test_quote_sticker_handles_emoji_hindi_and_japanese():
-    image = open_webp(render_quote_sticker(
-        "नमस्ते दुनिया 🌸 日本語のテスト 🎉", "テストユーザー"
-    ))
+def _write_emoji_asset(directory, key):
+    directory.mkdir(parents=True, exist_ok=True)
+    tile = Image.new("RGBA", (64, 64), (240, 80, 120, 255))
+    tile.save(directory / f"{key}.png", format="PNG")
+
+
+def test_inline_text_and_emoji_render_from_local_bundle(monkeypatch, tmp_path):
+    monkeypatch.setattr(renderer, "EMOJI_DIR", tmp_path)
+    renderer._EMOJI_CACHE.clear()
+    _write_emoji_asset(tmp_path, "1f338")
+    image = open_webp(render_quote_sticker("Hello 🌸 world", "Member"))
+    assert image.size == (512, 512)
+
+
+def test_emoji_only_message_renders_from_local_bundle(monkeypatch, tmp_path):
+    monkeypatch.setattr(renderer, "EMOJI_DIR", tmp_path)
+    renderer._EMOJI_CACHE.clear()
+    _write_emoji_asset(tmp_path, "1f600")
+    image = open_webp(render_quote_sticker("😀", "Member"))
+    assert image.size == (512, 512)
+
+
+def test_zwj_and_skin_tone_sequences_stay_as_single_clusters():
+    assert renderer._clusters("👨‍👩‍👧‍👦") == ["👨‍👩‍👧‍👦"]
+    assert renderer._clusters("👍🏽") == ["👍🏽"]
+
+
+def test_zwj_and_skin_tone_emoji_load_from_local_bundle(monkeypatch, tmp_path):
+    monkeypatch.setattr(renderer, "EMOJI_DIR", tmp_path)
+    renderer._EMOJI_CACHE.clear()
+    _write_emoji_asset(tmp_path, "1f468-200d-1f469-200d-1f467-200d-1f466")
+    _write_emoji_asset(tmp_path, "1f44d-1f3fd")
+    assert renderer._emoji_png("👨‍👩‍👧‍👦").size == (64, 64)
+    assert renderer._emoji_png("👍🏽").size == (64, 64)
+
+
+def test_unbundled_emoji_returns_clear_missing_glyph_error(monkeypatch, tmp_path):
+    monkeypatch.setattr(renderer, "EMOJI_DIR", tmp_path)
+    renderer._EMOJI_CACHE.clear()
+    with pytest.raises(MissingGlyphError):
+        renderer._emoji_png("🪿")
+
+
+def test_hindi_script_uses_explicit_unsupported_glyph_path():
+    with pytest.raises(MissingGlyphError):
+        render_quote_sticker("नमस्ते दुनिया", "Member")
+
+
+@pytest.mark.skipif(not renderer.JAPANESE_FONT.is_file(), reason="Noto Sans JP binary not yet committed")
+def test_japanese_text_renders_with_bundled_font():
+    image = open_webp(render_quote_sticker("日本語のテスト", "テストユーザー"))
     assert image.size == (512, 512)
 
 
