@@ -8,240 +8,76 @@ from telegram.ext import CommandHandler
 
 log = logging.getLogger("disha.stickers")
 
-COLORS = {
-    "red": (231, 76, 60), "blue": (52, 120, 246), "green": (46, 180, 110),
-    "pink": (239, 105, 170), "purple": (142, 91, 210), "black": (24, 27, 35),
-    "white": (245, 247, 250), "yellow": (255, 205, 65), "orange": (245, 145, 55),
-    "cyan": (60, 190, 210), "grey": (110, 120, 135), "gray": (110, 120, 135),
-}
-DEFAULT_COLORS = [(94, 82, 220), (236, 92, 150)]
+from telegram.error import BadRequest, Forbidden, NetworkError, RetryAfter, TimedOut
+from ui.theme import DEFAULT_GRADIENT, SOLID_COLORS
+from ui.render import MissingGlyphError, _clean_quote_text, render_quote_sticker, render_text_sticker
+from ui import messages as sticker_messages
 
-
-def _font(size, sample=""):
-    devanagari = any("\u0900" <= char <= "\u097f" for char in sample)
-    cjk = any(
-        "\u2e80" <= char <= "\u9fff" or "\uf900" <= char <= "\ufaff"
-        for char in sample
-    )
-    if devanagari:
-        candidates = (
-            "/usr/share/fonts/truetype/noto/NotoSansDevanagari-Bold.ttf",
-            "/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf",
-            "NotoSansDevanagari-Bold.ttf",
-            "NotoSansDevanagari-Regular.ttf",
-        )
-    elif cjk:
-        candidates = (
-            "/usr/share/fonts/truetype/noto/NotoSansCJK-Bold.ttc",
-            "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc",
-            "/usr/share/fonts/truetype/noto/NotoSansJP-Bold.otf",
-            "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc",
-            "NotoSansCJK-Regular.ttc",
-        )
-    else:
-        candidates = ()
-    candidates += (
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
-        "DejaVuSans-Bold.ttf",
-    )
-    for name in candidates:
-        try:
-            return ImageFont.truetype(name, size)
-        except (OSError, ValueError):
-            continue
-    try:
-        return ImageFont.load_default(size=size)
-    except TypeError as exc:
-        raise RuntimeError("No scalable Unicode font is available for sticker rendering") from exc
+COLORS = {name: color[:3] for name, color in SOLID_COLORS.items()}
+DEFAULT_COLORS = [color[:3] for color in DEFAULT_GRADIENT]
 
 
 def _wrap(draw, text, font, max_width):
-    """Wrap measured words and glyphs, including CJK text without spaces."""
-    lines = []
-    for paragraph in (text or "").splitlines() or [""]:
-        if not paragraph:
-            lines.append("")
-            continue
-        current = ""
-        for word in re.findall(r"\S+", paragraph):
-            chunks, chunk = [], ""
-            for char in word:
-                candidate = chunk + char
-                if chunk and draw.textbbox((0, 0), candidate, font=font)[2] > max_width:
-                    chunks.append(chunk)
-                    chunk = char
-                else:
-                    chunk = candidate
-            if chunk:
-                chunks.append(chunk)
-
-            for part in chunks:
-                candidate = (current + " " + part).strip()
-                if current and draw.textbbox((0, 0), candidate, font=font)[2] > max_width:
+    lines, current = [], ""
+    for word in re.findall(r"\\S+", text or ""):
+        chunk = ""
+        for char in word:
+            candidate = chunk + char
+            if chunk and draw.textbbox((0, 0), candidate, font=font)[2] > max_width:
+                if current:
                     lines.append(current)
-                    current = part
-                else:
-                    current = candidate
-        if current:
-            lines.append(current)
-    return lines or [""]
-
-
-def _clean_quote_text(value):
-    value = (value or "").replace("\r", "").replace("\x00", "")
-    value = re.sub(r"(?<!\w)#[\w\u00c0-\u024f]+", "", value)
-    value = re.sub(r"(?m)^\s*[.。·…]{1,}\s*$", "", value)
-    value = re.sub(r"[ \t]+", " ", value)
-    value = re.sub(r"\n[ \t]*\n(?:[ \t]*\n)+", "\n\n", value)
-    return value.strip(" \n\t")
-
-
-def render_text_sticker(text, colors=None, rounded=False, sender_name="Telegram User", avatar_bytes=None):
-    """Render a text sticker using the same dark quote-card design."""
-    return render_quote_sticker(
-        text=text,
-        sender_name=sender_name,
-        avatar_bytes=avatar_bytes,
-    )
+                    current = ""
+                lines.append(chunk)
+                chunk = char
+            else:
+                chunk = candidate
+        if chunk:
+            candidate = (current + " " + chunk).strip()
+            if current and draw.textbbox((0, 0), candidate, font=font)[2] > max_width:
+                lines.append(current)
+                current = chunk
+            else:
+                current = candidate
+    if current: lines.append(current)
+    return lines
 
 
 def _color_args(args):
-    if not args:
-        return DEFAULT_COLORS, False, ""
-    if args[0].lower() == "r":
-        return DEFAULT_COLORS, True, " ".join(args[1:])
-    names, index = [], 0
-    while index < len(args):
-        token = args[index].strip().lower()
-        if token in {",", "and"} and names:
-            index += 1
-            continue
-        parts = [part for part in token.split(",") if part]
-        if parts and all(part in COLORS for part in parts):
-            names.extend(parts)
-            index += 1
-            continue
-        break
-    if names:
-        return [COLORS[name] for name in names[:5]], False, " ".join(args[index:]).strip(" ,")
-    return DEFAULT_COLORS, False, " ".join(args)
+    tokens = list(args or [])
+    rounded = bool(tokens and tokens[0].lower() == "r")
+    if rounded: tokens.pop(0)
+    gradient = bool(tokens and tokens[0].lower() == "gradient")
+    if gradient:
+        tokens.pop(0)
+        colors = []
+        if tokens:
+            names = [part.lower() for part in tokens[0].split(",") if part]
+            if names and all(name in COLORS for name in names):
+                colors = [COLORS[name] for name in names[:5]]
+                tokens.pop(0)
+        return colors or DEFAULT_COLORS, rounded, " ".join(tokens).strip(" ,"), True
+    if tokens and tokens[0].lower() in COLORS:
+        return [COLORS[tokens[0].lower()]], rounded, " ".join(tokens[1:]).strip(" ,"), False
+    return None, rounded, " ".join(tokens).strip(), False
 
 
-
-def render_quote_sticker(text, sender_name, avatar_bytes=None, photo_bytes=None, reply_preview=None):
-    """Render a 512x512 dark quote card with optional photo and replied-message preview."""
-    size = 512
-    canvas = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-    card_box = (12, 12, 500, 500)
-    draw = ImageDraw.Draw(canvas)
-    draw.rounded_rectangle(card_box, radius=42, fill=(25, 28, 36, 255))
-
-    sender_name = _clean_quote_text(sender_name or "Telegram User")[:48] or "Telegram User"
-    body = _clean_quote_text(text)[:3000]
-    preview = _clean_quote_text(reply_preview or "")[:240]
-
-    avatar_size = 70
-    avatar = None
-    if avatar_bytes:
-        try:
-            avatar = Image.open(io.BytesIO(avatar_bytes)).convert("RGBA")
-            avatar = ImageOps.fit(avatar, (avatar_size, avatar_size), method=Image.Resampling.LANCZOS)
-        except Exception:
-            log.exception("Quote avatar decode failed")
-    if avatar is None:
-        avatar = Image.new("RGBA", (avatar_size, avatar_size), (77, 91, 118, 255))
-        ad = ImageDraw.Draw(avatar)
-        initial = sender_name[:1].upper()
-        af = _font(36)
-        bb = ad.textbbox((0, 0), initial, font=af)
-        ad.text(((avatar_size - (bb[2] - bb[0])) / 2 - bb[0],
-                 (avatar_size - (bb[3] - bb[1])) / 2 - bb[1]),
-                initial, font=af, fill=(255, 255, 255, 255))
-    mask = Image.new("L", (avatar_size, avatar_size), 0)
-    ImageDraw.Draw(mask).ellipse((0, 0, avatar_size - 1, avatar_size - 1), fill=255)
-    avatar.putalpha(mask)
-    canvas.alpha_composite(avatar, (38, 34))
-
-    draw = ImageDraw.Draw(canvas)
-    name_font = _font(27, sender_name)
-    while draw.textbbox((0, 0), sender_name, font=name_font)[2] > 390:
-        if getattr(name_font, "size", 28) <= 20:
-            break
-        name_font = _font(max(20, name_font.size - 2), sender_name)
-    draw.text((126, 53), sender_name, font=name_font, fill=(246, 247, 250, 255))
-    draw.text((126, 88), "Telegram message", font=_font(17), fill=(151, 160, 175, 255))
-
-    y = 122
-    if preview:
-        preview_box = (36, y, 476, y + 58)
-        draw.rounded_rectangle(preview_box, radius=14, fill=(43, 48, 60, 255))
-        draw.rounded_rectangle((36, y, 41, y + 58), radius=2, fill=(129, 145, 170, 255))
-        preview_font = _font(19, preview)
-        preview_lines = _wrap(draw, preview, preview_font, 410)[:2]
-        for i, line in enumerate(preview_lines):
-            draw.text((54, y + 9 + i * 22), line, font=preview_font, fill=(190, 198, 211, 255))
-        y += 70
-
-    if photo_bytes:
-        try:
-            with Image.open(io.BytesIO(photo_bytes)) as source:
-                source.load()
-                photo = ImageOps.contain(source.convert("RGB"), (420, 178), method=Image.Resampling.LANCZOS)
-            photo_layer = Image.new("RGBA", (420, 178), (35, 39, 49, 255))
-            photo_layer.alpha_composite(photo.convert("RGBA"), ((420-photo.width)//2, (178-photo.height)//2))
-            photo_mask = Image.new("L", (420, 178), 0)
-            ImageDraw.Draw(photo_mask).rounded_rectangle((0, 0, 419, 177), radius=18, fill=255)
-            photo_layer.putalpha(photo_mask)
-            canvas.alpha_composite(photo_layer, (46, y))
-            y += 190
-        except Exception as exc:
-            raise ValueError("The replied photo could not be decoded") from exc
-
-    body = body or ("Photo" if photo_bytes else "Shared a media message")
-    body_top = y + 6
-    bottom = 476
-    available_h = max(34, bottom - body_top)
-    max_lines = min(12, max(1, (available_h + 5) // 34))
-    body_font_size = 34
-    body_lines = []
-    while body_font_size >= 28:
-        body_font = _font(body_font_size, body)
-        body_lines = _wrap(draw, body, body_font, 420)
-        line_height = max(32, body_font_size + 7)
-        if len(body_lines) <= max_lines and len(body_lines) * line_height <= available_h:
-            break
-        body_font_size -= 2
-    body_font_size = max(28, body_font_size)
-    body_font = _font(body_font_size, body)
-    body_lines = _wrap(draw, body, body_font, 420)
-    line_height = max(34, body_font_size + 7)
-    max_visible = min(12, max(1, available_h // line_height))
-    if len(body_lines) > max_visible:
-        body_lines = body_lines[:max_visible]
-        last = body_lines[-1].rstrip()
-        while last and draw.textbbox((0, 0), last + "…", font=body_font)[2] > 420:
-            last = last[:-1]
-        body_lines[-1] = (last or body_lines[-1][:1]) + "…"
-
-    for line in body_lines:
-        if y + line_height > bottom:
-            break
-        draw.text((46, y + 4), line, font=body_font, fill=(246, 247, 250, 255))
-        y += line_height
-
-    output = io.BytesIO()
-    canvas.save(output, "WEBP", quality=88, method=6)
-    data = output.getvalue()
-    if len(data) > 512 * 1024:
-        output = io.BytesIO()
-        canvas.save(output, "WEBP", quality=72, method=6)
-        data = output.getvalue()
-    if len(data) > 512 * 1024:
-        raise ValueError("Rendered sticker exceeds Telegram's 512 KB static sticker limit")
-    return data
+def _missing_pack(exc):
+    msg = str(exc).upper()
+    return isinstance(exc, BadRequest) and any(
+        key in msg for key in ("STICKERSET_INVALID", "STICKERSET_NOT_FOUND",
+                               "STICKER SET NOT FOUND", "STICKER SET INVALID")
+    )
 
 
-async def _make_quote_sticker(context, replied, requester=None, plain_text=None):
+def _pack_full(exc):
+    msg = str(exc).upper()
+    return isinstance(exc, BadRequest) and any(
+        key in msg for key in ("STICKERSET_FULL", "STICKER SET IS FULL",
+                               "120 STICKERS", "TOO MANY STICKERS")
+    )
+
+
+async def _make_quote_sticker(context, replied, requester=None, plain_text=None, bubble_color=None, gradient_colors=None):
     sender = replied.from_user if replied else requester
     sender_name = getattr(sender, "full_name", None) if sender else None
     if not sender_name and replied and replied.sender_chat:
@@ -266,8 +102,8 @@ async def _make_quote_sticker(context, replied, requester=None, plain_text=None)
             if photos.total_count and photos.photos:
                 avatar_file = await context.bot.get_file(photos.photos[0][-1].file_id)
                 avatar_bytes = bytes(await avatar_file.download_as_bytearray())
-        except Exception:
-            log.info("Could not retrieve quote profile photo; using initials fallback", exc_info=True)
+        except (BadRequest, Forbidden):
+            log.info("Quote profile photo unavailable; using initials fallback", exc_info=True)
 
     photo_bytes = None
     if replied and replied.photo:
@@ -288,6 +124,7 @@ async def _make_quote_sticker(context, replied, requester=None, plain_text=None)
     return render_quote_sticker(
         quote_text, sender_name, avatar_bytes,
         photo_bytes=photo_bytes, reply_preview=reply_preview,
+        bubble_color=bubble_color, gradient_colors=gradient_colors,
     )
 
 
@@ -305,7 +142,9 @@ async def q_command(update, context):
             "Reply to a message and use /q r to create its quote sticker.",
         )
 
-    colors, rounded, text = _color_args(args[1:] if quote_mode else args)
+    colors, rounded, text, gradient = _color_args(args[1:] if quote_mode else args)
+    bubble_color = tuple(colors[0]) + (255,) if colors and not gradient else None
+    gradient_colors = colors if gradient else None
     if quote_mode:
         target = replied
         plain_text = None
@@ -329,6 +168,8 @@ async def q_command(update, context):
             target,
             requester=user,
             plain_text=plain_text,
+            bubble_color=bubble_color,
+            gradient_colors=gradient_colors,
         )
         sent = await msg.reply_sticker(data, emoji="💬")
         saved = await _save_to_personal_pack(context, user, sent.sticker)
@@ -409,26 +250,40 @@ def _pack_name(user_id, bot_username):
 
 
 async def _save_to_personal_pack(context, user, sticker):
-    if not sticker or getattr(sticker, "is_video", False) or getattr(sticker, "is_animated", False): return None
-    bot_info = await context.bot.get_me()
-    name = _pack_name(user.id, bot_info.username)
-    title = f"{(user.first_name or 'User')[:42]}'s Disha Stickers"
-    item = InputSticker(sticker=sticker.file_id, emoji_list=[getattr(sticker, "emoji", None) or "✨"], format="static")
+    if not sticker or getattr(sticker, "is_video", False) or getattr(sticker, "is_animated", False):
+        return {"unsupported": True}
+    bot_info = None
     try:
-        try: pack = await context.bot.get_sticker_set(name)
-        except Exception:
-            await context.bot.create_new_sticker_set(user_id=user.id, name=name, title=title[:64], stickers=[item], sticker_type="regular")
+        bot_info = await context.bot.get_me()
+        name = _pack_name(user.id, bot_info.username)
+        title = f"{(user.first_name or 'User')[:42]}'s Disha Stickers"
+        item = InputSticker(sticker=sticker.file_id,
+                            emoji_list=[getattr(sticker, "emoji", None) or "✨"],
+                            format="static")
+        try:
+            pack = await context.bot.get_sticker_set(name)
+        except BadRequest as exc:
+            if not _missing_pack(exc): raise
+            await context.bot.create_new_sticker_set(
+                user_id=user.id, name=name, title=title[:64],
+                stickers=[item], sticker_type="regular")
             pack = await context.bot.get_sticker_set(name)
             return {"count": len(pack.stickers), "url": f"https://t.me/addstickers/{name}"}
         await context.bot.add_sticker_to_set(user_id=user.id, name=name, sticker=item)
         pack = await context.bot.get_sticker_set(name)
         return {"count": len(pack.stickers), "url": f"https://t.me/addstickers/{name}"}
-    except Exception as exc:
-        if "PEER_ID_INVALID" in str(exc).upper():
-            log.info("Sticker pack owner has not opened the bot in a private chat yet.")
-            return {"needs_start": True}
-        log.exception("Could not save sticker to personal pack")
-        return None
+    except BadRequest as exc:
+        if "PEER_ID_INVALID" in str(exc).upper() and bot_info:
+            return {"needs_start": True, "private_url": f"https://t.me/{bot_info.username}?start=stickerpack"}
+        if _pack_full(exc): return {"limit_reached": True}
+        log.warning("Telegram rejected sticker pack operation: %s", exc)
+        return {"telegram_error": True}
+    except (RetryAfter, TimedOut, NetworkError):
+        log.warning("Temporary Telegram failure during sticker pack operation", exc_info=True)
+        return {"temporary_error": True}
+    except Forbidden:
+        log.warning("Sticker pack operation forbidden by Telegram", exc_info=True)
+        return {"telegram_error": True}
 
 
 async def kang_command(update, context):
@@ -437,7 +292,7 @@ async def kang_command(update, context):
     if not src: return await msg.reply_text("Jis sticker ko save karna hai us par reply karke /own bhejo.")
     saved = await _save_to_personal_pack(context, user, src)
     if saved and saved.get("needs_start"):
-        await msg.reply_text("Pack save ke liye Disha ko private chat mein open karke /start bhejo, phir /own retry karo.")
+        await msg.reply_text(sticker_messages.needs_private_start(saved["private_url"])[0], reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("OPEN DISHA", url=saved["private_url"])] ]))
     elif saved and saved.get("limit_reached"):
         await msg.reply_text("Tumhara Static Pack Telegram ki 120-sticker limit tak pahunch gaya hai.")
     elif saved:
@@ -448,16 +303,22 @@ async def kang_command(update, context):
 
 async def pack_command(update, context):
     user = update.effective_user
-    bot_info = await context.bot.get_me()
-    name = _pack_name(user.id, bot_info.username)
     try:
+        bot_info = await context.bot.get_me()
+        name = _pack_name(user.id, bot_info.username)
         pack = await context.bot.get_sticker_set(name)
         await update.effective_message.reply_text(
-            f"📦 <b>YOUR STICKER PACK</b>\n{len(pack.stickers)} stickers\nhttps://t.me/addstickers/{name}",
-            parse_mode="HTML", disable_web_page_preview=True
-        )
-    except Exception:
-        await update.effective_message.reply_text("Abhi tumhara pack nahi bana. Kisi sticker par reply karke /own use karo.")
+            sticker_messages.saved_pack(len(pack.stickers), f"https://t.me/addstickers/{name}"),
+            parse_mode="HTML", disable_web_page_preview=True)
+    except BadRequest as exc:
+        if _missing_pack(exc):
+            await update.effective_message.reply_text(sticker_messages.pack_empty(), parse_mode="HTML")
+        else:
+            log.warning("Telegram rejected pack lookup: %s", exc)
+            await update.effective_message.reply_text(sticker_messages.pack_unavailable(), parse_mode="HTML")
+    except (RetryAfter, TimedOut, NetworkError, Forbidden):
+        log.warning("Telegram pack lookup unavailable", exc_info=True)
+        await update.effective_message.reply_text(sticker_messages.pack_unavailable(), parse_mode="HTML")
 
 
 async def delsticker_command(update, context):
@@ -470,12 +331,17 @@ async def delsticker_command(update, context):
     name = _pack_name(user.id, bot_info.username)
     try:
         if getattr(src, "set_name", None) != name:
-            return await msg.reply_text("Ye sticker tumhare Disha personal pack ka nahi hai.")
+            return await msg.reply_text(sticker_messages.sticker_not_owned())
         await context.bot.delete_sticker_from_set(src.file_id)
-        await msg.reply_text("🗑️ Sticker pack se remove kar diya.")
-    except Exception:
-        log.exception("Sticker pack delete failed")
-        await msg.reply_text("Sticker remove nahi hua. Ye sticker tumhare Disha pack ka hona chahiye.")
+        await msg.reply_text(sticker_messages.sticker_removed(), parse_mode="HTML")
+    except BadRequest as exc:
+        log.warning("Telegram rejected sticker deletion: %s", exc)
+        await msg.reply_text("Sticker remove nahi hua. Confirm karo ki woh tumhare personal pack mein hai.")
+    except (RetryAfter, TimedOut, NetworkError):
+        log.warning("Temporary Telegram failure during sticker deletion", exc_info=True)
+        await msg.reply_text(sticker_messages.generic_telegram_error("remove this sticker"), parse_mode="HTML")
+    except Forbidden:
+        await msg.reply_text("Bot ko is sticker ko remove karne ki permission nahi mili.")
 
 
 async def sticker_help(update, context):
@@ -492,7 +358,7 @@ async def sticker_help(update, context):
         "<code>/q blue Hello</code> — same dark quote-card design\n"
         "<code>/q green Hello</code> — same dark quote-card design\n"
         "<code>/q pink Hello</code> — same dark quote-card design\n"
-        "<code>/q red,blue,green Hello</code> — same dark quote-card design\n"
+        "<code>/q gradient blue,pink Hello</code> — explicit gradient bubble\n"
         "<code>Reply to text → /q</code> — replied text sticker\n"
         "<code>Reply to photo → /q</code> — photo sticker\n\n"
         "<b>📦 PERSONAL STICKER PACK</b>\n"
@@ -501,8 +367,9 @@ async def sticker_help(update, context):
         "<code>/delsticker</code> — remove a sticker from your own pack\n"
         "<code>/kang</code> and <code>/addsticker</code> — aliases for /own\n\n"
         "<b>⚠️ FIRST-TIME SETUP</b>\n"
-        "Pack auto-save ke liye pehle Disha ko private chat mein open karke <code>/start</code> bhejo.\n"
+        "Pack save ke liye group mein OPEN DISHA button dabao, private chat mein START press karo, phir command retry karo.\n"
         "Personal packs currently support static stickers only; animated/video stickers supported nahi hain.\n"
+        "Default /q hamesha dark bubble hai. Gradient sirf explicit <code>gradient</code> option se chalega.\n\n"
         "Use <code>/stickerhelp</code> to open this guide again.",
         parse_mode="HTML", disable_web_page_preview=True
     )
