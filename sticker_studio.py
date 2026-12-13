@@ -17,6 +17,22 @@ COLORS = {name: color[:3] for name, color in SOLID_COLORS.items()}
 DEFAULT_COLORS = [color[:3] for color in DEFAULT_GRADIENT]
 
 
+def _pack_button(url):
+    return InlineKeyboardMarkup([[InlineKeyboardButton("👉 Open sticker pack", url=url)]])
+
+
+def _saved_pack_text(count, created=False):
+    if created:
+        return (
+            f"✨ New Static pack #{count} created & sticker saved!\\n"
+            "⚡ It can take 2–3 mins to reflect."
+        )
+    return (
+        f"✅ Sticker saved to your Static pack #{count}\\n"
+        "⚡ It can take 2–3 mins to reflect."
+    )
+
+
 def _wrap(draw, text, font, max_width):
     lines, current = [], ""
     for word in re.findall(r"\S+", text or ""):
@@ -274,10 +290,10 @@ async def _save_to_personal_pack(context, user, sticker):
                 user_id=user.id, name=name, title=title[:64],
                 stickers=[item], sticker_type="regular")
             pack = await context.bot.get_sticker_set(name)
-            return {"count": len(pack.stickers), "url": f"https://t.me/addstickers/{name}"}
+            return {"count": len(pack.stickers), "url": f"https://t.me/addstickers/{name}", "created": True}
         await context.bot.add_sticker_to_set(user_id=user.id, name=name, sticker=item)
         pack = await context.bot.get_sticker_set(name)
-        return {"count": len(pack.stickers), "url": f"https://t.me/addstickers/{name}"}
+        return {"count": len(pack.stickers), "url": f"https://t.me/addstickers/{name}", "created": False}
     except BadRequest as exc:
         if "PEER_ID_INVALID" in str(exc).upper() and bot_info:
             return {"needs_start": True, "private_url": f"https://t.me/{bot_info.username}?start=stickerpack"}
@@ -313,9 +329,11 @@ async def pack_command(update, context):
         bot_info = await context.bot.get_me()
         name = _pack_name(user.id, bot_info.username)
         pack = await context.bot.get_sticker_set(name)
+        url = f"https://t.me/addstickers/{name}"
         await update.effective_message.reply_text(
-            sticker_messages.saved_pack(len(pack.stickers), f"https://t.me/addstickers/{name}"),
-            parse_mode="HTML", disable_web_page_preview=True)
+            f"📦 Your Static pack has {len(pack.stickers)} stickers.",
+            reply_markup=_pack_button(url),
+            disable_web_page_preview=True)
     except BadRequest as exc:
         if _missing_pack(exc):
             await update.effective_message.reply_text(sticker_messages.pack_empty(), parse_mode="HTML")
