@@ -670,46 +670,48 @@ async def sticker_menu_callback(update, context):
     section = query.data.split(":", 1)[1]
     panels = {
         "home": (
-            "✦ <b>DISHA STICKER STUDIO</b> ✦\\n"
-            "Turn messages and photos into clean, compact stickers.\\n\\n"
+            "✦ <b>DISHA STICKER STUDIO</b> ✦\n"
+            "Turn messages and photos into clean, compact stickers.\n\n"
             "<b>Choose a section below.</b>"
         ),
         "quote": (
-            "💬 <b>QUOTE MAKER</b>\\n"
-            "<code>Reply → /q</code> — create a compact quote sticker\\n"
-            "<code>/q Your text</code> — make a text quote\\n"
-            "<code>/q red Your text</code> — solid colour\\n"
-            "<code>/q gradient blue,pink Your text</code> — gradient\\n"
-            "<code>/q p</code> — image · <code>/q i</code> — WebP file\\n"
+            "💬 <b>QUOTE MAKER</b>\n"
+            "<code>Reply → /q</code> — create a compact quote sticker\n"
+            "<code>/q Your text</code> — make a text quote\n"
+            "<code>/q red Your text</code> — solid colour\n"
+            "<code>/q gradient blue,pink Your text</code> — gradient\n"
+            "<code>/q p</code> — image · <code>/q i</code> — WebP file\n"
             "<code>/q r</code> — include reply context · <code>/q rate</code> — rating buttons"
         ),
         "settings": (
-            "🎨 <b>STUDIO SETTINGS</b>\\n"
-            "<code>/qcolor blue</code> — default group colour\\n"
-            "<code>/qemoji ✨</code> — sticker emoji\\n"
-            "<code>/qb</code> — view bundled emoji artwork\\n"
-            "<code>/qrate on|off</code> — group quote ratings\\n"
-            "<code>/privacy</code> — hide your identity\\n"
+            "🎨 <b>STUDIO SETTINGS</b>\n"
+            "<code>/qcolor blue</code> — default group colour\n"
+            "<code>/qemoji ✨</code> — sticker emoji\n"
+            "<code>/qb</code> — view bundled emoji artwork\n"
+            "<code>/qrate on|off</code> — group quote ratings\n"
+            "<code>/privacy</code> — hide your identity\n"
             "<code>/hidden</code> — anonymize all new group quotes"
         ),
         "pack": (
-            "📦 <b>PERSONAL STICKER PACK</b>\\n"
-            "<code>/sticker</code> — convert a replied photo\\n"
-            "<code>/own</code> or <code>/kang</code> — save a replied sticker\\n"
-            "<code>/pack</code> — open your personal pack\\n"
-            "<code>/delsticker</code> — remove a sticker\\n"
+            "📦 <b>PERSONAL STICKER PACK</b>\n"
+            "<code>/sticker</code> — convert a replied photo\n"
+            "<code>/own</code> or <code>/kang</code> — save a replied sticker\n"
+            "<code>/pack</code> — open your personal pack\n"
+            "<code>/delsticker</code> — remove a sticker\n"
             "<code>/qs</code> add · <code>/qd</code> delete"
         ),
         "search": (
-            "🔎 <b>SAVED QUOTES</b>\\n"
-            "<code>/qtop</code> — top-rated quotes\\n"
-            "<code>/qrand</code> — random saved quote\\n"
-            "<code>/qfind words</code> — search this chat\\n"
-            "<code>/q_ID</code> — recall a saved quote\\n\\n"
+            "🔎 <b>SAVED QUOTES</b>\n"
+            "<code>/qtop</code> — top-rated quotes\n"
+            "<code>/qrand</code> — random saved quote\n"
+            "<code>/qfind words</code> — search this chat\n"
+            "<code>/q_ID</code> — recall a saved quote\n\n"
             "Quotes are stored per chat. Rating buttons appear when enabled."
         ),
     }
-    text = panels.get(section, panels["home"])
+    if section not in panels:
+        section = "home"
+    text = panels[section]
     await query.answer()
     await query.edit_message_text(
         text, parse_mode="HTML", reply_markup=_sticker_menu_keyboard(section)
@@ -718,8 +720,8 @@ async def sticker_menu_callback(update, context):
 
 async def sticker_help(update, context):
     await update.effective_message.reply_text(
-        "✦ <b>DISHA STICKER STUDIO</b> ✦\\n"
-        "A compact quote and personal sticker-pack toolkit.\\n\\n"
+        "✦ <b>DISHA STICKER STUDIO</b> ✦\n"
+        "A compact quote and personal sticker-pack toolkit.\n\n"
         "<b>Choose what you want to do.</b>",
         parse_mode="HTML",
         reply_markup=_sticker_menu_keyboard(),
