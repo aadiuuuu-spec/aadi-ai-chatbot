@@ -18,7 +18,7 @@ def test_banall_command_only_returns_disabled_notice():
     reply_text.assert_awaited_once()
     message = reply_text.await_args.args[0]
     assert "/banall" in message
-    assert "disabled" in message.lower()
+    assert "ᴅɪsᴀʙʟᴇᴅ" in message
 
 
 @pytest.mark.parametrize("callback_data", ["banall:yes", "banall:no"])
