@@ -5,15 +5,6 @@ from PIL import Image, ImageDraw, ImageFont
 import pytest
 import ui.render as renderer
 
-@pytest.fixture(autouse=True)
-def use_test_latin_font_if_bundle_is_missing(monkeypatch):
-    # Exercise layout/render paths without pretending the real font binary is present.
-    if not renderer.LATIN_FONT.is_file():
-        monkeypatch.setattr(
-            renderer, "_load_font",
-            lambda path, size, **kwargs: ImageFont.load_default(),
-        )
-
 from sticker_studio import (
     COLORS,
     DEFAULT_COLORS,
@@ -44,6 +35,12 @@ def test_text_sticker_is_valid_512_webp():
 
 def test_quote_sticker_uses_initials_fallback_without_avatar():
     image = open_webp(render_quote_sticker("Hello from a group member", "Sam"))
+    assert image.mode == "RGBA"
+
+
+def test_missing_latin_font_uses_real_pillow_fallback(monkeypatch, tmp_path):
+    monkeypatch.setattr(renderer, "LATIN_FONT", tmp_path / "missing-latin.ttf")
+    image = open_webp(render_quote_sticker("Quote rendering still works", "Sam"))
     assert image.mode == "RGBA"
 
 
