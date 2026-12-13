@@ -381,6 +381,11 @@ async def sticker_help(update, context):
     )
 
 
+def is_private_stickerpack_start(args, chat_type):
+    """Recognize only the private-chat deep link used for first-time pack setup."""
+    return bool(args and args[0] == "stickerpack" and chat_type == "private")
+
+
 def register_sticker_studio_handlers(application):
     """Register all eight Sticker Studio commands before the application starts."""
     handlers = {
