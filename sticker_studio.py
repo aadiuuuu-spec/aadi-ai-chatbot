@@ -2,8 +2,8 @@
 import io
 import re
 import logging
-from PIL import Image, ImageDraw, ImageFont, ImageOps
-from telegram import BotCommand, InputSticker
+from PIL import Image, ImageDraw, ImageFont
+from telegram import BotCommand, BotCommandScopeDefault, BotCommandScopeAllPrivateChats, BotCommandScopeAllGroupChats, InputSticker
 from telegram.ext import CommandHandler
 
 log = logging.getLogger("disha.stickers")
@@ -15,7 +15,6 @@ COLORS = {
     "cyan": (60, 190, 210), "grey": (110, 120, 135), "gray": (110, 120, 135),
 }
 DEFAULT_COLORS = [(94, 82, 220), (236, 92, 150)]
-EMOJIS = ["✨", "💖", "🌸", "⭐", "🫧", "💫"]
 
 
 def _font(size):
@@ -97,14 +96,22 @@ def render_text_sticker(text, colors=None, rounded=False):
 def _color_args(args):
     if not args:
         return DEFAULT_COLORS, False, ""
-    rounded = args[0].lower() == "r"
-    if rounded:
+    if args[0].lower() == "r":
         return DEFAULT_COLORS, True, " ".join(args[1:])
-    token = args[0].lower().rstrip(",")
-    names = [x.strip().lower() for x in token.split(",") if x.strip()]
-    if names and all(x in COLORS for x in names):
-        colors = [COLORS[x] for x in names[:5]]
-        return colors, False, " ".join(args[1:])
+    names, index = [], 0
+    while index < len(args):
+        token = args[index].strip().lower()
+        if token in {",", "and"} and names:
+            index += 1
+            continue
+        parts = [part for part in token.split(",") if part]
+        if parts and all(part in COLORS for part in parts):
+            names.extend(parts)
+            index += 1
+            continue
+        break
+    if names:
+        return [COLORS[name] for name in names[:5]], False, " ".join(args[index:]).strip(" ,")
     return DEFAULT_COLORS, False, " ".join(args)
 
 
@@ -135,11 +142,8 @@ async def q_command(update, context):
 
 
 async def _source_sticker(msg):
-    if msg.reply_to_message:
-        if msg.reply_to_message.sticker:
-            return msg.reply_to_message.sticker
-        if msg.reply_to_message.photo:
-            return msg.reply_to_message.photo[-1]
+    if msg.reply_to_message and msg.reply_to_message.photo:
+        return msg.reply_to_message.photo[-1]
     if msg.photo:
         return msg.photo[-1]
     return None
@@ -185,8 +189,9 @@ async def kang_command(update, context):
     bot_info = await context.bot.get_me()
     name = _pack_name(user.id, bot_info.username)
     title = f"{(user.first_name or 'User')[:42]}'s Disha Stickers"
-    fmt = "video" if getattr(src, "is_video", False) else "animated" if getattr(src, "is_animated", False) else "static"
-    item = InputSticker(sticker=src.file_id, emoji_list=[getattr(src, "emoji", None) or "✨"], format=fmt)
+    if getattr(src, "is_video", False) or getattr(src, "is_animated", False):
+        return await msg.reply_text("Abhi personal pack mein static stickers supported hain. Animated/video stickers ko normal Telegram pack mein manually add karna hoga.")
+    item = InputSticker(sticker=src.file_id, emoji_list=[getattr(src, "emoji", None) or "✨"], format="static")
     try:
         try:
             await context.bot.get_sticker_set(name)
@@ -226,6 +231,8 @@ async def delsticker_command(update, context):
     bot_info = await context.bot.get_me()
     name = _pack_name(user.id, bot_info.username)
     try:
+        if getattr(src, "set_name", None) != name:
+            return await msg.reply_text("Ye sticker tumhare Disha personal pack ka nahi hai.")
         await context.bot.delete_sticker_from_set(src.file_id)
         await msg.reply_text("🗑️ Sticker pack se remove kar diya.")
     except Exception:
@@ -253,7 +260,7 @@ async def sticker_help(update, context):
         "<code>/pack</code> — open your personal pack link\n"
         "<code>/delsticker</code> — reply to a sticker in your pack to remove it\n\n"
         "<b>TIP</b>\n"
-        "Sticker commands work in private chats and groups. For pack editing, the sticker must belong to your own Disha pack.",
+        "Sticker commands work in private chats and groups. Personal packs currently accept static stickers only; for deletion, the sticker must belong to your own Disha pack.",
         parse_mode="HTML", disable_web_page_preview=True
     )
 
@@ -271,16 +278,20 @@ async def install_sticker_studio(application):
     for name, callback in handlers.items():
         application.add_handler(CommandHandler(name, callback))
     try:
-        existing = await application.bot.get_my_commands()
-        known = {command.command for command in existing}
         additions = [
             BotCommand("q", "create a text sticker"),
             BotCommand("sticker", "convert a replied photo to a sticker"),
-            BotCommand("kang", "save a sticker to your pack"),
+            BotCommand("kang", "save a static sticker to your pack"),
             BotCommand("pack", "open your personal sticker pack"),
             BotCommand("delsticker", "remove a sticker from your pack"),
             BotCommand("stickerhelp", "open the Sticker Studio help box"),
         ]
-        await application.bot.set_my_commands(existing + [item for item in additions if item.command not in known])
+        for scope in (BotCommandScopeDefault(), BotCommandScopeAllPrivateChats(), BotCommandScopeAllGroupChats()):
+            existing = await application.bot.get_my_commands(scope=scope)
+            known = {command.command for command in existing}
+            await application.bot.set_my_commands(
+                existing + [item for item in additions if item.command not in known],
+                scope=scope,
+            )
     except Exception:
         log.exception("Could not publish Sticker Studio commands")
