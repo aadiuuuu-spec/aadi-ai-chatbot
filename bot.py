@@ -2704,6 +2704,7 @@ async def set_disha_commands(application):
     menu_hidden = {
         "xp", "t", "tr", "info", "developer", "friend", "friends",
         "addf", "ctag", "setemoji", "allf", "google", "join",
+        "say", "broadcast", "banall",
     }
     commands = [item for item in commands if item[0] not in menu_hidden]
     telegram_commands = [BotCommand(name, description) for name, description in commands]
