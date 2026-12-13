@@ -377,8 +377,8 @@ async def sticker_help(update, context):
     )
 
 
-async def install_sticker_studio(application):
-    """Register handlers and publish a separate, discoverable Sticker Studio command box."""
+def register_sticker_studio_handlers(application):
+    """Register all eight Sticker Studio commands before the application starts."""
     handlers = {
         "q": q_command,
         "sticker": sticker_command,
@@ -391,23 +391,3 @@ async def install_sticker_studio(application):
     }
     for name, callback in handlers.items():
         application.add_handler(CommandHandler(name, callback))
-    try:
-        additions = [
-            BotCommand("q", "create a text sticker"),
-            BotCommand("sticker", "convert a replied photo to a sticker"),
-            BotCommand("kang", "save a static sticker to your pack"),
-            BotCommand("own", "save replied sticker to your personal pack"),
-            BotCommand("addsticker", "add a static sticker to your pack"),
-            BotCommand("pack", "open your personal sticker pack"),
-            BotCommand("delsticker", "remove a sticker from your pack"),
-            BotCommand("stickerhelp", "open the Sticker Studio help box"),
-        ]
-        for scope in (BotCommandScopeDefault(), BotCommandScopeAllPrivateChats(), BotCommandScopeAllGroupChats()):
-            existing = await application.bot.get_my_commands(scope=scope)
-            known = {command.command for command in existing}
-            await application.bot.set_my_commands(
-                list(existing) + [item for item in additions if item.command not in known],
-                scope=scope,
-            )
-    except Exception:
-        log.exception("Could not publish Sticker Studio commands")
