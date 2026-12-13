@@ -19,7 +19,6 @@ from ui.theme import (
 log = logging.getLogger("disha.stickers.renderer")
 FONT_DIR = Path(__file__).resolve().parents[1] / "assets" / "fonts"
 LATIN_FONT = FONT_DIR / "NotoSans-Regular.ttf"
-JAPANESE_FONT = FONT_DIR / "NotoSansJP-Regular.ttf"
 EMOJI_DIR = Path(__file__).resolve().parents[1] / "assets" / "emoji"
 _EMOJI_CACHE = {}
 
@@ -88,12 +87,7 @@ def _clusters(text):
 
 def _script_font(cluster, size, cache):
     codepoints = [ord(ch) for ch in cluster if ch not in ("\u200d", "\ufe0e", "\ufe0f")]
-    if any(0x0900 <= cp <= 0x097F for cp in codepoints):
-        raise MissingGlyphError("Devanagari is not supported yet")
-    if any(0x2E80 <= cp <= 0x9FFF or 0xF900 <= cp <= 0xFAFF for cp in codepoints):
-        key, path = ("japanese", size), JAPANESE_FONT
-    else:
-        key, path = ("latin", size), LATIN_FONT
+    key, path = ("latin", size), LATIN_FONT
     if key not in cache:
         cache[key] = _load_font(path, size)
     return cache[key]
