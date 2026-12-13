@@ -307,13 +307,15 @@ async def q_command(update, context):
         data = render_text_sticker(text, colors, rounded)
         sent = await msg.reply_sticker(data, emoji="✨")
         saved = await _save_to_personal_pack(context, user, sent.sticker)
-        if saved:
+        if saved and saved.get("needs_start"):
+            await msg.reply_text("Sticker ban gaya! Pack save karne ke liye Disha PM mein /start bhejo, phir /own use karo.")
+        elif saved:
             await msg.reply_text(
                 f"✅ Sticker saved to your Static pack #{saved['count']}\\n{saved['url']}",
                 disable_web_page_preview=True,
             )
         else:
-            await msg.reply_text("Sticker ban gaya! Auto-save fail hua. Is sticker par reply karke /own bhejo.")
+            await msg.reply_text("Sticker ban gaya, lekin pack save nahi hua. Disha PM mein /start karke /own retry karo.")
     except Exception:
         log.exception("Quick sticker generation failed")
         await msg.reply_text("Sticker create nahi ho paaya. Thoda chhota text try karo.")
