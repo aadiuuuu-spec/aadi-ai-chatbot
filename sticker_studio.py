@@ -278,7 +278,7 @@ async def q_command(update, context):
                 await msg.reply_text("Tumhara Static Pack Telegram ki 120-sticker limit tak pahunch gaya hai.")
             elif saved:
                 await msg.reply_text(
-                    f"✅ Quote sticker saved to your Static pack #{saved['count']}\\n{saved['url']}",
+                    _pack_success_text(saved),
                     disable_web_page_preview=True,
                 )
             else:
