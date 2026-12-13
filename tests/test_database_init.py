@@ -1,0 +1,28 @@
+import sqlite3
+
+import bot
+
+
+def test_sqlite_schema_initializes_and_migrates_idempotently(monkeypatch, tmp_path):
+    database_path = tmp_path / "disha.sqlite3"
+    monkeypatch.setattr(bot, "DATABASE_URL", "")
+    monkeypatch.setattr(bot, "DB_PATH", str(database_path))
+
+    bot.init()
+    bot.init()
+
+    connection = bot.conn()
+    with connection as db:
+        columns = {
+            row["name"]
+            for row in db.execute("PRAGMA table_info(number_games)").fetchall()
+        }
+        assert "message_id" in columns
+
+    # The connection context manager must release the SQLite file handle.
+    try:
+        connection.execute("SELECT 1")
+    except sqlite3.ProgrammingError:
+        pass
+    else:
+        raise AssertionError("SQLite connection remained open after context exit")
