@@ -3,7 +3,7 @@ import io
 import re
 import logging
 from PIL import Image, ImageDraw, ImageFont, ImageOps
-from telegram import InputSticker, InlineKeyboardButton, InlineKeyboardMarkup, BotCommand, BotCommandScopeDefault, BotCommandScopeAllPrivateChats, BotCommandScopeAllGroupChats
+from telegram import InputSticker, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import CommandHandler
 
 log = logging.getLogger("disha.stickers")
@@ -174,7 +174,11 @@ async def q_command(update, context):
         sent = await msg.reply_sticker(data, emoji="💬")
         saved = await _save_to_personal_pack(context, user, sent.sticker)
         if saved and saved.get("needs_start"):
-            await msg.reply_text("Sticker ban gaya! Pack save karne ke liye Disha PM mein /start bhejo, phir /own use karo.")
+            url = saved["private_url"]
+            await msg.reply_text(
+                sticker_messages.needs_private_start(url)[0],
+                reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("OPEN DISHA", url=url)]]),
+            )
         elif saved and saved.get("limit_reached"):
             await msg.reply_text("Tumhara Static Pack Telegram ki 120-sticker limit tak pahunch gaya hai.")
         elif saved:
@@ -356,10 +360,10 @@ async def sticker_help(update, context):
         "Profile photo available na ho toh initials show honge.\n\n"
         "<b>✨ TEXT STICKERS</b>\n"
         "<code>/q Hello</code> — dark quote-card sticker\n"
-        "<code>/q red Hello</code> — same dark quote-card design\n"
-        "<code>/q blue Hello</code> — same dark quote-card design\n"
-        "<code>/q green Hello</code> — same dark quote-card design\n"
-        "<code>/q pink Hello</code> — same dark quote-card design\n"
+        "<code>/q red Hello</code> — solid red bubble\n"
+        "<code>/q blue Hello</code> — solid blue bubble\n"
+        "<code>/q green Hello</code> — solid green bubble\n"
+        "<code>/q pink Hello</code> — solid pink bubble\n"
         "<code>/q gradient blue,pink Hello</code> — explicit gradient bubble\n"
         "<code>Reply to text → /q</code> — replied text sticker\n"
         "<code>Reply to photo → /q</code> — photo sticker\n\n"
