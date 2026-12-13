@@ -222,17 +222,27 @@ def test_private_stickerpack_deep_link_is_scoped_to_private_chat():
     assert is_private_stickerpack_start([], "private") is False
 
 
-def test_q_command_returns_clear_hindi_unsupported_message():
+def test_q_command_accepts_hindi_text_and_returns_sticker():
     from types import SimpleNamespace
 
     class FakeMessage:
         reply_to_message = None
+        message_id = 7
 
         def __init__(self):
             self.responses = []
 
         async def reply_text(self, text, **kwargs):
             self.responses.append((text, kwargs))
+
+        async def reply_sticker(self, sticker, **kwargs):
+            return SimpleNamespace(
+                sticker=SimpleNamespace(file_id="test-sticker-file"),
+                edit_reply_markup=self._edit_reply_markup,
+            )
+
+        async def _edit_reply_markup(self, **kwargs):
+            return None
 
     class FakeBot:
         async def get_user_profile_photos(self, user_id, limit):
@@ -250,4 +260,4 @@ def test_q_command_returns_clear_hindi_unsupported_message():
     )
     asyncio.run(q_command(update, context))
     assert msg.responses
-    assert "is text ka font abhi supported nahi hai" in msg.responses[0][0]
+    assert "Quote sticker ready" in msg.responses[-1][0]
