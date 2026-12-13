@@ -564,9 +564,9 @@ def menu():
         [InlineKeyboardButton("ℹ️ GENERAL & HELP", callback_data="general", style="primary"),
          InlineKeyboardButton("🔧 OWNER & UTILITIES", callback_data="utility", style="primary")],
         [InlineKeyboardButton("✦ FEATURE OVERVIEW", callback_data="hot", style="success"),
-         InlineKeyboardButton("📚 ALL COMMANDS", callback_data="commands", style="success")],
+         InlineKeyboardButton("📚 BROWSE COMMANDS", callback_data="commands", style="success")],
         [InlineKeyboardButton("SUPPORT", url="https://t.me/+xbOwGbcZA-AwZDkx", style="danger"),
-         InlineKeyboardButton("DEVELOPER", url="https://t.me/II_YUTA_II", style="danger")],
+         InlineKeyboardButton("DEVELOPER", url="https://t.me/II_YUTA_II", style="primary")],
     ])
 
 
@@ -594,11 +594,12 @@ async def start(update,ctx):
             "✦ Sticker Pack setup complete. Ab group mein wapas jaakar /own ya /kang retry karo."
         )
     await update.message.reply_text(small_caps_html(
-        f"🔷 <b>ᴅɪsʜᴀ | ᴄᴏᴍᴍᴀɴᴅ ᴄᴇɴᴛᴇʀ</b>\n"
-        f"ᴡᴇʟᴄᴏᴍᴇ, {html.escape(update.effective_user.first_name or 'there')}.\n"
+        f"🔷 <b>DISHA · COMMAND CENTER</b>\n"
+        f"Welcome, {html.escape(update.effective_user.first_name or 'there')}.\n"
         f"━━━━━━━━━━━━━━━━━━\n"
-        f"💰 <b>{r['coins']}</b> ᴄᴏɪɴs  ·  ⭐ <b>ʟᴇᴠᴇʟ {r['level']}</b>  ·  🔥 <b>{r['streak']}</b>-ᴅᴀʏ sᴛʀᴇᴀᴋ\n\n"
-        "<blockquote>Choose a category to explore commands, examples and requirements.</blockquote>"),
+        f"💰 <b>{r['coins']}</b> coins   ·   ⭐ <b>Level {r['level']}</b>   ·   🔥 <b>{r['streak']}</b>-day streak\n\n"
+        "<b>EXPLORE</b>\nChoose a section below. Each category includes commands, examples and permission notes.\n\n"
+        "<i>Tip: /help and /commands open this same menu.</i>"),
         parse_mode=ParseMode.HTML,reply_markup=menu())
 
 
@@ -608,7 +609,14 @@ async def buttons(update,ctx):
     d=q.data
     r=user(q.from_user)
     action_names=" ".join("/"+x for x in ACTIONS)
+    action_names_list=list(ACTIONS)
     action_pack_names=" ".join("/add"+x+" /remove"+x for x in ACTIONS)
+    if d=="commands":
+        return await q.edit_message_text(
+            small_caps_html("🔷 <b>DISHA · COMMAND CENTER</b>\nChoose a category to browse the complete command guide.\n\nUse /help or /commands any time to reopen this menu."),
+            parse_mode=ParseMode.HTML,
+            reply_markup=menu(),
+        )
     pages={
         "hot":HOT,
         "general":(
@@ -672,29 +680,42 @@ async def buttons(update,ctx):
             "/setemoji — set a Telegram custom emoji for a saved friend"
         ),
         "actions":(
-            "✨ <b>SOCIAL ACTIONS · 1/2</b>\n\n"
+            "✨ <b>SOCIAL ACTIONS · 1/3</b>\n\n"
             "Send a command directly, or reply to a member to target them.\n\n"
-            + " ".join("/"+x for x in ACTIONS[:14]) +
-            "\n\n<b>Custom stickers</b>\nReply to a sticker with /addACTION to save it, or /removeACTION to remove it.\n"
-            "Examples: /addhug · /removehug"
+            + " · ".join("/"+x for x in action_names_list[:9]) +
+            "\n\n<b>Custom sticker shortcuts</b>\nReply to a sticker with /addACTION or /removeACTION. Example: /addhug"
         ),
         "actions2":(
-            "✨ <b>SOCIAL ACTIONS · 2/2</b>\n\n"
-            "More reactions and playful commands. Reply to a member to target them.\n\n"
-            + " ".join("/"+x for x in ACTIONS[14:]) +
-            "\n\n<b>Custom stickers</b>\nUse /addACTION and /removeACTION with the action name. Example: /addslap"
+            "✨ <b>SOCIAL ACTIONS · 2/3</b>\n\n"
+            + " · ".join("/"+x for x in action_names_list[9:18]) +
+            "\n\n<b>Custom sticker shortcuts</b>\nUse /addACTION or /removeACTION with the action name. Example: /removeblush"
+        ),
+        "actions3":(
+            "✨ <b>SOCIAL ACTIONS · 3/3</b>\n\n"
+            + " · ".join("/"+x for x in action_names_list[18:]) +
+            "\n\n<b>Custom sticker shortcuts</b>\nUse /addACTION or /removeACTION. Example: /addslap"
         ),
         "stickers":(
-            "🎨 <b>STICKER STUDIO</b>\n\n"
-            "<b>Quote maker</b>\n/q — reply to a message to create a compact quote sticker\n"
-            "/q Your text — create a text quote\n"
-            "/q red Your text — choose a solid colour\n"
-            "/q gradient blue,pink Your text — use a gradient\n"
-            "/q p — PNG/photo output · /q i — WebP document\n"
-            "/q r — include reply context · /q rate — attach rating buttons\n\n"
-            "<b>Library &amp; settings</b>\n/qcolor · /qemoji · /qb · /qrate · /qtop · /qrand · /qfind · /q_ID\n"
-            "/privacy — personal quote privacy · /hidden — group-wide anonymous quotes\n\n"
-            "<b>Personal pack</b>\n/sticker · /own · /kang · /addsticker · /qs · /pack · /delsticker · /qd · /stickerhelp"
+            "🎨 <b>STICKER STUDIO · 1/2</b>\n\n"
+            "<b>Quote maker</b>\n/q — reply to a message for a quote sticker\n"
+            "/q Your text — make a text sticker\n"
+            "/q red Your text — solid colour style\n"
+            "/q gradient blue,pink Your text — gradient style\n"
+            "/q p — PNG output · /q i — WebP file\n"
+            "/q r — include reply context\n"
+            "/q rate — attach rating buttons\n\n"
+            "<b>Photo conversion</b>\n/sticker — convert a replied photo to a sticker\n"
+            "/stickerhelp — open the full usage guide"
+        ),
+        "stickers2":(
+            "🎨 <b>STICKER STUDIO · 2/2</b>\n\n"
+            "<b>Quote library</b>\n/qcolor · /qemoji · /qb · /qrate\n"
+            "/qtop · /qrand · /qfind · /q_ID\n"
+            "/privacy — personal quote privacy\n"
+            "/hidden — group-wide anonymous quotes\n\n"
+            "<b>Personal sticker pack</b>\n/own · /kang · /addsticker · /qs\n"
+            "/pack — open your pack\n"
+            "/delsticker · /qd — remove a saved sticker"
         ),
         "moderation":(
             "🛡️ <b>ADMIN ACTIONS</b>\n\n"
@@ -771,7 +792,23 @@ async def buttons(update,ctx):
         ])
     elif d=="actions2":
         nav=InlineKeyboardMarkup([
-            [InlineKeyboardButton("‹ PREVIOUS",callback_data="actions",style="primary")],
+            [InlineKeyboardButton("‹ PREVIOUS",callback_data="actions",style="primary"),
+             InlineKeyboardButton("MORE ACTIONS ›",callback_data="actions3",style="primary")],
+            [InlineKeyboardButton("‹ BACK TO COMMAND CENTER",callback_data="back",style="primary")]
+        ])
+    elif d=="actions3":
+        nav=InlineKeyboardMarkup([
+            [InlineKeyboardButton("‹ PREVIOUS",callback_data="actions2",style="primary")],
+            [InlineKeyboardButton("‹ BACK TO COMMAND CENTER",callback_data="back",style="primary")]
+        ])
+    elif d=="stickers":
+        nav=InlineKeyboardMarkup([
+            [InlineKeyboardButton("MORE STICKER TOOLS ›",callback_data="stickers2",style="primary")],
+            [InlineKeyboardButton("‹ BACK TO COMMAND CENTER",callback_data="back",style="primary")]
+        ])
+    elif d=="stickers2":
+        nav=InlineKeyboardMarkup([
+            [InlineKeyboardButton("‹ PREVIOUS",callback_data="stickers",style="primary")],
             [InlineKeyboardButton("‹ BACK TO COMMAND CENTER",callback_data="back",style="primary")]
         ])
     else:
@@ -2682,7 +2719,7 @@ def build_application():
     app.add_handler(ChatMemberHandler(member_left, ChatMemberHandler.CHAT_MEMBER))
     app.add_handler(CallbackQueryHandler(banall_confirm,pattern=r"^banall:(yes|no)$"))
     app.add_handler(CallbackQueryHandler(ttt_move,pattern=r"^ttt:"))
-    app.add_handler(CallbackQueryHandler(buttons,pattern=r"^(hot|general|chat|profile|eco|games|friends|actions|actions2|stickers|moderation|warnmute|bankick|messages|grouptools|utility|commands|back)$"))
+    app.add_handler(CallbackQueryHandler(buttons,pattern=r"^(hot|general|chat|profile|eco|games|friends|actions|actions2|actions3|stickers|stickers2|moderation|warnmute|bankick|messages|grouptools|utility|commands|back)$"))
     app.add_handler(MessageHandler(filters.PHOTO & filters.CaptionRegex(r"^/waifu"),waifu))
     app.add_handler(MessageHandler(filters.Sticker.ALL,sticker_reply))
     app.add_handler(MessageHandler(filters.VOICE,voice_chat_reply))
