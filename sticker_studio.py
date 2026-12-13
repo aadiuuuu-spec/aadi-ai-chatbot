@@ -43,18 +43,24 @@ def _gradient(size, colors):
 
 
 def _wrap(draw, text, font, max_width):
-    words = text.split()
+    words = []
+    for word in text.split():
+        chunk = ""
+        for char in word:
+            candidate = chunk + char
+            if chunk and draw.textbbox((0, 0), candidate, font=font)[2] > max_width:
+                words.append(chunk); chunk = char
+            else: chunk = candidate
+        if chunk: words.append(chunk)
     lines, current = [], ""
     for word in words:
         candidate = (current + " " + word).strip()
-        if draw.textbbox((0, 0), candidate, font=font)[2] <= max_width or not current:
-            current = candidate
+        if draw.textbbox((0, 0), candidate, font=font)[2] <= max_width: current = candidate
         else:
-            lines.append(current)
+            if current: lines.append(current)
             current = word
-    if current:
-        lines.append(current)
-    return lines[:7]
+    if current: lines.append(current)
+    return lines[:8]
 
 
 def render_text_sticker(text, colors=None, rounded=False):
@@ -116,59 +122,71 @@ def _color_args(args):
 
 
 async def q_command(update, context):
-    msg = update.effective_message
-    if not msg:
-        return
+    msg, user = update.effective_message, update.effective_user
+    if not msg or not user: return
     colors, rounded, text = _color_args(context.args or [])
-    if not text and msg.reply_to_message:
-        text = msg.reply_to_message.text or msg.reply_to_message.caption or ""
+    replied = msg.reply_to_message
+    if replied and replied.photo and not text:
+        try:
+            data = await _photo_to_webp(context, replied.photo[-1], rounded)
+            sent = await msg.reply_sticker(data, emoji="✨")
+            saved = await _save_to_personal_pack(context, user, sent.sticker)
+            if saved:
+                await msg.reply_text(f"✅ Sticker saved to your Static pack #{saved['count']}\\n⚡ It may take a few minutes to appear: {saved['url']}", disable_web_page_preview=True)
+            else: await msg.reply_text("Sticker ban gaya! Auto-save fail hua. Is sticker par reply karke /own bhejo.")
+        except Exception:
+            log.exception("Reply-photo quick sticker failed")
+            await msg.reply_text("Photo sticker nahi ban paaya. Ek normal photo try karo.")
+        return
+    if not text and replied: text = replied.text or replied.caption or ""
     if not text:
-        return await msg.reply_text(
-            "🎨 <b>QUICK STICKER</b>\n\n"
-            "<code>/q Hello world</code> — gradient text sticker\n"
-            "<code>/q r Hello</code> — rounded style\n"
-            "<code>/q red Warning</code> — solid red style\n"
-            "<code>/q red,blue,green Rainbow</code> — multi-colour gradient\n"
-            "<code>/q pink, purple Cute</code> — two-colour gradient\n\n"
-            "You can also reply to a text message with /q.",
-            parse_mode="HTML"
-        )
+        return await msg.reply_text("🎨 <b>QUICK STICKER</b>\\n<code>/q Hello</code> — gradient\\n<code>/q r Hello</code> — rounded\\n<code>/q red Hello</code> — colour\\nReply /q to a photo to make a photo sticker.\\nGenerated stickers auto-save to your Static pack.", parse_mode="HTML")
     try:
         data = render_text_sticker(text, colors, rounded)
-        await msg.reply_sticker(data, emoji="✨")
+        sent = await msg.reply_sticker(data, emoji="✨")
+        saved = await _save_to_personal_pack(context, user, sent.sticker)
+        if saved:
+            await msg.reply_text(f"✅ Sticker saved to your Static pack #{saved['count']}\\n⚡ It may take a few minutes to appear: {saved['url']}", disable_web_page_preview=True)
+        else: await msg.reply_text("Sticker ban gaya! Auto-save fail hua. Is sticker par reply karke /own bhejo.")
     except Exception:
         log.exception("Quick sticker generation failed")
         await msg.reply_text("Sticker create nahi ho paaya. Thoda chhota text try karo.")
 
 
 async def _source_sticker(msg):
-    if msg.reply_to_message and msg.reply_to_message.photo:
-        return msg.reply_to_message.photo[-1]
-    if msg.photo:
-        return msg.photo[-1]
+    if msg.reply_to_message and msg.reply_to_message.photo: return msg.reply_to_message.photo[-1]
+    if msg.photo: return msg.photo[-1]
     return None
+
+
+async def _photo_to_webp(context, source, rounded=False):
+    file = await context.bot.get_file(source.file_id)
+    raw = await file.download_as_bytearray()
+    im = Image.open(io.BytesIO(raw)).convert("RGBA")
+    im.thumbnail((512, 512), Image.Resampling.LANCZOS)
+    canvas = Image.new("RGBA", (512, 512), (0, 0, 0, 0))
+    canvas.alpha_composite(im, ((512-im.width)//2, (512-im.height)//2))
+    if rounded:
+        mask = Image.new("L", (512, 512), 0)
+        ImageDraw.Draw(mask).rounded_rectangle((8, 8, 504, 504), radius=120, fill=255)
+        canvas.putalpha(mask)
+    out = io.BytesIO(); canvas.save(out, "WEBP", quality=88, method=6)
+    data = out.getvalue()
+    if len(data) > 512*1024:
+        out = io.BytesIO(); canvas.save(out, "WEBP", quality=72, method=4); data = out.getvalue()
+    return data
 
 
 async def sticker_command(update, context):
     msg = update.effective_message
     source = await _source_sticker(msg)
-    if not source:
-        return await msg.reply_text("Photo ya sticker par reply karke /sticker bhejo.")
+    if not source: return await msg.reply_text("Photo par reply karke /sticker bhejo.")
     try:
-        file = await context.bot.get_file(source.file_id)
-        raw = await file.download_as_bytearray()
-        im = Image.open(io.BytesIO(raw)).convert("RGBA")
-        im.thumbnail((512, 512), Image.Resampling.LANCZOS)
-        canvas = Image.new("RGBA", (512, 512), (0, 0, 0, 0))
-        canvas.alpha_composite(im, ((512 - im.width) // 2, (512 - im.height) // 2))
-        out = io.BytesIO()
-        canvas.save(out, "WEBP", quality=88, method=6)
-        data = out.getvalue()
-        if len(data) > 512 * 1024:
-            out = io.BytesIO()
-            canvas.save(out, "WEBP", quality=70, method=4)
-            data = out.getvalue()
-        await msg.reply_sticker(data, emoji="✨")
+        data = await _photo_to_webp(context, source)
+        sent = await msg.reply_sticker(data, emoji="✨")
+        saved = await _save_to_personal_pack(context, update.effective_user, sent.sticker)
+        if saved: await msg.reply_text(f"✅ Sticker saved to your Static pack #{saved['count']}\\n{saved['url']}", disable_web_page_preview=True)
+        else: await msg.reply_text("Sticker ban gaya, lekin auto-save nahi hua. Sticker par reply karke /own bhejo.")
     except Exception:
         log.exception("Photo-to-sticker conversion failed")
         await msg.reply_text("Is media ko sticker mein convert nahi kar paayi. Ek normal photo try karo.")
@@ -180,32 +198,33 @@ def _pack_name(user_id, bot_username):
     return f"{prefix}_by_{suffix}"[:64]
 
 
-async def kang_command(update, context):
-    msg = update.effective_message
-    user = update.effective_user
-    src = msg.reply_to_message.sticker if msg.reply_to_message else None
-    if not src:
-        return await msg.reply_text("Jis sticker ko save karna hai us par reply karke /own bhejo.")
+async def _save_to_personal_pack(context, user, sticker):
+    if not sticker or getattr(sticker, "is_video", False) or getattr(sticker, "is_animated", False): return None
     bot_info = await context.bot.get_me()
     name = _pack_name(user.id, bot_info.username)
     title = f"{(user.first_name or 'User')[:42]}'s Disha Stickers"
-    if getattr(src, "is_video", False) or getattr(src, "is_animated", False):
-        return await msg.reply_text("Abhi personal pack mein static stickers supported hain. Animated/video stickers ko normal Telegram pack mein manually add karna hoga.")
-    item = InputSticker(sticker=src.file_id, emoji_list=[getattr(src, "emoji", None) or "✨"], format="static")
+    item = InputSticker(sticker=sticker.file_id, emoji_list=[getattr(sticker, "emoji", None) or "✨"], format="static")
     try:
-        try:
-            await context.bot.get_sticker_set(name)
-            await context.bot.add_sticker_to_set(user_id=user.id, name=name, sticker=item)
-        except Exception as lookup_error:
-            if "STICKERSET_INVALID" not in str(lookup_error).upper() and "NOT FOUND" not in str(lookup_error).upper():
-                raise
-            await context.bot.create_new_sticker_set(
-                user_id=user.id, name=name, title=title[:64], stickers=[item], sticker_type="regular"
-            )
-        await msg.reply_text(f"✅ Sticker tumhare pack mein add ho gaya.\nhttps://t.me/addstickers/{name}", disable_web_page_preview=True)
+        try: pack = await context.bot.get_sticker_set(name)
+        except Exception:
+            await context.bot.create_new_sticker_set(user_id=user.id, name=name, title=title[:64], stickers=[item], sticker_type="regular")
+            pack = await context.bot.get_sticker_set(name)
+            return {"count": len(pack.stickers), "url": f"https://t.me/addstickers/{name}"}
+        await context.bot.add_sticker_to_set(user_id=user.id, name=name, sticker=item)
+        pack = await context.bot.get_sticker_set(name)
+        return {"count": len(pack.stickers), "url": f"https://t.me/addstickers/{name}"}
     except Exception:
-        log.exception("Sticker pack add failed")
-        await msg.reply_text("Pack update nahi ho paaya. Ensure karo ki Disha ko sticker access available ho, phir retry karo.")
+        log.exception("Could not save sticker to personal pack")
+        return None
+
+
+async def kang_command(update, context):
+    msg, user = update.effective_message, update.effective_user
+    src = msg.reply_to_message.sticker if msg.reply_to_message else None
+    if not src: return await msg.reply_text("Jis sticker ko save karna hai us par reply karke /own bhejo.")
+    saved = await _save_to_personal_pack(context, user, src)
+    if saved: await msg.reply_text(f"✅ Sticker saved to your Static pack #{saved['count']}\\n{saved['url']}", disable_web_page_preview=True)
+    else: await msg.reply_text("Pack update nahi ho paaya. Abhi static stickers hi supported hain; phir retry karo.")
 
 
 async def pack_command(update, context):
@@ -266,7 +285,7 @@ async def sticker_help(update, context):
         "<code>/pack</code> — open your personal pack link\n"
         "<code>/delsticker</code> — reply to a sticker in your pack to remove it\n\n"
         "<b>TIP</b>\n"
-        "Sticker commands work in private chats and groups. Personal packs currently accept static stickers only; for deletion, the sticker must belong to your own Disha pack.",
+        "Generated /q and /sticker results auto-save to your personal Static pack. You can also reply to any static sticker with /own. Animated/video stickers are not supported in personal packs yet.",
         parse_mode="HTML", disable_web_page_preview=True
     )
 
