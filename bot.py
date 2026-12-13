@@ -672,11 +672,17 @@ async def buttons(update,ctx):
             "/setemoji — set a Telegram custom emoji for a saved friend"
         ),
         "actions":(
-            "✨ <b>SOCIAL ACTIONS</b>\n\n"
-            "Send an action command directly, or reply to a member to target them.\n\n"
-            + action_names +
-            "\n\n<b>Custom sticker shortcuts</b>\n" + action_pack_names +
-            "\n\n/addACTION saves a sticker for that action. /removeACTION removes it."
+            "✨ <b>SOCIAL ACTIONS · 1/2</b>\n\n"
+            "Send a command directly, or reply to a member to target them.\n\n"
+            + " ".join("/"+x for x in ACTIONS[:14]) +
+            "\n\n<b>Custom stickers</b>\nReply to a sticker with /addACTION to save it, or /removeACTION to remove it.\n"
+            "Examples: /addhug · /removehug"
+        ),
+        "actions2":(
+            "✨ <b>SOCIAL ACTIONS · 2/2</b>\n\n"
+            "More reactions and playful commands. Reply to a member to target them.\n\n"
+            + " ".join("/"+x for x in ACTIONS[14:]) +
+            "\n\n<b>Custom stickers</b>\nUse /addACTION and /removeACTION with the action name. Example: /addslap"
         ),
         "stickers":(
             "🎨 <b>STICKER STUDIO</b>\n\n"
@@ -694,9 +700,7 @@ async def buttons(update,ctx):
             "🛡️ <b>ADMIN ACTIONS</b>\n\n"
             "Reply to a member or use a supported @username / Telegram user ID.\n\n"
             "/promote — promote a member\n"
-            "/demote — remove admin rights\n"
-            "/kick — remove a member\n"
-            "/pin — pin a replied message\n\n"
+            "/demote — remove admin rights\n\n"
             "<blockquote>Requires appropriate Telegram admin rights. Disha must also have the permissions needed for each action.</blockquote>"
         ),
         "warnmute":(
@@ -760,12 +764,24 @@ async def buttons(update,ctx):
             small_caps_html("🔷 <b>DISHA | COMMAND CENTER</b>\nChoose a category to continue:"),
             parse_mode=ParseMode.HTML,reply_markup=menu()
         )
+    if d=="actions":
+        nav=InlineKeyboardMarkup([
+            [InlineKeyboardButton("MORE ACTIONS ›",callback_data="actions2",style="primary")],
+            [InlineKeyboardButton("‹ BACK TO COMMAND CENTER",callback_data="back",style="primary")]
+        ])
+    elif d=="actions2":
+        nav=InlineKeyboardMarkup([
+            [InlineKeyboardButton("‹ PREVIOUS",callback_data="actions",style="primary")],
+            [InlineKeyboardButton("‹ BACK TO COMMAND CENTER",callback_data="back",style="primary")]
+        ])
+    else:
+        nav=InlineKeyboardMarkup([[
+            InlineKeyboardButton("‹ BACK TO COMMAND CENTER",callback_data="back",style="primary")
+        ]])
     await q.edit_message_text(
         small_caps_html(pages.get(d,"Disha is here!")),
         parse_mode=ParseMode.HTML,
-        reply_markup=InlineKeyboardMarkup([[
-            InlineKeyboardButton("‹ BACK TO COMMAND CENTER",callback_data="back",style="primary")
-        ]])
+        reply_markup=nav
     )
 
 
@@ -2666,7 +2682,7 @@ def build_application():
     app.add_handler(ChatMemberHandler(member_left, ChatMemberHandler.CHAT_MEMBER))
     app.add_handler(CallbackQueryHandler(banall_confirm,pattern=r"^banall:(yes|no)$"))
     app.add_handler(CallbackQueryHandler(ttt_move,pattern=r"^ttt:"))
-    app.add_handler(CallbackQueryHandler(buttons,pattern=r"^(hot|general|chat|profile|eco|games|friends|actions|stickers|moderation|warnmute|bankick|messages|grouptools|utility|commands|back)$"))
+    app.add_handler(CallbackQueryHandler(buttons,pattern=r"^(hot|general|chat|profile|eco|games|friends|actions|actions2|stickers|moderation|warnmute|bankick|messages|grouptools|utility|commands|back)$"))
     app.add_handler(MessageHandler(filters.PHOTO & filters.CaptionRegex(r"^/waifu"),waifu))
     app.add_handler(MessageHandler(filters.Sticker.ALL,sticker_reply))
     app.add_handler(MessageHandler(filters.VOICE,voice_chat_reply))
