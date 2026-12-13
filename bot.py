@@ -735,19 +735,20 @@ async def buttons(update,ctx):
 
 async def help_cmd(update,ctx):
     touch(update.effective_user)
-    await update.message.reply_text(small_caps_html(
-        "🔷 <b>DISHA — QUICK HELP</b>\n\n"
-        "<b>Start:</b> /start  ·  /about  ·  /profile\n"
-        "<b>Progress:</b> /bal  ·  /level  ·  /xp  ·  /rank  ·  /streak  ·  /leaderboard\n"
-        "<b>Economy:</b> /daily  ·  /work  ·  /give  ·  /rob  ·  /protect  ·  /top\n"
-        "<b>Games:</b> /puzzle  ·  /tictactoe  ·  /kill  ·  /revive  ·  /couple\n"
-        "<b>Friends:</b> /addf  ·  /tag  ·  /t  ·  /ctag  ·  /delf  ·  /allf  ·  /friend  ·  /friends  ·  /setemoji\n"
-        "<b>Group:</b> /admin  ·  /admins  ·  /report\n"
-        "<b>Image:</b> /waifu\n"
-        "<b>Actions:</b> "+" ".join("/"+x for x in ACTIONS)+"\n\n"
-        "<blockquote>Private chat: send a normal message to talk with Disha. Groups: mention Disha or reply to her message.</blockquote>\n"
-        "Use /friends for detailed friend-management instructions."),
-        parse_mode=ParseMode.HTML)
+    await update.message.reply_text(
+        small_caps_html(
+            "🔷 <b>DISHA — COMMAND GUIDE</b>\n\n"
+            "Commands are organised into separate sections. Open the menu below to see usage and requirements for each category.\n\n"
+            "<b>Core:</b> /start · /about · /profile · /commands\n"
+            "<b>Chat &amp; media:</b> normal chat · /waifu · /url\n"
+            "<b>Friends:</b> /friends\n"
+            "<b>Sticker Studio:</b> /stickerhelp\n"
+            "<b>Group management:</b> /admin · /admins · /report\n\n"
+            "Some commands work only in groups, need a reply, or require administrator permissions."
+        ),
+        parse_mode=ParseMode.HTML,
+        reply_markup=menu(),
+    )
 
 async def about(update,ctx):
     await update.message.reply_text(small_caps_html(
@@ -2446,7 +2447,22 @@ async def group_tools(update,ctx):
     if cmd=="info":
         return await msg.reply_text(small_caps_html("✨ Disha AI — group assistant, moderation and fun commands."))
     if cmd=="commands":
-        return await msg.reply_text(small_caps_html("🛡️ ADMIN: /kick /ban /unban /mute /unmute /warn /warnings /resetwarns /promote /demote /pin /unpin /purge /setrules /rules /filters /delfilters /filterlist /addblacklist /removeblock /blocklist /approve /unapprove /setwelcome /delsetwelcome /endgame\n🎉 FUN: /truth /dare /tr hi /google /game /join\nℹ️ OTHER: /info /developer /ping"))
+        return await msg.reply_text(small_caps_html(
+            "📚 <b>DISHA COMPLETE COMMAND DIRECTORY</b>\n\n"
+            "<b>CORE:</b> /start /help /about /info /profile /commands /ping /developer\n"
+            "<b>MEDIA:</b> /waifu /url\n"
+            "<b>PROGRESS:</b> /level /xp /rank /streak /leaderboard\n"
+            "<b>ECONOMY:</b> /bal /daily /work /give /rob /protect /top\n"
+            "<b>GAMES:</b> /g /couple /tictactoe /puzzle /kill /revive /truth /dare /tr /game /join /endgame\n"
+            "<b>FRIENDS:</b> /addf /tag /t /ctag /delf /allf /friend /friends /setemoji\n"
+            "<b>MODERATION:</b> /kick /ban /unban /mute /unmute /warn /warnings /resetwarns /promote /demote\n"
+            "<b>GROUP TOOLS:</b> /pin /unpin /purge /d /rules /setrules /filters /delfilters /filterlist /addblacklist /removeblock /blocklist /approve /unapprove /setwelcome /delsetwelcome /admin /admins /report\n"
+            "<b>STICKERS:</b> /q /qcolor /qemoji /qb /qrate /qtop /qrand /qfind /privacy /hidden /sticker /own /kang /pack /delsticker /stickerhelp\n"
+            "<b>SOCIAL ACTIONS:</b> " + " ".join("/"+x for x in ACTIONS) + "\n"
+            "<b>STICKER SHORTCUTS:</b> " + " ".join("/add"+x+" /remove"+x for x in ACTIONS) + "\n"
+            "<b>OWNER:</b> /say /broadcast /banall\n\n"
+            "Use /start to open the interactive command menu. Some commands require admin rights or a replied-to message."
+        ),parse_mode="HTML")
     return await msg.reply_text(small_caps_html("Command abhi available nahi hai."))
 
 async def group_text_tools(update,ctx):
