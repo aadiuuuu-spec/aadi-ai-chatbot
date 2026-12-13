@@ -40,7 +40,7 @@ from telegram import BotCommand, BotCommandScopeDefault, BotCommandScopeAllPriva
 from telegram.ext import ChatMemberHandler, Defaults
 from telegram.constants import ParseMode
 from telegram.ext import Application, CommandHandler, CallbackQueryHandler, MessageHandler, ContextTypes, filters
-from sticker_studio import register_sticker_studio_handlers
+from sticker_studio import register_sticker_studio_handlers, is_private_stickerpack_start
 
 TOKEN = os.getenv("BOT_TOKEN", "").strip()
 KEY = os.getenv("GROQ_API_KEY", "").strip()
@@ -562,8 +562,7 @@ async def start(update,ctx):
     except Exception:
         log.debug("Could not add heart reaction to /start message",exc_info=True)
     r=touch(update.effective_user)
-    if (ctx.args and ctx.args[0] == "stickerpack"
-            and update.effective_chat and update.effective_chat.type == "private"):
+    if is_private_stickerpack_start(ctx.args, update.effective_chat.type if update.effective_chat else None):
         return await update.effective_message.reply_text(
             "✦ Sticker Pack setup complete. Ab group mein wapas jaakar /own ya /kang retry karo."
         )
