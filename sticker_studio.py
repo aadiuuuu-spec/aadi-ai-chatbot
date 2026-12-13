@@ -19,7 +19,7 @@ DEFAULT_COLORS = [color[:3] for color in DEFAULT_GRADIENT]
 
 def _wrap(draw, text, font, max_width):
     lines, current = [], ""
-    for word in re.findall(r"\\S+", text or ""):
+    for word in re.findall(r"\S+", text or ""):
         chunk = ""
         for char in word:
             candidate = chunk + char
@@ -184,6 +184,8 @@ async def q_command(update, context):
             )
         else:
             await msg.reply_text("Quote sticker ban gaya! Auto-save nahi ho paaya. Sticker par reply karke /own bhejo.")
+    except MissingGlyphError:
+        await msg.reply_text("Is text ka font abhi supported nahi hai. English ya Japanese text try karo.")
     except Exception as exc:
         log.exception("Quote sticker generation failed")
         await msg.reply_text(f"Quote sticker nahi ban paaya: {str(exc)[:180]}")
