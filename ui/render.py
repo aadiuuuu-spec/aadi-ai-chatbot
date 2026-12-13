@@ -204,7 +204,7 @@ def _clean_quote_text(value):
 
 def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
                          photo_bytes=None, reply_preview=None, bubble_color=None,
-                         gradient_colors=None):
+                         gradient_colors=None, text_color=None):
     """Render a 512px quote bubble; gradient is only used when explicitly requested."""
     canvas = Image.new("RGBA", (512, 512), (0, 0, 0, 0))
     mask = Image.new("L", (512, 512), 0)
@@ -324,7 +324,7 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
         line_width = sum(_measure_cluster(c, font_size, cache) for c in _clusters(line))
         line_x = max(46, (512 - line_width) / 2)
         _draw_rich_line(draw, (line_x, body_y + 3), line, font_size,
-                        TEXT_PRIMARY, cache, emoji_layer)
+                        text_color or TEXT_PRIMARY, cache, emoji_layer)
         body_y += line_height
 
     output = io.BytesIO()
