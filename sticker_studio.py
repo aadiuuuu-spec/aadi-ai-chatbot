@@ -3,7 +3,7 @@ import io
 import re
 import logging
 from PIL import Image, ImageDraw, ImageFont, ImageOps
-from telegram import BotCommand, BotCommandScopeDefault, BotCommandScopeAllPrivateChats, BotCommandScopeAllGroupChats, InputSticker
+from telegram import InputSticker
 from telegram.ext import CommandHandler
 
 log = logging.getLogger("disha.stickers")
@@ -163,7 +163,13 @@ def render_quote_sticker(text, sender_name, avatar_bytes=None):
     avatar.putalpha(avatar_mask)
     card.alpha_composite(avatar, (50, 48))
 
-    name_font = _font(29)
+    name_font_size = 29
+    while name_font_size > 18:
+        name_font = _font(name_font_size)
+        if d.textbbox((0, 0), sender_name, font=name_font)[2] <= 300:
+            break
+        name_font_size -= 2
+    name_font = _font(name_font_size)
     name_x, name_y = 155, 62
     d.text((name_x, name_y), sender_name, font=name_font, fill=(255, 255, 255, 255))
     d.rounded_rectangle((155, 108, 420, 114), radius=3, fill=(239, 105, 170, 255))
@@ -257,6 +263,8 @@ async def q_command(update, context):
             saved = await _save_to_personal_pack(context, user, sent.sticker)
             if saved and saved.get("needs_start"):
                 await msg.reply_text("Sticker ban gaya! Pack save karne ke liye Disha PM mein /start bhejo, phir /own use karo.")
+            elif saved and saved.get("limit_reached"):
+                await msg.reply_text("Tumhara Static Pack Telegram ki 120-sticker limit tak pahunch gaya hai.")
             elif saved:
                 await msg.reply_text(
                     f"✅ Quote sticker saved to your Static pack #{saved['count']}\\n{saved['url']}",
@@ -309,6 +317,8 @@ async def q_command(update, context):
         saved = await _save_to_personal_pack(context, user, sent.sticker)
         if saved and saved.get("needs_start"):
             await msg.reply_text("Sticker ban gaya! Pack save karne ke liye Disha PM mein /start bhejo, phir /own use karo.")
+        elif saved and saved.get("limit_reached"):
+            await msg.reply_text("Tumhara Static Pack Telegram ki 120-sticker limit tak pahunch gaya hai.")
         elif saved:
             await msg.reply_text(
                 f"✅ Sticker saved to your Static pack #{saved['count']}\\n{saved['url']}",
@@ -330,8 +340,16 @@ async def _source_sticker(msg):
 
 async def _photo_to_webp(context, source, rounded=False):
     file = await context.bot.get_file(source.file_id)
+    if getattr(file, "file_size", None) and file.file_size > 10 * 1024 * 1024:
+        raise ValueError("Image exceeds the 10 MB processing limit")
     raw = await file.download_as_bytearray()
-    im = Image.open(io.BytesIO(raw)).convert("RGBA")
+    if len(raw) > 10 * 1024 * 1024:
+        raise ValueError("Image exceeds the 10 MB processing limit")
+    with Image.open(io.BytesIO(raw)) as source_image:
+        if source_image.width * source_image.height > 25_000_000:
+            raise ValueError("Image dimensions exceed the processing limit")
+        source_image.load()
+        im = source_image.convert("RGBA")
     im.thumbnail((512, 512), Image.Resampling.LANCZOS)
     canvas = Image.new("RGBA", (512, 512), (0, 0, 0, 0))
     canvas.alpha_composite(im, ((512-im.width)//2, (512-im.height)//2))
@@ -401,10 +419,12 @@ async def kang_command(update, context):
     saved = await _save_to_personal_pack(context, user, src)
     if saved and saved.get("needs_start"):
         await msg.reply_text("Pack save ke liye Disha ko private chat mein open karke /start bhejo, phir /own retry karo.")
+    elif saved and saved.get("limit_reached"):
+        await msg.reply_text("Tumhara Static Pack Telegram ki 120-sticker limit tak pahunch gaya hai.")
     elif saved:
         await msg.reply_text(f"✅ Sticker saved to your Static pack #{saved['count']}\\n{saved['url']}", disable_web_page_preview=True)
     else:
-        await msg.reply_text("Pack update nahi ho paaya. Abhi static stickers hi supported hain; phir retry karo.")
+        await msg.reply_text("Pack update nahi ho paaya. Animated/video stickers abhi supported nahi hain; static sticker try karo.")
 
 
 async def pack_command(update, context):
