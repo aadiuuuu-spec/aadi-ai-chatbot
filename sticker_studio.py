@@ -17,24 +17,38 @@ COLORS = {
 DEFAULT_COLORS = [(94, 82, 220), (236, 92, 150)]
 
 
-def _font(size):
-    candidates = (
+def _font(size, sample=""):
+    devanagari = any("\u0900" <= char <= "\u097f" for char in sample)
+    cjk = any(
+        "\u2e80" <= char <= "\u9fff" or "\uf900" <= char <= "\ufaff"
+        for char in sample
+    )
+    if devanagari:
+        candidates = (
+            "/usr/share/fonts/truetype/noto/NotoSansDevanagari-Bold.ttf",
+            "/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf",
+            "NotoSansDevanagari-Bold.ttf",
+            "NotoSansDevanagari-Regular.ttf",
+        )
+    elif cjk:
+        candidates = (
+            "/usr/share/fonts/truetype/noto/NotoSansCJK-Bold.ttc",
+            "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc",
+            "/usr/share/fonts/truetype/noto/NotoSansJP-Bold.otf",
+            "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc",
+            "NotoSansCJK-Regular.ttc",
+        )
+    else:
+        candidates = ()
+    candidates += (
         "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
-        "/usr/share/fonts/truetype/noto/NotoSansCJK-Bold.ttc",
-        "/usr/share/fonts/truetype/noto/NotoSansDevanagari-Bold.ttf",
-        "/usr/share/fonts/truetype/noto/NotoSansJP-Bold.otf",
-        "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc",
         "DejaVuSans-Bold.ttf",
-        "NotoSansCJK-Regular.ttc",
-        "/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf",
-        "/usr/share/fonts/truetype/noto/NotoSansJP-Regular.otf",
     )
     for name in candidates:
         try:
             return ImageFont.truetype(name, size)
         except (OSError, ValueError):
             continue
-    # Pillow's scalable default avoids silently dropping to a tiny bitmap font.
     try:
         return ImageFont.load_default(size=size)
     except TypeError as exc:
@@ -149,11 +163,11 @@ def render_quote_sticker(text, sender_name, avatar_bytes=None, photo_bytes=None,
     canvas.alpha_composite(avatar, (38, 34))
 
     draw = ImageDraw.Draw(canvas)
-    name_font = _font(27)
+    name_font = _font(27, sender_name)
     while draw.textbbox((0, 0), sender_name, font=name_font)[2] > 390:
         if getattr(name_font, "size", 28) <= 20:
             break
-        name_font = _font(max(20, name_font.size - 2))
+        name_font = _font(max(20, name_font.size - 2), sender_name)
     draw.text((126, 53), sender_name, font=name_font, fill=(246, 247, 250, 255))
     draw.text((126, 88), "Telegram message", font=_font(17), fill=(151, 160, 175, 255))
 
@@ -162,7 +176,7 @@ def render_quote_sticker(text, sender_name, avatar_bytes=None, photo_bytes=None,
         preview_box = (36, y, 476, y + 58)
         draw.rounded_rectangle(preview_box, radius=14, fill=(43, 48, 60, 255))
         draw.rounded_rectangle((36, y, 41, y + 58), radius=2, fill=(129, 145, 170, 255))
-        preview_font = _font(19)
+        preview_font = _font(19, preview)
         preview_lines = _wrap(draw, preview, preview_font, 410)[:2]
         for i, line in enumerate(preview_lines):
             draw.text((54, y + 9 + i * 22), line, font=preview_font, fill=(190, 198, 211, 255))
@@ -191,14 +205,14 @@ def render_quote_sticker(text, sender_name, avatar_bytes=None, photo_bytes=None,
     body_font_size = 34
     body_lines = []
     while body_font_size >= 28:
-        body_font = _font(body_font_size)
+        body_font = _font(body_font_size, body)
         body_lines = _wrap(draw, body, body_font, 420)
         line_height = max(32, body_font_size + 7)
         if len(body_lines) <= max_lines and len(body_lines) * line_height <= available_h:
             break
         body_font_size -= 2
     body_font_size = max(28, body_font_size)
-    body_font = _font(body_font_size)
+    body_font = _font(body_font_size, body)
     body_lines = _wrap(draw, body, body_font, 420)
     line_height = max(34, body_font_size + 7)
     max_visible = min(12, max(1, available_h // line_height))
