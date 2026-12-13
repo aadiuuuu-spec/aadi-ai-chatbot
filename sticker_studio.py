@@ -314,3 +314,178 @@ async def q_command(update, context):
         log.exception("Quick sticker generation failed")
         await msg.reply_text("Sticker create nahi ho paaya. Thoda chhota text try karo.")
 
+
+
+async def _source_sticker(msg):
+    if msg.reply_to_message and msg.reply_to_message.photo: return msg.reply_to_message.photo[-1]
+    if msg.photo: return msg.photo[-1]
+    return None
+
+
+async def _photo_to_webp(context, source, rounded=False):
+    file = await context.bot.get_file(source.file_id)
+    raw = await file.download_as_bytearray()
+    im = Image.open(io.BytesIO(raw)).convert("RGBA")
+    im.thumbnail((512, 512), Image.Resampling.LANCZOS)
+    canvas = Image.new("RGBA", (512, 512), (0, 0, 0, 0))
+    canvas.alpha_composite(im, ((512-im.width)//2, (512-im.height)//2))
+    if rounded:
+        mask = Image.new("L", (512, 512), 0)
+        ImageDraw.Draw(mask).rounded_rectangle((8, 8, 504, 504), radius=120, fill=255)
+        canvas.putalpha(mask)
+    out = io.BytesIO(); canvas.save(out, "WEBP", quality=88, method=6)
+    data = out.getvalue()
+    if len(data) > 512*1024:
+        out = io.BytesIO(); canvas.save(out, "WEBP", quality=72, method=4); data = out.getvalue()
+    return data
+
+
+async def sticker_command(update, context):
+    msg = update.effective_message
+    source = await _source_sticker(msg)
+    if not source: return await msg.reply_text("Photo par reply karke /sticker bhejo.")
+    try:
+        data = await _photo_to_webp(context, source)
+        sent = await msg.reply_sticker(data, emoji="✨")
+        saved = await _save_to_personal_pack(context, update.effective_user, sent.sticker)
+        if saved: await msg.reply_text(f"✅ Sticker saved to your Static pack #{saved['count']}\\n{saved['url']}", disable_web_page_preview=True)
+        else: await msg.reply_text("Sticker ban gaya, lekin auto-save nahi hua. Sticker par reply karke /own bhejo.")
+    except Exception:
+        log.exception("Photo-to-sticker conversion failed")
+        await msg.reply_text("Is media ko sticker mein convert nahi kar paayi. Ek normal photo try karo.")
+
+
+def _pack_name(user_id, bot_username):
+    suffix = re.sub(r"[^A-Za-z0-9_]", "", (bot_username or "DishaBot").lstrip("@")) or "DishaBot"
+    prefix = f"Disha_{user_id}"
+    return f"{prefix}_by_{suffix}"[:64]
+
+
+async def _save_to_personal_pack(context, user, sticker):
+    if not sticker or getattr(sticker, "is_video", False) or getattr(sticker, "is_animated", False): return None
+    bot_info = await context.bot.get_me()
+    name = _pack_name(user.id, bot_info.username)
+    title = f"{(user.first_name or 'User')[:42]}'s Disha Stickers"
+    item = InputSticker(sticker=sticker.file_id, emoji_list=[getattr(sticker, "emoji", None) or "✨"], format="static")
+    try:
+        try: pack = await context.bot.get_sticker_set(name)
+        except Exception:
+            await context.bot.create_new_sticker_set(user_id=user.id, name=name, title=title[:64], stickers=[item], sticker_type="regular")
+            pack = await context.bot.get_sticker_set(name)
+            return {"count": len(pack.stickers), "url": f"https://t.me/addstickers/{name}"}
+        await context.bot.add_sticker_to_set(user_id=user.id, name=name, sticker=item)
+        pack = await context.bot.get_sticker_set(name)
+        return {"count": len(pack.stickers), "url": f"https://t.me/addstickers/{name}"}
+    except Exception as exc:
+        if "PEER_ID_INVALID" in str(exc).upper():
+            log.info("Sticker pack owner has not opened the bot in a private chat yet.")
+            return {"needs_start": True}
+        log.exception("Could not save sticker to personal pack")
+        return None
+
+
+async def kang_command(update, context):
+    msg, user = update.effective_message, update.effective_user
+    src = msg.reply_to_message.sticker if msg.reply_to_message else None
+    if not src: return await msg.reply_text("Jis sticker ko save karna hai us par reply karke /own bhejo.")
+    saved = await _save_to_personal_pack(context, user, src)
+    if saved: await msg.reply_text(f"✅ Sticker saved to your Static pack #{saved['count']}\\n{saved['url']}", disable_web_page_preview=True)
+    else: await msg.reply_text("Pack update nahi ho paaya. Abhi static stickers hi supported hain; phir retry karo.")
+
+
+async def pack_command(update, context):
+    user = update.effective_user
+    bot_info = await context.bot.get_me()
+    name = _pack_name(user.id, bot_info.username)
+    try:
+        pack = await context.bot.get_sticker_set(name)
+        await update.effective_message.reply_text(
+            f"📦 <b>YOUR STICKER PACK</b>\n{len(pack.stickers)} stickers\nhttps://t.me/addstickers/{name}",
+            parse_mode="HTML", disable_web_page_preview=True
+        )
+    except Exception:
+        await update.effective_message.reply_text("Abhi tumhara pack nahi bana. Kisi sticker par reply karke /own use karo.")
+
+
+async def delsticker_command(update, context):
+    msg = update.effective_message
+    user = update.effective_user
+    src = msg.reply_to_message.sticker if msg.reply_to_message else None
+    if not src:
+        return await msg.reply_text("Pack se remove karne wale sticker par reply karke /delsticker bhejo.")
+    bot_info = await context.bot.get_me()
+    name = _pack_name(user.id, bot_info.username)
+    try:
+        if getattr(src, "set_name", None) != name:
+            return await msg.reply_text("Ye sticker tumhare Disha personal pack ka nahi hai.")
+        await context.bot.delete_sticker_from_set(src.file_id)
+        await msg.reply_text("🗑️ Sticker pack se remove kar diya.")
+    except Exception:
+        log.exception("Sticker pack delete failed")
+        await msg.reply_text("Sticker remove nahi hua. Ye sticker tumhare Disha pack ka hona chahiye.")
+
+
+async def sticker_help(update, context):
+    await update.effective_message.reply_text(
+        "🎨 <b>DISHA STICKER STUDIO</b>\n"
+        "━━━━━━━━━━━━━━━━━━\n"
+        "<b>💬 USER QUOTE STICKER</b>\n"
+        "<code>Reply to a user's message → /q r</code>\n"
+        "User ki profile photo, display name aur replied message ek rounded quote sticker mein aayega.\n"
+        "Profile photo available na ho toh initials show honge.\n\n"
+        "<b>✨ TEXT STICKERS</b>\n"
+        "<code>/q Hello</code> — gradient text sticker\n"
+        "<code>/q red Hello</code> — red colour\n"
+        "<code>/q blue Hello</code> — blue colour\n"
+        "<code>/q green Hello</code> — green colour\n"
+        "<code>/q pink Hello</code> — pink colour\n"
+        "<code>/q red,blue,green Hello</code> — multi-colour gradient\n"
+        "<code>Reply to text → /q</code> — replied text sticker\n"
+        "<code>Reply to photo → /q</code> — photo sticker\n\n"
+        "<b>📦 PERSONAL STICKER PACK</b>\n"
+        "<code>/own</code> — reply to any static sticker to save it\n"
+        "<code>/pack</code> — get your pack link\n"
+        "<code>/delsticker</code> — remove a sticker from your own pack\n"
+        "<code>/kang</code> and <code>/addsticker</code> — aliases for /own\n\n"
+        "<b>⚠️ FIRST-TIME SETUP</b>\n"
+        "Pack auto-save ke liye pehle Disha ko private chat mein open karke <code>/start</code> bhejo.\n"
+        "Personal packs currently support static stickers only; animated/video stickers supported nahi hain.\n"
+        "Use <code>/stickerhelp</code> to open this guide again.",
+        parse_mode="HTML", disable_web_page_preview=True
+    )
+
+
+async def install_sticker_studio(application):
+    """Register handlers and publish a separate, discoverable Sticker Studio command box."""
+    handlers = {
+        "q": q_command,
+        "sticker": sticker_command,
+        "kang": kang_command,
+        "own": kang_command,
+        "addsticker": kang_command,
+        "pack": pack_command,
+        "delsticker": delsticker_command,
+        "stickerhelp": sticker_help,
+    }
+    for name, callback in handlers.items():
+        application.add_handler(CommandHandler(name, callback))
+    try:
+        additions = [
+            BotCommand("q", "create a text sticker"),
+            BotCommand("sticker", "convert a replied photo to a sticker"),
+            BotCommand("kang", "save a static sticker to your pack"),
+            BotCommand("own", "save replied sticker to your personal pack"),
+            BotCommand("addsticker", "add a static sticker to your pack"),
+            BotCommand("pack", "open your personal sticker pack"),
+            BotCommand("delsticker", "remove a sticker from your pack"),
+            BotCommand("stickerhelp", "open the Sticker Studio help box"),
+        ]
+        for scope in (BotCommandScopeDefault(), BotCommandScopeAllPrivateChats(), BotCommandScopeAllGroupChats()):
+            existing = await application.bot.get_my_commands(scope=scope)
+            known = {command.command for command in existing}
+            await application.bot.set_my_commands(
+                list(existing) + [item for item in additions if item.command not in known],
+                scope=scope,
+            )
+    except Exception:
+        log.exception("Could not publish Sticker Studio commands")
