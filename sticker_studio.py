@@ -249,17 +249,26 @@ async def _photo_to_webp(context, source, rounded=False):
 async def sticker_command(update, context):
     msg = update.effective_message
     source = await _source_sticker(msg)
-    if not source: return await msg.reply_text("Photo par reply karke /sticker bhejo.")
+    if not source:
+        return await msg.reply_text("Photo par reply karke /sticker bhejo.")
     try:
         data = await _photo_to_webp(context, source)
         sent = await msg.reply_sticker(data, emoji="✨")
         saved = await _save_to_personal_pack(context, update.effective_user, sent.sticker)
         if saved and saved.get("needs_start"):
-            await msg.reply_text("Sticker ban gaya! Pack save karne ke liye Disha PM mein /start bhejo, phir /own use karo.")
-        elif saved:
-            await msg.reply_text(f"✅ Sticker saved to your Static pack #{saved['count']}\n{saved['url']}", disable_web_page_preview=True)
+            url = saved["private_url"]
+            await msg.reply_text(
+                sticker_messages.needs_private_start(url)[0],
+                reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("OPEN DISHA", url=url)]]),
+            )
+        elif saved and saved.get("url"):
+            await msg.reply_text(
+                _saved_pack_text(saved["count"], saved.get("created", False)),
+                reply_markup=_pack_button(saved["url"]),
+                disable_web_page_preview=True,
+            )
         else:
-            await msg.reply_text("Sticker ban gaya, lekin pack save nahi hua. Disha PM mein /start karke /own retry karo.")
+            await msg.reply_text("Sticker ban gaya, lekin pack save nahi hua. /pack se status check karo aur /own retry karo.")
     except Exception:
         log.exception("Photo-to-sticker conversion failed")
         await msg.reply_text("Is media ko sticker mein convert nahi kar paayi. Ek normal photo try karo.")
@@ -311,14 +320,23 @@ async def _save_to_personal_pack(context, user, sticker):
 async def kang_command(update, context):
     msg, user = update.effective_message, update.effective_user
     src = msg.reply_to_message.sticker if msg.reply_to_message else None
-    if not src: return await msg.reply_text("Jis sticker ko save karna hai us par reply karke /own bhejo.")
+    if not src:
+        return await msg.reply_text("Jis sticker ko save karna hai us par reply karke /own bhejo.")
     saved = await _save_to_personal_pack(context, user, src)
     if saved and saved.get("needs_start"):
-        await msg.reply_text(sticker_messages.needs_private_start(saved["private_url"])[0], reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("OPEN DISHA", url=saved["private_url"])] ]))
+        url = saved["private_url"]
+        await msg.reply_text(
+            sticker_messages.needs_private_start(url)[0],
+            reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("OPEN DISHA", url=url)]]),
+        )
     elif saved and saved.get("limit_reached"):
         await msg.reply_text("Tumhara Static Pack Telegram ki 120-sticker limit tak pahunch gaya hai.")
-    elif saved:
-        await msg.reply_text(f"✅ Sticker saved to your Static pack #{saved['count']}\n{saved['url']}", disable_web_page_preview=True)
+    elif saved and saved.get("url"):
+        await msg.reply_text(
+            _saved_pack_text(saved["count"], saved.get("created", False)),
+            reply_markup=_pack_button(saved["url"]),
+            disable_web_page_preview=True,
+        )
     else:
         await msg.reply_text("Pack update nahi ho paaya. Animated/video stickers abhi supported nahi hain; static sticker try karo.")
 
