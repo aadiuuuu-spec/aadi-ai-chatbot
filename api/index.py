@@ -12,6 +12,7 @@ from bot import (
     send_auto_number_games,
     set_disha_commands,
 )
+from sticker_studio import install_sticker_studio
 
 # Avoid logging Telegram API request URLs, which contain the bot token.
 logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -30,6 +31,7 @@ async def get_telegram_app():
                 telegram_app = build_application()
                 await telegram_app.initialize()
                 await set_disha_commands(telegram_app)
+                await install_sticker_studio(telegram_app)
                 await telegram_app.start()
     return telegram_app
 
