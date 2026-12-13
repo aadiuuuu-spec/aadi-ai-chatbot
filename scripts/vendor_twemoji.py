@@ -41,8 +41,16 @@ EMOJIS = """
 """.split()
 
 def filename(emoji: str) -> str:
+    """Return the renderer's canonical filename (variation selectors omitted)."""
     points = [f"{ord(ch):x}" for ch in emoji if ord(ch) not in (0xFE0E, 0xFE0F)]
     return "-".join(points) + ".png"
+
+
+def source_filenames(emoji: str) -> list[str]:
+    """Try Twemoji's exact sequence first, then its variation-selector-free form."""
+    exact = "-".join(f"{ord(ch):x}" for ch in emoji if ord(ch) != 0xFE0E) + ".png"
+    canonical = filename(emoji)
+    return list(dict.fromkeys((exact, canonical)))
 
 FONT_URL = "https://raw.githubusercontent.com/notofonts/noto-fonts/main/hinted/ttf/NotoSans/NotoSans-Regular.ttf"
 FONT_OUT = ROOT / "assets" / "fonts" / "NotoSans-Regular.ttf"
@@ -84,13 +92,25 @@ def main() -> int:
         name = filename(emoji)
         target = OUT / name
         if not target.exists():
-            url = f"{BASE}/{name}"
+            errors = []
+            raw = None
+            for source_name in source_filenames(emoji):
+                url = f"{BASE}/{source_name}"
+                try:
+                    request = urllib.request.Request(
+                        url, headers={"User-Agent": "Disha-Sticker-Studio/1.0"}
+                    )
+                    with urllib.request.urlopen(request, timeout=20) as response:
+                        raw = response.read(512 * 1024 + 1)
+                    if len(raw) > 512 * 1024:
+                        raise ValueError("source PNG too large")
+                    break
+                except Exception as exc:
+                    errors.append(f"{source_name}: {exc}")
+            if raw is None:
+                failed.append((emoji, name, "; ".join(errors)))
+                continue
             try:
-                request = urllib.request.Request(url, headers={"User-Agent": "Disha-Sticker-Studio/1.0"})
-                with urllib.request.urlopen(request, timeout=20) as response:
-                    raw = response.read(512 * 1024 + 1)
-                if len(raw) > 512 * 1024:
-                    raise ValueError("source PNG too large")
                 with Image.open(io.BytesIO(raw)) as source:
                     source.load()
                     if source.format != "PNG":
