@@ -373,7 +373,7 @@ async def sticker_command(update, context):
         if saved and saved.get("needs_start"):
             await msg.reply_text("Sticker ban gaya! Pack save karne ke liye Disha PM mein /start bhejo, phir /own use karo.")
         elif saved:
-            await msg.reply_text(f"✅ Sticker saved to your Static pack #{saved['count']}\\n{saved['url']}", disable_web_page_preview=True)
+            await msg.reply_text(f"✅ Sticker saved to your Static pack #{saved['count']}\n{saved['url']}", disable_web_page_preview=True)
         else:
             await msg.reply_text("Sticker ban gaya, lekin pack save nahi hua. Disha PM mein /start karke /own retry karo.")
     except Exception:
@@ -420,7 +420,7 @@ async def kang_command(update, context):
     elif saved and saved.get("limit_reached"):
         await msg.reply_text("Tumhara Static Pack Telegram ki 120-sticker limit tak pahunch gaya hai.")
     elif saved:
-        await msg.reply_text(f"✅ Sticker saved to your Static pack #{saved['count']}\\n{saved['url']}", disable_web_page_preview=True)
+        await msg.reply_text(f"✅ Sticker saved to your Static pack #{saved['count']}\n{saved['url']}", disable_web_page_preview=True)
     else:
         await msg.reply_text("Pack update nahi ho paaya. Animated/video stickers abhi supported nahi hain; static sticker try karo.")
 
