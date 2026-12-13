@@ -54,6 +54,25 @@ def source_filenames(emoji: str) -> list[str]:
 
 FONT_URL = "https://raw.githubusercontent.com/notofonts/noto-fonts/main/hinted/ttf/NotoSans/NotoSans-Regular.ttf"
 FONT_OUT = ROOT / "assets" / "fonts" / "NotoSans-Regular.ttf"
+DEVANAGARI_FONT_URL = "https://raw.githubusercontent.com/notofonts/noto-fonts/main/hinted/ttf/NotoSansDevanagari/NotoSansDevanagari-Regular.ttf"
+DEVANAGARI_FONT_OUT = ROOT / "assets" / "fonts" / "NotoSansDevanagari-Regular.ttf"
+
+
+def _download_devanagari_font() -> None:
+    DEVANAGARI_FONT_OUT.parent.mkdir(parents=True, exist_ok=True)
+    if DEVANAGARI_FONT_OUT.exists() and DEVANAGARI_FONT_OUT.stat().st_size > 100_000:
+        return
+    request = urllib.request.Request(
+        DEVANAGARI_FONT_URL, headers={"User-Agent": "Disha-Sticker-Studio/1.0"}
+    )
+    with urllib.request.urlopen(request, timeout=30) as response:
+        raw = response.read(2 * 1024 * 1024 + 1)
+    if len(raw) > 2 * 1024 * 1024 or len(raw) < 100_000:
+        raise ValueError("Downloaded Noto Sans Devanagari font has an unexpected size")
+    if raw[:4] not in (b"\x00\x01\x00\x00", b"OTTO"):
+        raise ValueError("Downloaded Devanagari file is not a valid TTF/OTF font")
+    DEVANAGARI_FONT_OUT.write_bytes(raw)
+    print(f"Bundled Noto Sans Devanagari ({len(raw):,} bytes)")
 
 
 def _download_font() -> None:
@@ -83,6 +102,7 @@ PRIORITY_EMOJIS = """
 def main() -> int:
     OUT.mkdir(parents=True, exist_ok=True)
     _download_font()
+    _download_devanagari_font()
     unique = list(dict.fromkeys(PRIORITY_EMOJIS + EMOJIS))
     if len(unique) < 700:
         raise SystemExit(f"Emoji manifest unexpectedly incomplete: only {len(unique)} unique entries")
