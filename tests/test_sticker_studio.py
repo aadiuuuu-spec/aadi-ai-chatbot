@@ -23,6 +23,9 @@ from sticker_studio import (
     render_quote_sticker,
     render_text_sticker,
     MissingGlyphError,
+    q_command,
+    register_sticker_studio_handlers,
+    is_private_stickerpack_start,
 )
 
 
@@ -181,3 +184,51 @@ def test_quote_sticker_truncates_long_text_with_ellipsis():
         "Long text sender"
     ))
     assert image.size == (512, 512)
+
+
+
+def test_registers_all_eight_sticker_studio_commands():
+    class FakeApplication:
+        def __init__(self):
+            self.handlers = []
+
+        def add_handler(self, handler):
+            self.handlers.append(handler)
+
+    app = FakeApplication()
+    register_sticker_studio_handlers(app)
+    commands = {name for handler in app.handlers for name in handler.commands}
+    assert commands == {"q", "sticker", "kang", "own", "addsticker", "pack", "delsticker", "stickerhelp"}
+
+
+def test_private_stickerpack_deep_link_is_scoped_to_private_chat():
+    assert is_private_stickerpack_start(["stickerpack"], "private") is True
+    assert is_private_stickerpack_start(["stickerpack"], "group") is False
+    assert is_private_stickerpack_start(["other"], "private") is False
+    assert is_private_stickerpack_start([], "private") is False
+
+
+@pytest.mark.asyncio
+async def test_q_command_returns_clear_hindi_unsupported_message():
+    from types import SimpleNamespace
+
+    class FakeMessage:
+        reply_to_message = None
+
+        def __init__(self):
+            self.responses = []
+
+        async def reply_text(self, text, **kwargs):
+            self.responses.append((text, kwargs))
+
+    class FakeBot:
+        async def get_user_profile_photos(self, user_id, limit):
+            return SimpleNamespace(total_count=0, photos=[])
+
+    msg = FakeMessage()
+    user = SimpleNamespace(id=42, full_name="Test User", first_name="Test")
+    update = SimpleNamespace(effective_message=msg, effective_user=user)
+    context = SimpleNamespace(args=["नमस्ते"], bot=FakeBot())
+    await q_command(update, context)
+    assert msg.responses
+    assert "is text ka font abhi supported nahi hai" in msg.responses[0][0]
