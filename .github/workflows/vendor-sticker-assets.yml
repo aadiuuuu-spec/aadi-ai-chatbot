@@ -1,0 +1,42 @@
+name: vendor-sticker-assets
+
+on:
+  push:
+    branches: [design/sticker-studio-batch-1]
+    paths:
+      - "scripts/vendor_twemoji.py"
+      - ".github/workflows/vendor-sticker-assets.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sticker-assets-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  vendor-assets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install image tooling
+        run: python -m pip install --disable-pip-version-check Pillow
+      - name: Download and validate Noto Sans and Twemoji
+        run: python scripts/vendor_twemoji.py
+      - name: Commit generated offline assets
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add assets/emoji assets/fonts/NotoSans-Regular.ttf
+          if git diff --cached --quiet; then
+            echo "Sticker assets are already up to date."
+          else
+            git commit -m "Add offline Noto Sans and Twemoji assets"
+            git push
+          fi
