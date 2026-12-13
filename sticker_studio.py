@@ -2,9 +2,11 @@
 import io
 import re
 import logging
+import time
+import uuid
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 from telegram import InputSticker, InlineKeyboardButton, InlineKeyboardMarkup
-from telegram.ext import CommandHandler
+from telegram.ext import CommandHandler, CallbackQueryHandler, MessageHandler, filters
 
 log = logging.getLogger("disha.stickers")
 
@@ -95,9 +97,255 @@ def _pack_full(exc):
     )
 
 
-async def _make_quote_sticker(context, replied, requester=None, plain_text=None, bubble_color=None, gradient_colors=None):
+
+def _db(context):
+    factory = context.application.bot_data.get("db_conn")
+    return factory() if factory else None
+
+
+def _setting(context, chat_id, key, default=None):
+    connection = _db(context)
+    if connection is None:
+        return default
+    with connection as c:
+        row = c.execute("SELECT setting_value FROM quote_settings WHERE chat_id=? AND setting_key=?",
+                        (chat_id, key)).fetchone()
+    return row["setting_value"] if row else default
+
+
+def _set_setting(context, chat_id, key, value):
+    connection = _db(context)
+    if connection is None:
+        return False
+    with connection as c:
+        c.execute("INSERT INTO quote_settings(chat_id,setting_key,setting_value) VALUES(?,?,?) "
+                  "ON CONFLICT(chat_id,setting_key) DO UPDATE SET setting_value=excluded.setting_value",
+                  (chat_id, key, str(value)))
+    return True
+
+
+def _privacy_hidden(context, user_id):
+    connection = _db(context)
+    if connection is None:
+        return False
+    with connection as c:
+        row = c.execute("SELECT hidden FROM quote_privacy WHERE user_id=?", (user_id,)).fetchone()
+    return bool(row and row["hidden"])
+
+
+def _save_quote(context, chat_id, message_id, author_id, author_name, quote_text, sticker_file_id):
+    connection = _db(context)
+    if connection is None:
+        return None
+    quote_id = uuid.uuid4().hex[:10]
+    with connection as c:
+        c.execute("INSERT INTO quote_stickers(id,chat_id,message_id,author_id,author_name,quote_text,"
+                  "sticker_file_id,created_at,rating_sum,rating_count) VALUES(?,?,?,?,?,?,?,?,0,0)",
+                  (quote_id, chat_id, message_id, author_id, author_name, quote_text,
+                   sticker_file_id, time.time()))
+    return quote_id
+
+
+def _rating_keyboard(quote_id):
+    return InlineKeyboardMarkup([[
+        InlineKeyboardButton(f"{score} ⭐", callback_data=f"qrate:{quote_id}:{score}")
+        for score in range(1, 6)
+    ]])
+
+
+async def _is_chat_admin(context, chat_id, user_id):
+    if chat_id > 0:
+        return True
+    try:
+        member = await context.bot.get_chat_member(chat_id, user_id)
+        return member.status in ("administrator", "creator")
+    except Exception:
+        return False
+
+
+async def qcolor_command(update, context):
+    msg, chat, user = update.effective_message, update.effective_chat, update.effective_user
+    current = _setting(context, chat.id, "color", "black")
+    if not context.args:
+        return await msg.reply_text(
+            f"QUOTE COLOUR\\nCurrent: {current}\\nAvailable: {', '.join(sorted(COLORS))}\\n"
+            "Use /qcolor blue or /qcolor default."
+        )
+    value = context.args[0].lower()
+    if value == "default":
+        value = "black"
+    if value not in COLORS:
+        return await msg.reply_text("Unknown colour. Choose: " + ", ".join(sorted(COLORS)))
+    if not await _is_chat_admin(context, chat.id, user.id):
+        return await msg.reply_text("Only group admins can change the default quote colour.")
+    _set_setting(context, chat.id, "color", value)
+    await msg.reply_text(f"Default quote colour set to {value}.")
+
+
+async def qemoji_command(update, context):
+    msg, chat = update.effective_message, update.effective_chat
+    current = _setting(context, chat.id, "emoji", "💬")
+    if not context.args:
+        return await msg.reply_text(f"Current sticker emoji: {current}\\nUse /qemoji ✨ to change it.")
+    emoji = context.args[0].strip()
+    if len(emoji) > 8 or any(ch.isspace() for ch in emoji):
+        return await msg.reply_text("Send one emoji only. Example: /qemoji ✨")
+    _set_setting(context, chat.id, "emoji", emoji)
+    await msg.reply_text(f"Quote sticker emoji changed to {emoji}.")
+
+
+async def qb_command(update, context):
+    msg = update.effective_message
+    if context.args and context.args[0].lower() not in {"twemoji", "telegram"}:
+        return await msg.reply_text("Only the bundled Twemoji artwork is available in this build.")
+    await msg.reply_text("Emoji artwork: Twemoji. Other emoji brands are not bundled yet.")
+
+
+async def qrate_command(update, context):
+    msg, chat, user = update.effective_message, update.effective_chat, update.effective_user
+    current = _setting(context, chat.id, "rating", "off")
+    if not context.args:
+        return await msg.reply_text(f"Quote ratings are {current}. Use /qrate on or /qrate off.")
+    value = context.args[0].lower()
+    if value not in {"on", "off"}:
+        return await msg.reply_text("Use /qrate on or /qrate off.")
+    if not await _is_chat_admin(context, chat.id, user.id):
+        return await msg.reply_text("Only group admins can change quote ratings.")
+    _set_setting(context, chat.id, "rating", value)
+    await msg.reply_text(f"Quote ratings turned {value}.")
+
+
+async def privacy_command(update, context):
+    user = update.effective_user
+    connection = _db(context)
+    if connection is None:
+        return await update.effective_message.reply_text("Privacy settings are temporarily unavailable.")
+    with connection as c:
+        row = c.execute("SELECT hidden FROM quote_privacy WHERE user_id=?", (user.id,)).fetchone()
+        hidden = not bool(row and row["hidden"])
+        c.execute("INSERT INTO quote_privacy(user_id,hidden) VALUES(?,?) "
+                  "ON CONFLICT(user_id) DO UPDATE SET hidden=excluded.hidden",
+                  (user.id, int(hidden)))
+    await update.effective_message.reply_text(
+        "Your quote privacy is " + ("on. Your name and photo will be hidden in new quotes."
+                                   if hidden else "off. Your name and photo may appear in new quotes.")
+    )
+
+
+async def hidden_command(update, context):
+    msg, chat, user = update.effective_message, update.effective_chat, update.effective_user
+    if chat.type not in ("group", "supergroup"):
+        return await msg.reply_text("Use /privacy in private chat to hide your own identity.")
+    if not await _is_chat_admin(context, chat.id, user.id):
+        return await msg.reply_text("Only group admins can change this setting.")
+    value = "off" if _setting(context, chat.id, "hidden", "off") == "on" else "on"
+    _set_setting(context, chat.id, "hidden", value)
+    await msg.reply_text("Group-wide anonymous quotes are now " + value + ".")
+
+
+async def qtop_command(update, context):
+    chat = update.effective_chat
+    connection = _db(context)
+    if connection is None:
+        return await update.effective_message.reply_text("Quote rankings are temporarily unavailable.")
+    with connection as c:
+        rows = c.execute(
+            "SELECT id,author_name,quote_text,rating_sum,rating_count FROM quote_stickers "
+            "WHERE chat_id=? ORDER BY CASE WHEN rating_count=0 THEN 0 "
+            "ELSE CAST(rating_sum AS REAL)/rating_count END DESC,rating_count DESC,created_at DESC LIMIT 5",
+            (chat.id,),
+        ).fetchall()
+    if not rows:
+        return await update.effective_message.reply_text("No saved quotes yet. Create one with /q rate.")
+    lines = ["TOP QUOTES"]
+    for i, row in enumerate(rows, 1):
+        avg = row["rating_sum"] / row["rating_count"] if row["rating_count"] else 0
+        snippet = (row["quote_text"] or "Media quote").replace("\\n", " ")[:90]
+        lines.append(f"{i}. {row['author_name']} — {snippet} ({avg:.1f}/5) · /q_{row['id']}")
+    await update.effective_message.reply_text("\\n".join(lines))
+
+
+async def qrand_command(update, context):
+    connection = _db(context)
+    if connection is None:
+        return await update.effective_message.reply_text("Saved quotes are temporarily unavailable.")
+    with connection as c:
+        row = c.execute("SELECT sticker_file_id FROM quote_stickers WHERE chat_id=? "
+                        "ORDER BY RANDOM() LIMIT 1", (update.effective_chat.id,)).fetchone()
+    if not row:
+        return await update.effective_message.reply_text("No saved quotes yet. Create one with /q.")
+    await update.effective_message.reply_sticker(row["sticker_file_id"])
+
+
+async def qfind_command(update, context):
+    msg, chat = update.effective_message, update.effective_chat
+    query = " ".join(context.args or []).strip()
+    if not query:
+        return await msg.reply_text("Usage: /qfind words to search")
+    connection = _db(context)
+    if connection is None:
+        return await msg.reply_text("Quote search is temporarily unavailable.")
+    pattern = "%" + query[:80] + "%"
+    with connection as c:
+        rows = c.execute("SELECT id,author_name,quote_text FROM quote_stickers WHERE chat_id=? "
+                         "AND (quote_text LIKE ? OR author_name LIKE ?) ORDER BY created_at DESC LIMIT 8",
+                         (chat.id, pattern, pattern)).fetchall()
+    if not rows:
+        return await msg.reply_text("No saved quotes matched that search.")
+    lines = ["QUOTE SEARCH"]
+    for row in rows:
+        lines.append(f"• {row['author_name']}: {(row['quote_text'] or 'Media quote')[:100]} · /q_{row['id']}")
+    await msg.reply_text("\\n".join(lines))
+
+
+async def quote_by_id(update, context):
+    msg = update.effective_message
+    match = re.search(r"/q_([a-f0-9]{10})(?:@\\w+)?", msg.text or "", re.I)
+    if not match:
+        return
+    connection = _db(context)
+    if connection is None:
+        return await msg.reply_text("Saved quotes are temporarily unavailable.")
+    with connection as c:
+        row = c.execute("SELECT sticker_file_id FROM quote_stickers WHERE id=? AND chat_id=?",
+                        (match.group(1), update.effective_chat.id)).fetchone()
+    if not row:
+        return await msg.reply_text("That quote was not found in this chat.")
+    await msg.reply_sticker(row["sticker_file_id"])
+
+
+async def quote_rating_callback(update, context):
+    query = update.callback_query
+    try:
+        _, quote_id, score_text = query.data.split(":")
+        score = int(score_text)
+        if score not in range(1, 6):
+            raise ValueError("invalid score")
+        connection = _db(context)
+        if connection is None:
+            return await query.answer("Ratings are unavailable.", show_alert=True)
+        with connection as c:
+            if not c.execute("SELECT id FROM quote_stickers WHERE id=?", (quote_id,)).fetchone():
+                return await query.answer("Quote not found.", show_alert=True)
+            c.execute("INSERT INTO quote_ratings(quote_id,user_id,rating) VALUES(?,?,?) "
+                      "ON CONFLICT(quote_id,user_id) DO UPDATE SET rating=excluded.rating",
+                      (quote_id, query.from_user.id, score))
+            totals = c.execute("SELECT COALESCE(SUM(rating),0) AS total,COUNT(*) AS amount "
+                               "FROM quote_ratings WHERE quote_id=?", (quote_id,)).fetchone()
+            c.execute("UPDATE quote_stickers SET rating_sum=?,rating_count=? WHERE id=?",
+                      (totals["total"], totals["amount"], quote_id))
+        await query.answer(f"Your rating: {score}/5")
+    except Exception:
+        log.exception("Quote rating callback failed")
+        await query.answer("Could not save your rating.", show_alert=True)
+
+async def _make_quote_sticker(context, replied, requester=None, plain_text=None, bubble_color=None, gradient_colors=None, include_reply_preview=False, hide_author=False):
     sender = replied.from_user if replied else requester
-    sender_name = getattr(sender, "full_name", None) if sender else None
+    if hide_author or (sender and _privacy_hidden(context, sender.id)):
+        sender = None
+        sender_name = "Anonymous"
+    else:
+        sender_name = getattr(sender, "full_name", None) if sender else None
     if not sender_name and replied and replied.sender_chat:
         sender_name = replied.sender_chat.title
     sender_name = sender_name or "Telegram User"
@@ -132,7 +380,7 @@ async def _make_quote_sticker(context, replied, requester=None, plain_text=None,
             raise ValueError("Could not download the replied photo") from exc
 
     reply_preview = ""
-    if replied and replied.reply_to_message:
+    if include_reply_preview and replied and replied.reply_to_message:
         quoted = replied.reply_to_message
         reply_preview = quoted.text or quoted.caption or ("Photo" if quoted.photo else "Media message")
         reply_sender = getattr(quoted.from_user, "full_name", None) if quoted.from_user else ""
@@ -146,50 +394,64 @@ async def _make_quote_sticker(context, replied, requester=None, plain_text=None,
     )
 
 
+
 async def q_command(update, context):
-    msg, user = update.effective_message, update.effective_user
-    if not msg or not user:
+    msg, user, chat = update.effective_message, update.effective_user, update.effective_chat
+    if not msg or not user or not chat:
         return
-
     replied = msg.reply_to_message
-    args = context.args or []
-    quote_mode = bool(args and args[0].lower() == "r")
-
-    if quote_mode and not replied:
-        return await msg.reply_text(
-            "Reply to a message and use /q r to create its quote sticker.",
-        )
-
-    colors, rounded, text, gradient = _color_args(args[1:] if quote_mode else args)
+    output, include_reply, rate_requested = "sticker", False, False
+    content_tokens = []
+    for token in (context.args or []):
+        low = token.lower()
+        if low == "p": output = "photo"
+        elif low == "i": output = "document"
+        elif low == "r": include_reply = True
+        elif low == "rate": rate_requested = True
+        else: content_tokens.append(token)
+    if include_reply and not replied:
+        return await msg.reply_text("Reply to a message and use /q r.")
+    colors, rounded, text, gradient = _color_args(content_tokens)
+    if not colors:
+        colors = [COLORS.get(_setting(context, chat.id, "color", "black"), COLORS["black"])]
     bubble_color = tuple(colors[0]) + (255,) if colors and not gradient else None
     gradient_colors = colors if gradient else None
-    if quote_mode:
-        target = replied
-        plain_text = None
-    elif replied and not text:
-        target = replied
-        plain_text = None
-    else:
-        target = None
-        plain_text = text
-
+    target = replied if replied and (not text or include_reply) else None
+    plain_text = text if text else None
     if target is None and not plain_text:
         return await msg.reply_text(
-            "DISHA QUOTE STICKER\n"
-            "Reply to a message and use /q or /q r.\n"
-            "Use /q Your text to create a quote card.",
+            "DISHA STICKER STUDIO\\nReply to a message with /q.\\n"
+            "Use /q Your text for a quote card.\\n"
+            "Flags: p = photo, i = document, r = reply context, rate = rating buttons."
         )
-
+    hidden = _setting(context, chat.id, "hidden", "off") == "on"
     try:
         data = await _make_quote_sticker(
-            context,
-            target,
-            requester=user,
-            plain_text=plain_text,
-            bubble_color=bubble_color,
-            gradient_colors=gradient_colors,
+            context, target, requester=user, plain_text=plain_text,
+            bubble_color=bubble_color, gradient_colors=gradient_colors,
+            include_reply_preview=include_reply, hide_author=hidden,
         )
-        sent = await msg.reply_sticker(data, emoji="💬")
+        emoji = _setting(context, chat.id, "emoji", "💬")
+        if output == "photo":
+            return await msg.reply_photo(photo=data, caption="Quote image")
+        if output == "document":
+            return await msg.reply_document(document=data, filename="quote.webp")
+        sent = await msg.reply_sticker(data, emoji=emoji)
+        privacy = bool(target and target.from_user and _privacy_hidden(context, target.from_user.id))
+        author_id = None if hidden or privacy else (
+            target.from_user.id if target and target.from_user else user.id
+        )
+        author_name = "Anonymous" if hidden or privacy else (
+            target.from_user.full_name if target and target.from_user else user.full_name
+        )
+        quote_text = _clean_quote_text(plain_text if plain_text is not None else
+                                       ((target.text or target.caption or "") if target else ""))
+        quote_id = _save_quote(
+            context, chat.id, target.message_id if target else msg.message_id,
+            author_id, author_name, quote_text, sent.sticker.file_id,
+        )
+        if quote_id and (rate_requested or _setting(context, chat.id, "rating", "off") == "on"):
+            await sent.edit_reply_markup(reply_markup=_rating_keyboard(quote_id))
         saved = await _save_to_personal_pack(context, user, sent.sticker)
         if saved and saved.get("needs_start"):
             url = saved["private_url"]
@@ -206,15 +468,12 @@ async def q_command(update, context):
                 disable_web_page_preview=True,
             )
         else:
-            await msg.reply_text("Quote sticker ban gaya! Auto-save nahi ho paaya. Sticker par reply karke /own bhejo.")
+            await msg.reply_text("Quote sticker ban gaya. Auto-save nahi hua; sticker par reply karke /own bhejo.")
     except MissingGlyphError:
         await msg.reply_text("is text ka font abhi supported nahi hai — emoji ya script abhi supported nahi hai.")
     except Exception as exc:
         log.exception("Quote sticker generation failed")
         await msg.reply_text(f"Quote sticker nahi ban paaya: {str(exc)[:180]}")
-
-
-
 
 
 async def _source_sticker(msg):
@@ -389,35 +648,29 @@ async def delsticker_command(update, context):
         await msg.reply_text("Bot ko is sticker ko remove karne ki permission nahi mili.")
 
 
+
 async def sticker_help(update, context):
-    await update.effective_message.reply_text(
-        "🎨 <b>DISHA STICKER STUDIO</b>\n"
-        "━━━━━━━━━━━━━━━━━━\n"
-        "<b>💬 USER QUOTE STICKER</b>\n"
-        "<code>Reply to a user's message → /q r</code>\n"
-        "User ki profile photo, display name aur replied message ek rounded quote sticker mein aayega.\n"
-        "Profile photo available na ho toh initials show honge.\n\n"
-        "<b>✨ TEXT STICKERS</b>\n"
-        "<code>/q Hello</code> — dark quote-card sticker\n"
-        "<code>/q red Hello</code> — solid red bubble\n"
-        "<code>/q blue Hello</code> — solid blue bubble\n"
-        "<code>/q green Hello</code> — solid green bubble\n"
-        "<code>/q pink Hello</code> — solid pink bubble\n"
-        "<code>/q gradient blue,pink Hello</code> — explicit gradient bubble\n"
-        "<code>Reply to text → /q</code> — replied text sticker\n"
-        "<code>Reply to photo → /q</code> — photo sticker\n\n"
-        "<b>📦 PERSONAL STICKER PACK</b>\n"
-        "<code>/own</code> — reply to any static sticker to save it\n"
-        "<code>/pack</code> — get your pack link\n"
-        "<code>/delsticker</code> — remove a sticker from your own pack\n"
-        "<code>/kang</code> and <code>/addsticker</code> — aliases for /own\n\n"
-        "<b>⚠️ FIRST-TIME SETUP</b>\n"
-        "Pack save ke liye group mein OPEN DISHA button dabao, private chat mein START press karo, phir command retry karo.\n"
-        "Personal packs currently support static stickers only; animated/video stickers supported nahi hain.\n"
-        "Default /q hamesha dark bubble hai. Gradient sirf explicit <code>gradient</code> option se chalega.\n\n"
-        "Use <code>/stickerhelp</code> to open this guide again.",
-        parse_mode="HTML", disable_web_page_preview=True
+    text = (
+        "✦ <b>DISHA STICKER STUDIO</b>\\n━━━━━━━━━━━━━━━━━━\\n"
+        "<b>QUOTE MAKER</b>\\n"
+        "<code>Reply → /q</code> — compact quote sticker\\n"
+        "<code>/q Your text</code> — text quote\\n"
+        "<code>/q red Your text</code> — solid colour\\n"
+        "<code>/q gradient blue,pink Your text</code> — gradient\\n"
+        "<code>/q p</code> — photo output · <code>/q i</code> — WebP document\\n"
+        "<code>/q r</code> — reply context · <code>/q rate</code> — rating buttons\\n\\n"
+        "<b>QUOTE SETTINGS</b>\\n"
+        "<code>/qcolor blue</code> · <code>/qemoji ✨</code> · <code>/qb</code>\\n"
+        "<code>/qrate on|off</code> · <code>/qtop</code> · <code>/qrand</code> · <code>/qfind words</code>\\n"
+        "<code>/privacy</code> — hide your identity · <code>/hidden</code> — anonymize group quotes\\n\\n"
+        "<b>PERSONAL STICKER PACK</b>\\n"
+        "<code>/sticker</code> — convert a replied photo\\n"
+        "<code>/own</code> or <code>/kang</code> — save a replied sticker\\n"
+        "<code>/pack</code> — open your pack · <code>/delsticker</code> — remove a sticker\\n"
+        "<code>/qs</code> add · <code>/qd</code> delete\\n\\n"
+        "<i>Multi-message history and non-Twemoji emoji brands need extra backend/assets.</i>"
     )
+    await update.effective_message.reply_text(text, parse_mode="HTML", disable_web_page_preview=True)
 
 
 def is_private_stickerpack_start(args, chat_type):
@@ -426,16 +679,19 @@ def is_private_stickerpack_start(args, chat_type):
 
 
 def register_sticker_studio_handlers(application):
-    """Register all eight Sticker Studio commands before the application starts."""
+    """Register Sticker Studio creation, packs, settings, search and ratings."""
     handlers = {
-        "q": q_command,
-        "sticker": sticker_command,
-        "kang": kang_command,
-        "own": kang_command,
-        "addsticker": kang_command,
-        "pack": pack_command,
-        "delsticker": delsticker_command,
-        "stickerhelp": sticker_help,
+        "q": q_command, "sticker": sticker_command, "kang": kang_command,
+        "own": kang_command, "addsticker": kang_command, "qs": kang_command,
+        "pack": pack_command, "delsticker": delsticker_command, "qd": delsticker_command,
+        "stickerhelp": sticker_help, "qcolor": qcolor_command, "qemoji": qemoji_command,
+        "qb": qb_command, "qrate": qrate_command, "qtop": qtop_command,
+        "qrand": qrand_command, "qfind": qfind_command,
+        "privacy": privacy_command, "hidden": hidden_command,
     }
     for name, callback in handlers.items():
         application.add_handler(CommandHandler(name, callback))
+    application.add_handler(CallbackQueryHandler(quote_rating_callback, pattern=r"^qrate:"))
+    application.add_handler(MessageHandler(
+        filters.COMMAND & filters.Regex(r"^/q_[a-f0-9]{10}(?:@\\w+)?$"), quote_by_id
+    ))
