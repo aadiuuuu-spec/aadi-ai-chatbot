@@ -75,9 +75,9 @@ PRIORITY_EMOJIS = """
 def main() -> int:
     OUT.mkdir(parents=True, exist_ok=True)
     _download_font()
-    unique = list(dict.fromkeys(PRIORITY_EMOJIS + EMOJIS))[:250]
-    if len(unique) != 250:
-        raise SystemExit(f"Expected 250 unique emoji; got {len(unique)}")
+    unique = list(dict.fromkeys(PRIORITY_EMOJIS + EMOJIS))
+    if len(unique) < 700:
+        raise SystemExit(f"Emoji manifest unexpectedly incomplete: only {len(unique)} unique entries")
     total = 0
     failed = []
     for index, emoji in enumerate(unique, 1):
