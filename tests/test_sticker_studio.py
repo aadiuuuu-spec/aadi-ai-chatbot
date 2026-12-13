@@ -159,6 +159,8 @@ def test_zwj_and_skin_tone_emoji_load_from_local_bundle(monkeypatch, tmp_path):
     _write_emoji_asset(tmp_path, "1f44d-1f3fd")
     assert renderer._emoji_png("👨‍👩‍👧‍👦").size == (64, 64)
     assert renderer._emoji_png("👍🏽").size == (64, 64)
+    image = open_webp(render_quote_sticker("👨‍👩‍👧‍👦 👍🏽", "Member"))
+    assert image.size == (512, 512)
 
 
 def test_unbundled_emoji_returns_clear_missing_glyph_error(monkeypatch, tmp_path):
