@@ -108,15 +108,38 @@ def _emoji_png(cluster):
     if key not in _EMOJI_CACHE:
         path = EMOJI_DIR / f"{key}.png"
         if not path.is_file():
-            raise MissingGlyphError(f"Emoji is not bundled: {key}")
-        try:
-            with Image.open(path) as source:
-                source.load()
-                if source.format != "PNG" or source.size != (64, 64):
-                    raise ValueError("Bundled emoji must be a 64x64 PNG")
-                _EMOJI_CACHE[key] = source.convert("RGBA")
-        except (OSError, ValueError) as exc:
-            raise MissingGlyphError(f"Bundled emoji is invalid: {key}") from exc
+            # A new Unicode emoji may not be in the curated offline Twemoji set.
+            # Keep the quote usable instead of failing the whole sticker.
+            log.warning("Emoji asset is not bundled: %s; using placeholder", key)
+            tile = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
+            placeholder = Image.new("RGBA", (56, 56), (92, 101, 116, 255))
+            ImageDraw.Draw(placeholder).rounded_rectangle((0, 0, 55, 55), radius=14, fill=(92, 101, 116, 255))
+            label_font = ImageFont.load_default(size=34)
+            label = "?"
+            box = ImageDraw.Draw(placeholder).textbbox((0, 0), label, font=label_font)
+            ImageDraw.Draw(placeholder).text(
+                ((56 - (box[2] - box[0])) / 2 - box[0],
+                 (56 - (box[3] - box[1])) / 2 - box[1]),
+                label, font=label_font, fill=(255, 255, 255, 255),
+            )
+            tile.alpha_composite(placeholder, (4, 4))
+            _EMOJI_CACHE[key] = tile
+        else:
+            try:
+                with Image.open(path) as source:
+                    source.load()
+                    if source.format != "PNG" or source.size != (64, 64):
+                        raise ValueError("Bundled emoji must be a 64x64 PNG")
+                    _EMOJI_CACHE[key] = source.convert("RGBA")
+            except (OSError, ValueError) as exc:
+                log.warning("Emoji asset is invalid: %s; using placeholder", key, exc_info=True)
+                tile = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
+                placeholder = Image.new("RGBA", (56, 56), (92, 101, 116, 255))
+                ImageDraw.Draw(placeholder).rounded_rectangle((0, 0, 55, 55), radius=14, fill=(92, 101, 116, 255))
+                ImageDraw.Draw(placeholder).text((20, 13), "?", font=ImageFont.load_default(size=34),
+                                                 fill=(255, 255, 255, 255))
+                tile.alpha_composite(placeholder, (4, 4))
+                _EMOJI_CACHE[key] = tile
     return _EMOJI_CACHE[key]
 
 
