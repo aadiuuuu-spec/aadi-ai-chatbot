@@ -182,9 +182,10 @@ def test_bundled_emoji_manifest_is_not_empty():
     assert len(assets) >= 700, "Expected every emoji in the curated Twemoji manifest"
 
 
-def test_hindi_script_uses_explicit_unsupported_glyph_path():
-    with pytest.raises(MissingGlyphError):
-        render_quote_sticker("नमस्ते दुनिया", "Member")
+def test_hindi_script_renders_with_bundled_devanagari_font():
+    assert renderer.DEVANAGARI_FONT.is_file(), "Noto Sans Devanagari must be bundled"
+    image = open_webp(render_quote_sticker("नमस्ते दुनिया", "सदस्य"))
+    assert image.size == (512, 512)
 
 
 def test_quote_sticker_truncates_long_text_with_ellipsis():
