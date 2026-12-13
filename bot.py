@@ -2457,6 +2457,13 @@ async def set_disha_commands(application):
         ("privacy", "ᴛᴏɢɢʟᴇ ʏᴏᴜʀ ǫᴜᴏᴛᴇ ᴘʀɪᴠᴀᴄʏ"),
         ("hidden", "ᴛᴏɢɢʟᴇ ᴀɴᴏɴʏᴍᴏᴜs ǫᴜᴏᴛᴇs ғᴏʀ ᴛʜᴇ ɢʀᴏᴜᴘ"),
     ])
+    # Telegram accepts at most 100 commands per scope. These are aliases or
+    # low-priority shortcuts; handlers remain registered and the commands still work.
+    menu_hidden = {
+        "xp", "t", "tr", "info", "developer", "friend", "friends",
+        "addf", "ctag", "setemoji", "allf", "google", "join",
+    }
+    commands = [item for item in commands if item[0] not in menu_hidden]
     telegram_commands = [BotCommand(name, description) for name, description in commands]
     for scope in (BotCommandScopeDefault(), BotCommandScopeAllPrivateChats(), BotCommandScopeAllGroupChats()):
         await application.bot.set_my_commands(telegram_commands, scope=scope)
