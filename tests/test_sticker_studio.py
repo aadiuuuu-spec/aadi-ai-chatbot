@@ -194,8 +194,12 @@ def test_registers_all_eight_sticker_studio_commands():
 
     app = FakeApplication()
     register_sticker_studio_handlers(app)
-    commands = {name for handler in app.handlers for name in handler.commands}
-    assert commands == {"q", "sticker", "kang", "own", "addsticker", "pack", "delsticker", "stickerhelp"}
+    commands = {name for handler in app.handlers for name in getattr(handler, "commands", [])}
+    assert commands == {
+        "q", "sticker", "kang", "own", "addsticker", "qs", "pack", "delsticker", "qd",
+        "stickerhelp", "qcolor", "qemoji", "qb", "qrate", "qtop", "qrand", "qfind",
+        "privacy", "hidden",
+    }
 
 
 def test_private_stickerpack_deep_link_is_scoped_to_private_chat():
@@ -223,8 +227,14 @@ def test_q_command_returns_clear_hindi_unsupported_message():
 
     msg = FakeMessage()
     user = SimpleNamespace(id=42, full_name="Test User", first_name="Test")
-    update = SimpleNamespace(effective_message=msg, effective_user=user)
-    context = SimpleNamespace(args=["नमस्ते"], bot=FakeBot())
+    update = SimpleNamespace(
+        effective_message=msg, effective_user=user,
+        effective_chat=SimpleNamespace(id=123, type="private"),
+    )
+    context = SimpleNamespace(
+        args=["नमस्ते"], bot=FakeBot(),
+        application=SimpleNamespace(bot_data={}),
+    )
     asyncio.run(q_command(update, context))
     assert msg.responses
     assert "is text ka font abhi supported nahi hai" in msg.responses[0][0]
