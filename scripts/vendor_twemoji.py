@@ -18,7 +18,7 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "assets" / "emoji"
-VERSION = "17.0.2"
+VERSION = "v17.0.2"
 BASE = f"https://cdn.jsdelivr.net/gh/jdecked/twemoji@{VERSION}/assets/72x72"
 
 EMOJIS = """
