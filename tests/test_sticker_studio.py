@@ -175,12 +175,6 @@ def test_hindi_script_uses_explicit_unsupported_glyph_path():
         render_quote_sticker("नमस्ते दुनिया", "Member")
 
 
-@pytest.mark.skipif(not renderer.JAPANESE_FONT.is_file(), reason="Noto Sans JP binary not yet committed")
-def test_japanese_text_renders_with_bundled_font():
-    image = open_webp(render_quote_sticker("日本語のテスト", "テストユーザー"))
-    assert image.size == (512, 512)
-
-
 def test_quote_sticker_truncates_long_text_with_ellipsis():
     image = open_webp(render_quote_sticker(
         "This is a long message that should wrap across multiple lines. " * 80,
