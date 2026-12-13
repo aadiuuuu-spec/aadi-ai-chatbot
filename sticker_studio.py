@@ -2,7 +2,7 @@
 import io
 import re
 import logging
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFont, ImageOps
 from telegram import BotCommand, BotCommandScopeDefault, BotCommandScopeAllPrivateChats, BotCommandScopeAllGroupChats, InputSticker
 from telegram.ext import CommandHandler
 
@@ -121,206 +121,196 @@ def _color_args(args):
     return DEFAULT_COLORS, False, " ".join(args)
 
 
+
+def render_quote_sticker(text, sender_name, avatar_bytes=None):
+    """Create a rounded quote card showing the replied user's identity and message."""
+    text = (text or "").strip()
+    if not text:
+        text = "Shared a media message"
+    text = text[:600]
+    sender_name = (sender_name or "Telegram User").strip()[:48]
+
+    size = 512
+    outer = _gradient((size, size), DEFAULT_COLORS).convert("RGBA")
+    outer_mask = Image.new("L", (size, size), 0)
+    ImageDraw.Draw(outer_mask).rounded_rectangle((7, 7, 505, 505), radius=76, fill=255)
+    outer.putalpha(outer_mask)
+
+    card = Image.new("RGBA", (472, 472), (25, 28, 43, 255))
+    d = ImageDraw.Draw(card)
+    d.rounded_rectangle((0, 0, 471, 471), radius=58, fill=(25, 28, 43, 248))
+    d.rounded_rectangle((22, 24, 30, 448), radius=4, fill=(239, 105, 170, 255))
+
+    avatar_size = 88
+    avatar = None
+    if avatar_bytes:
+        try:
+            avatar = Image.open(io.BytesIO(avatar_bytes)).convert("RGBA")
+            avatar = ImageOps.fit(avatar, (avatar_size, avatar_size), method=Image.Resampling.LANCZOS)
+        except Exception:
+            log.exception("Quote avatar decode failed")
+    if avatar is None:
+        avatar = Image.new("RGBA", (avatar_size, avatar_size), (105, 87, 220, 255))
+        ad = ImageDraw.Draw(avatar)
+        initial = (sender_name[:1] or "?").upper()
+        af = _font(48)
+        bb = ad.textbbox((0, 0), initial, font=af)
+        ad.text(((avatar_size - (bb[2] - bb[0])) / 2 - bb[0],
+                 (avatar_size - (bb[3] - bb[1])) / 2 - bb[1]),
+                initial, font=af, fill=(255, 255, 255, 255))
+    avatar_mask = Image.new("L", (avatar_size, avatar_size), 0)
+    ImageDraw.Draw(avatar_mask).ellipse((0, 0, avatar_size - 1, avatar_size - 1), fill=255)
+    avatar.putalpha(avatar_mask)
+    card.alpha_composite(avatar, (50, 48))
+
+    name_font = _font(29)
+    name_x, name_y = 155, 62
+    d.text((name_x, name_y), sender_name, font=name_font, fill=(255, 255, 255, 255))
+    d.rounded_rectangle((155, 108, 420, 114), radius=3, fill=(239, 105, 170, 255))
+    d.text((50, 151), "“", font=_font(66), fill=(239, 105, 170, 255))
+
+    body = text.replace("\\r", "")
+    paragraphs = body.splitlines() or [body]
+    font_size = 35
+    while font_size >= 22:
+        body_font = _font(font_size)
+        lines = []
+        for paragraph in paragraphs:
+            lines.extend(_wrap(d, paragraph, body_font, 365) or [""])
+        if len(lines) <= 8:
+            heights = [d.textbbox((0, 0), line or " ", font=body_font)[3] -
+                       d.textbbox((0, 0), line or " ", font=body_font)[1] for line in lines]
+            total_h = sum(heights) + max(0, len(heights) - 1) * 12
+            if total_h <= 252:
+                break
+        font_size -= 2
+
+    if len(lines) > 8:
+        lines = lines[:8]
+        if lines:
+            lines[-1] = lines[-1][:max(1, len(lines[-1]) - 1)] + "…"
+    heights = [d.textbbox((0, 0), line or " ", font=body_font)[3] -
+               d.textbbox((0, 0), line or " ", font=body_font)[1] for line in lines]
+    total_h = sum(heights) + max(0, len(heights) - 1) * 12
+    y = max(176, 220 + (235 - total_h) / 2)
+    for line, line_h in zip(lines, heights):
+        d.text((54, y), line, font=body_font, fill=(248, 248, 252, 255))
+        y += line_h + 12
+
+    outer.alpha_composite(card, (20, 20))
+    output = io.BytesIO()
+    outer.save(output, "WEBP", quality=90, method=6)
+    return output.getvalue()
+
+
+async def _make_quote_sticker(context, replied):
+    sender = replied.from_user
+    sender_name = getattr(sender, "full_name", None) if sender else None
+    if not sender_name and replied.sender_chat:
+        sender_name = replied.sender_chat.title
+    sender_name = sender_name or "Telegram User"
+
+    quote_text = replied.text or replied.caption or ""
+    if not quote_text:
+        if replied.sticker:
+            quote_text = "Sent a sticker"
+        elif replied.photo:
+            quote_text = replied.caption or "Shared a photo"
+        elif replied.video or replied.animation:
+            quote_text = replied.caption or "Shared a video"
+        elif replied.voice or replied.audio:
+            quote_text = "Shared a voice message"
+        else:
+            quote_text = "Shared a message"
+
+    avatar_bytes = None
+    if sender:
+        try:
+            photos = await context.bot.get_user_profile_photos(user_id=sender.id, limit=1)
+            if photos.total_count and photos.photos:
+                avatar_file = await context.bot.get_file(photos.photos[0][-1].file_id)
+                avatar_bytes = bytes(await avatar_file.download_as_bytearray())
+        except Exception:
+            log.info("Could not retrieve quote profile photo; using initials fallback", exc_info=True)
+    return render_quote_sticker(quote_text, sender_name, avatar_bytes)
+
 async def q_command(update, context):
     msg, user = update.effective_message, update.effective_user
-    if not msg or not user: return
-    colors, rounded, text = _color_args(context.args or [])
+    if not msg or not user:
+        return
+
     replied = msg.reply_to_message
+    args = context.args or []
+
+    # /q r is Baka-style quote mode: render the replied sender's avatar, name and message.
+    if args and args[0].lower() == "r":
+        if not replied:
+            return await msg.reply_text(
+                "💬 <b>QUOTE STICKER</b>\\n"
+                "Jis user ka quote sticker banana hai, uske message par reply karke <code>/q r</code> bhejo.\\n"
+                "Uska profile photo, name aur message ek rounded sticker mein aayega.",
+                parse_mode="HTML",
+            )
+        try:
+            data = await _make_quote_sticker(context, replied)
+            sent = await msg.reply_sticker(data, emoji="💬")
+            saved = await _save_to_personal_pack(context, user, sent.sticker)
+            if saved:
+                await msg.reply_text(
+                    f"✅ Quote sticker saved to your Static pack #{saved['count']}\\n{saved['url']}",
+                    disable_web_page_preview=True,
+                )
+            else:
+                await msg.reply_text(
+                    "Quote sticker ban gaya! Auto-save nahi ho paaya. Sticker par reply karke /own bhejo."
+                )
+        except Exception:
+            log.exception("Quote sticker generation failed")
+            await msg.reply_text("Quote sticker nahi ban paaya. Kisi user ke normal text message par reply karke try karo.")
+        return
+
+    colors, rounded, text = _color_args(args)
     if replied and replied.photo and not text:
         try:
             data = await _photo_to_webp(context, replied.photo[-1], rounded)
             sent = await msg.reply_sticker(data, emoji="✨")
             saved = await _save_to_personal_pack(context, user, sent.sticker)
             if saved:
-                await msg.reply_text(f"✅ Sticker saved to your Static pack #{saved['count']}\\n⚡ It may take a few minutes to appear: {saved['url']}", disable_web_page_preview=True)
-            else: await msg.reply_text("Sticker ban gaya! Auto-save fail hua. Is sticker par reply karke /own bhejo.")
+                await msg.reply_text(
+                    f"✅ Sticker saved to your Static pack #{saved['count']}\\n{saved['url']}",
+                    disable_web_page_preview=True,
+                )
+            else:
+                await msg.reply_text("Sticker ban gaya! Auto-save fail hua. Is sticker par reply karke /own bhejo.")
         except Exception:
             log.exception("Reply-photo quick sticker failed")
             await msg.reply_text("Photo sticker nahi ban paaya. Ek normal photo try karo.")
         return
-    if not text and replied: text = replied.text or replied.caption or ""
+
+    if not text and replied:
+        text = replied.text or replied.caption or ""
     if not text:
-        return await msg.reply_text("🎨 <b>QUICK STICKER</b>\\n<code>/q Hello</code> — gradient\\n<code>/q r Hello</code> — rounded\\n<code>/q red Hello</code> — colour\\nReply /q to a photo to make a photo sticker.\\nGenerated stickers auto-save to your Static pack.", parse_mode="HTML")
+        return await msg.reply_text(
+            "🎨 <b>DISHA QUICK STICKERS</b>\\n"
+            "<code>/q Hello</code> — gradient text sticker\\n"
+            "<code>/q r</code> — replied user ka avatar + name + message quote sticker\\n"
+            "<code>/q red Hello</code> — colour style\\n"
+            "Photo par <code>/q</code> reply — photo sticker\\n"
+            "Generated stickers automatically save to your Static pack.",
+            parse_mode="HTML",
+        )
     try:
         data = render_text_sticker(text, colors, rounded)
         sent = await msg.reply_sticker(data, emoji="✨")
         saved = await _save_to_personal_pack(context, user, sent.sticker)
         if saved:
-            await msg.reply_text(f"✅ Sticker saved to your Static pack #{saved['count']}\\n⚡ It may take a few minutes to appear: {saved['url']}", disable_web_page_preview=True)
-        else: await msg.reply_text("Sticker ban gaya! Auto-save fail hua. Is sticker par reply karke /own bhejo.")
+            await msg.reply_text(
+                f"✅ Sticker saved to your Static pack #{saved['count']}\\n{saved['url']}",
+                disable_web_page_preview=True,
+            )
+        else:
+            await msg.reply_text("Sticker ban gaya! Auto-save fail hua. Is sticker par reply karke /own bhejo.")
     except Exception:
         log.exception("Quick sticker generation failed")
         await msg.reply_text("Sticker create nahi ho paaya. Thoda chhota text try karo.")
 
-
-async def _source_sticker(msg):
-    if msg.reply_to_message and msg.reply_to_message.photo: return msg.reply_to_message.photo[-1]
-    if msg.photo: return msg.photo[-1]
-    return None
-
-
-async def _photo_to_webp(context, source, rounded=False):
-    file = await context.bot.get_file(source.file_id)
-    raw = await file.download_as_bytearray()
-    im = Image.open(io.BytesIO(raw)).convert("RGBA")
-    im.thumbnail((512, 512), Image.Resampling.LANCZOS)
-    canvas = Image.new("RGBA", (512, 512), (0, 0, 0, 0))
-    canvas.alpha_composite(im, ((512-im.width)//2, (512-im.height)//2))
-    if rounded:
-        mask = Image.new("L", (512, 512), 0)
-        ImageDraw.Draw(mask).rounded_rectangle((8, 8, 504, 504), radius=120, fill=255)
-        canvas.putalpha(mask)
-    out = io.BytesIO(); canvas.save(out, "WEBP", quality=88, method=6)
-    data = out.getvalue()
-    if len(data) > 512*1024:
-        out = io.BytesIO(); canvas.save(out, "WEBP", quality=72, method=4); data = out.getvalue()
-    return data
-
-
-async def sticker_command(update, context):
-    msg = update.effective_message
-    source = await _source_sticker(msg)
-    if not source: return await msg.reply_text("Photo par reply karke /sticker bhejo.")
-    try:
-        data = await _photo_to_webp(context, source)
-        sent = await msg.reply_sticker(data, emoji="✨")
-        saved = await _save_to_personal_pack(context, update.effective_user, sent.sticker)
-        if saved: await msg.reply_text(f"✅ Sticker saved to your Static pack #{saved['count']}\\n{saved['url']}", disable_web_page_preview=True)
-        else: await msg.reply_text("Sticker ban gaya, lekin auto-save nahi hua. Sticker par reply karke /own bhejo.")
-    except Exception:
-        log.exception("Photo-to-sticker conversion failed")
-        await msg.reply_text("Is media ko sticker mein convert nahi kar paayi. Ek normal photo try karo.")
-
-
-def _pack_name(user_id, bot_username):
-    suffix = re.sub(r"[^A-Za-z0-9_]", "", (bot_username or "DishaBot").lstrip("@")) or "DishaBot"
-    prefix = f"Disha_{user_id}"
-    return f"{prefix}_by_{suffix}"[:64]
-
-
-async def _save_to_personal_pack(context, user, sticker):
-    if not sticker or getattr(sticker, "is_video", False) or getattr(sticker, "is_animated", False): return None
-    bot_info = await context.bot.get_me()
-    name = _pack_name(user.id, bot_info.username)
-    title = f"{(user.first_name or 'User')[:42]}'s Disha Stickers"
-    item = InputSticker(sticker=sticker.file_id, emoji_list=[getattr(sticker, "emoji", None) or "✨"], format="static")
-    try:
-        try: pack = await context.bot.get_sticker_set(name)
-        except Exception:
-            await context.bot.create_new_sticker_set(user_id=user.id, name=name, title=title[:64], stickers=[item], sticker_type="regular")
-            pack = await context.bot.get_sticker_set(name)
-            return {"count": len(pack.stickers), "url": f"https://t.me/addstickers/{name}"}
-        await context.bot.add_sticker_to_set(user_id=user.id, name=name, sticker=item)
-        pack = await context.bot.get_sticker_set(name)
-        return {"count": len(pack.stickers), "url": f"https://t.me/addstickers/{name}"}
-    except Exception:
-        log.exception("Could not save sticker to personal pack")
-        return None
-
-
-async def kang_command(update, context):
-    msg, user = update.effective_message, update.effective_user
-    src = msg.reply_to_message.sticker if msg.reply_to_message else None
-    if not src: return await msg.reply_text("Jis sticker ko save karna hai us par reply karke /own bhejo.")
-    saved = await _save_to_personal_pack(context, user, src)
-    if saved: await msg.reply_text(f"✅ Sticker saved to your Static pack #{saved['count']}\\n{saved['url']}", disable_web_page_preview=True)
-    else: await msg.reply_text("Pack update nahi ho paaya. Abhi static stickers hi supported hain; phir retry karo.")
-
-
-async def pack_command(update, context):
-    user = update.effective_user
-    bot_info = await context.bot.get_me()
-    name = _pack_name(user.id, bot_info.username)
-    try:
-        pack = await context.bot.get_sticker_set(name)
-        await update.effective_message.reply_text(
-            f"📦 <b>YOUR STICKER PACK</b>\n{len(pack.stickers)} stickers\nhttps://t.me/addstickers/{name}",
-            parse_mode="HTML", disable_web_page_preview=True
-        )
-    except Exception:
-        await update.effective_message.reply_text("Abhi tumhara pack nahi bana. Kisi sticker par reply karke /own use karo.")
-
-
-async def delsticker_command(update, context):
-    msg = update.effective_message
-    user = update.effective_user
-    src = msg.reply_to_message.sticker if msg.reply_to_message else None
-    if not src:
-        return await msg.reply_text("Pack se remove karne wale sticker par reply karke /delsticker bhejo.")
-    bot_info = await context.bot.get_me()
-    name = _pack_name(user.id, bot_info.username)
-    try:
-        if getattr(src, "set_name", None) != name:
-            return await msg.reply_text("Ye sticker tumhare Disha personal pack ka nahi hai.")
-        await context.bot.delete_sticker_from_set(src.file_id)
-        await msg.reply_text("🗑️ Sticker pack se remove kar diya.")
-    except Exception:
-        log.exception("Sticker pack delete failed")
-        await msg.reply_text("Sticker remove nahi hua. Ye sticker tumhare Disha pack ka hona chahiye.")
-
-
-async def sticker_help(update, context):
-    await update.effective_message.reply_text(
-        "🎨 <b>DISHA STICKER STUDIO</b>\n"
-        "━━━━━━━━━━━━━━━━━━\n"
-        "<b>QUICK TEXT STICKERS</b>\n"
-        "<code>/q Hello</code> — stylish gradient sticker\n"
-        "<code>/q r Hello</code> — rounded sticker design\n"
-        "<code>/q red Hello</code> — red background\n"
-        "<code>/q blue Hello</code> — blue background\n"
-        "<code>/q green Hello</code> — green background\n"
-        "<code>/q pink Hello</code> — pink background\n"
-        "<code>/q purple Hello</code> — purple background\n"
-        "<code>/q black Hello</code> — black background\n"
-        "<code>/q white Hello</code> — white background\n"
-        "<code>/q yellow Hello</code> — yellow background\n"
-        "<code>/q orange Hello</code> — orange background\n"
-        "<code>/q cyan Hello</code> — cyan background\n"
-        "<code>/q red,blue,green Hello</code> — multi-colour gradient\n"
-        "<code>/q</code> — reply to a text message to turn it into a sticker\n\n"
-        "<b>PHOTO STICKERS</b>\n"
-        "<code>/sticker</code> — reply to a photo to convert it into a sticker\n\n"
-        "<b>STICKER PACKS</b>\n"
-        "<code>/own</code>, <code>/kang</code> or <code>/addsticker</code> — reply to any static sticker to save it in your personal pack\n"
-        "<code>/pack</code> — open your personal pack link\n"
-        "<code>/delsticker</code> — reply to a sticker in your pack to remove it\n\n"
-        "<b>TIP</b>\n"
-        "Generated /q and /sticker results auto-save to your personal Static pack. You can also reply to any static sticker with /own. Animated/video stickers are not supported in personal packs yet.",
-        parse_mode="HTML", disable_web_page_preview=True
-    )
-
-
-async def install_sticker_studio(application):
-    """Register handlers and publish a separate, discoverable Sticker Studio command box."""
-    handlers = {
-        "q": q_command,
-        "sticker": sticker_command,
-        "kang": kang_command,
-        "own": kang_command,
-        "addsticker": kang_command,
-        "pack": pack_command,
-        "delsticker": delsticker_command,
-        "stickerhelp": sticker_help,
-    }
-    for name, callback in handlers.items():
-        application.add_handler(CommandHandler(name, callback))
-    try:
-        additions = [
-            BotCommand("q", "create a text sticker"),
-            BotCommand("sticker", "convert a replied photo to a sticker"),
-            BotCommand("kang", "save a static sticker to your pack"),
-            BotCommand("own", "save replied sticker to your personal pack"),
-            BotCommand("addsticker", "add a static sticker to your pack"),
-            BotCommand("pack", "open your personal sticker pack"),
-            BotCommand("delsticker", "remove a sticker from your pack"),
-            BotCommand("stickerhelp", "open the Sticker Studio help box"),
-        ]
-        for scope in (BotCommandScopeDefault(), BotCommandScopeAllPrivateChats(), BotCommandScopeAllGroupChats()):
-            existing = await application.bot.get_my_commands(scope=scope)
-            known = {command.command for command in existing}
-            await application.bot.set_my_commands(
-                existing + [item for item in additions if item.command not in known],
-                scope=scope,
-            )
-    except Exception:
-        log.exception("Could not publish Sticker Studio commands")
