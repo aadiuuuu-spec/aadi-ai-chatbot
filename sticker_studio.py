@@ -426,7 +426,7 @@ async def _save_to_personal_pack(context, user, sticker):
         except Exception:
             await context.bot.create_new_sticker_set(user_id=user.id, name=name, title=title[:64], stickers=[item], sticker_type="regular")
             pack = await context.bot.get_sticker_set(name)
-            return {"count": len(pack.stickers), "url": f"https://t.me/addstickers/{name}"}
+            return {"count": len(pack.stickers), "url": f"https://t.me/addstickers/{name}", "created": True}
         await context.bot.add_sticker_to_set(user_id=user.id, name=name, sticker=item)
         pack = await context.bot.get_sticker_set(name)
         return {"count": len(pack.stickers), "url": f"https://t.me/addstickers/{name}", "created": False}
