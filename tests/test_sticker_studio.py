@@ -179,7 +179,7 @@ def test_real_bundled_font_and_core_twemoji_assets_exist():
 
 def test_bundled_emoji_manifest_is_not_empty():
     assets = list(renderer.EMOJI_DIR.glob("*.png"))
-    assert len(assets) >= 200, "Expected the full curated Twemoji asset bundle"
+    assert len(assets) >= 700, "Expected every emoji in the curated Twemoji manifest"
 
 
 def test_hindi_script_uses_explicit_unsupported_glyph_path():
