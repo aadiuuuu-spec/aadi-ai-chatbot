@@ -44,6 +44,27 @@ def filename(emoji: str) -> str:
     points = [f"{ord(ch):x}" for ch in emoji if ord(ch) not in (0xFE0E, 0xFE0F)]
     return "-".join(points) + ".png"
 
+FONT_URL = "https://raw.githubusercontent.com/notofonts/noto-fonts/main/hinted/ttf/NotoSans/NotoSans-Regular.ttf"
+FONT_OUT = ROOT / "assets" / "fonts" / "NotoSans-Regular.ttf"
+
+
+def _download_font() -> None:
+    FONT_OUT.parent.mkdir(parents=True, exist_ok=True)
+    if FONT_OUT.exists() and FONT_OUT.stat().st_size > 100_000:
+        return
+    request = urllib.request.Request(
+        FONT_URL, headers={"User-Agent": "Disha-Sticker-Studio/1.0"}
+    )
+    with urllib.request.urlopen(request, timeout=30) as response:
+        raw = response.read(2 * 1024 * 1024 + 1)
+    if len(raw) > 2 * 1024 * 1024 or len(raw) < 100_000:
+        raise ValueError("Downloaded Noto Sans font has an unexpected size")
+    if raw[:4] not in (b"\\x00\\x01\\x00\\x00", b"OTTO"):
+        raise ValueError("Downloaded Noto Sans file is not a valid TTF/OTF font")
+    FONT_OUT.write_bytes(raw)
+    print(f"Bundled Noto Sans Regular ({len(raw):,} bytes)")
+
+
 PRIORITY_EMOJIS = """
 🇮🇳 🇺🇸 🇬🇧 🇯🇵 🇰🇷 🇨🇦 🇦🇺 🇫🇷 🇩🇪 🇮🇹 🇪🇸 🇧🇷 🇷🇺 🇨🇳 🇵🇰 🇳🇵 🇧🇩 🇱🇰 🇦🇪 🇸🇦 🇿🇦 🇳🇿
 👨‍👩‍👧‍👦 👩‍👩‍👧‍👦 👨‍👨‍👧‍👦 👩‍❤️‍👨 👨‍❤️‍👨 👩‍❤️‍👩 👨‍👩‍👦 👩‍👧‍👦 👨‍👧‍👦
@@ -53,6 +74,7 @@ PRIORITY_EMOJIS = """
 
 def main() -> int:
     OUT.mkdir(parents=True, exist_ok=True)
+    _download_font()
     unique = list(dict.fromkeys(PRIORITY_EMOJIS + EMOJIS))[:250]
     if len(unique) != 250:
         raise SystemExit(f"Expected 250 unique emoji; got {len(unique)}")
