@@ -556,9 +556,7 @@ def menu(user_id=None):
         [InlineKeyboardButton("👥 FRIENDS & TAGS", callback_data="friends", style="primary"),
          InlineKeyboardButton("✨ SOCIAL ACTIONS", callback_data="actions", style="primary")],
         [InlineKeyboardButton("🎨 STICKER STUDIO", callback_data="stickers", style="primary"),
-         InlineKeyboardButton("🛡️ ADMIN ACTIONS", callback_data="moderation", style="primary")],
-        [InlineKeyboardButton("⚠️ WARN & MUTE", callback_data="warnmute", style="primary"),
-         InlineKeyboardButton("🚫 BAN & KICK", callback_data="bankick", style="primary")],
+         InlineKeyboardButton("🛡️ ADMIN & MODERATION", callback_data="moderation", style="primary")],
         [InlineKeyboardButton("📌 MESSAGES", callback_data="messages", style="primary"),
          InlineKeyboardButton("⚙️ GROUP TOOLS", callback_data="grouptools", style="primary")],
         [InlineKeyboardButton("ℹ️ GENERAL & HELP", callback_data="general", style="primary")],
@@ -702,49 +700,32 @@ async def buttons(update,ctx):
             "\n\n<b>Custom sticker shortcuts</b>\nUse /addACTION or /removeACTION. Example: /addslap"
         ),
         "stickers":(
-            "🎨 <b>STICKER STUDIO · 1/2</b>\n\n"
-            "<b>Quote maker</b>\n/q — reply to a message for a quote sticker\n"
-            "/q Your text — make a text sticker\n"
-            "/q red Your text — solid colour style\n"
-            "/q gradient blue,pink Your text — gradient style\n"
-            "/q p — PNG output · /q i — WebP file\n"
-            "/q r — include reply context\n"
-            "/q rate — attach rating buttons\n\n"
-            "<b>Photo conversion</b>\n/sticker — convert a replied photo to a sticker\n"
-            "/stickerhelp — open the full usage guide"
-        ),
-        "stickers2":(
-            "🎨 <b>STICKER STUDIO · 2/2</b>\n\n"
-            "<b>Quote library</b>\n/qcolor · /qemoji · /qb · /qrate\n"
-            "/qtop · /qrand · /qfind · /q_ID\n"
-            "/privacy — personal quote privacy\n"
-            "/hidden — group-wide anonymous quotes\n\n"
-            "<b>Personal sticker pack</b>\n/own · /kang · /addsticker · /qs\n"
-            "/pack — open your pack\n"
-            "/delsticker · /qd — remove a saved sticker"
+            "🎨 <b>STICKER STUDIO</b>\\n\\n"
+            "<b>Quote maker</b>\\n/q — reply to a message for a quote sticker\\n"
+            "/q Your text — make a text sticker\\n"
+            "/q red Your text — solid-colour style\\n"
+            "/q gradient blue,pink Your text — gradient style\\n"
+            "/q p — PNG output · /q i — WebP file\\n"
+            "/q r — include reply context · /q rate — rating buttons\\n\\n"
+            "<b>Quote library &amp; controls</b>\\n/qcolor · /qemoji · /qb · /qrate\\n"
+            "/qtop · /qrand · /qfind · /q_ID\\n"
+            "/privacy — personal quote privacy · /hidden — group-wide anonymous quotes\\n\\n"
+            "<b>Photo &amp; personal packs</b>\\n/sticker — convert a replied photo to a sticker\\n"
+            "/own — save/manage your own pack · /kang — save a sticker\\n"
+            "/addsticker · /qs · /pack · /delsticker · /qd\\n"
+            "/stickerhelp — full usage guide"
         ),
         "moderation":(
-            "🛡️ <b>ADMIN ACTIONS</b>\n\n"
-            "Reply to a member or use a supported @username / Telegram user ID.\n\n"
-            "/promote — promote a member\n"
-            "/demote — remove admin rights\n\n"
-            "<blockquote>Requires appropriate Telegram admin rights. Disha must also have the permissions needed for each action.</blockquote>"
-        ),
-        "warnmute":(
-            "⚠️ <b>WARNINGS &amp; MUTE</b>\n\n"
-            "/warn — issue a warning to a replied member\n"
-            "/warnings — view a member's warning count\n"
-            "/resetwarns — clear a member's warnings\n"
-            "/mute — temporarily restrict a replied member\n"
-            "/unmute — restore member permissions\n\n"
-            "<blockquote>These commands require group admin permissions. Current warning command does not automatically ban at a threshold.</blockquote>"
-        ),
-        "bankick":(
-            "🚫 <b>BAN &amp; KICK</b>\n\n"
-            "/ban — ban a replied member\n"
-            "/unban — unban by reply or user ID\n"
-            "/kick — remove a member from the group\n\n"
-            "<blockquote>Telegram permissions and target status are checked by the moderation handler.</blockquote>"
+            "🛡️ <b>ADMIN &amp; MODERATION</b>\\n\\n"
+            "<b>Member actions</b>\\n/kick — remove a member from the group\\n"
+            "/ban — ban a member · /unban — unban by reply or user ID\\n"
+            "/promote — promote a member · /demote — remove admin rights\\n\\n"
+            "<b>Warnings &amp; restrictions</b>\\n/warn — issue a warning\\n"
+            "/warnings — view warning count · /resetwarns — clear warnings\\n"
+            "/mute — temporarily restrict a member\\n"
+            "/unmute — restore member permissions\\n\\n"
+            "Reply to a member to target them; supported commands may also accept @username or Telegram user ID.\\n\\n"
+            "<blockquote>Requires appropriate Telegram admin rights. Disha must have the required permissions. Warnings do not automatically trigger a ban.</blockquote>"
         ),
         "messages":(
             "📌 <b>MESSAGES &amp; PINS</b>\n\n"
@@ -755,16 +736,13 @@ async def buttons(update,ctx):
             ".d — short delete shortcut in groups"
         ),
         "grouptools":(
-            "⚙️ <b>GROUP TOOLS · 1/2</b>\n\n"
-            "<b>Rules</b>\n/rules — show group rules\n/setrules — save group rules\n\n"
-            "<b>Filters</b>\n/filters — add a keyword response\n/delfilters — remove a filter\n/filterlist — list filters\n\n"
-            "<b>Blacklist</b>\n/addblacklist — add a blocked word\n/removeblock — remove a blocked word\n/blocklist — view blocked words"
-        ),
-        "grouptools2":(
-            "⚙️ <b>GROUP TOOLS · 2/2</b>\n\n"
-            "<b>Welcome messages</b>\n/setwelcome — set the group welcome text\n/delsetwelcome — remove the custom welcome\n\n"
-            "<b>Join requests</b>\n/approve — approve a join request\n/unapprove — decline a join request\n\n"
-            "<b>Group information</b>\n/admin · /admins · /report"
+            "⚙️ <b>GROUP TOOLS</b>\\n\\n"
+            "<b>Rules</b>\\n/rules — show group rules\\n/setrules — save group rules\\n\\n"
+            "<b>Keyword filters</b>\\n/filters — add a keyword response\\n/delfilters — remove a filter\\n/filterlist — list filters\\n\\n"
+            "<b>Blacklist</b>\\n/addblacklist — add a blocked word\\n/removeblock — remove a blocked word\\n/blocklist — view blocked words\\n\\n"
+            "<b>Welcome messages</b>\\n/setwelcome — set the group welcome text\\n/delsetwelcome — remove the custom welcome\\n\\n"
+            "<b>Join requests &amp; group information</b>\\n/approve — approve a join request\\n/unapprove — decline a join request\\n"
+            "/admin · /admins · /report"
         ),
         "utility":(
             "🔧 <b>OWNER &amp; UTILITIES</b>\n\n"
@@ -810,26 +788,6 @@ async def buttons(update,ctx):
     elif d=="actions3":
         nav=InlineKeyboardMarkup([
             [InlineKeyboardButton("‹ PREVIOUS",callback_data="actions2",style="primary")],
-            [InlineKeyboardButton("‹ BACK TO COMMAND CENTER",callback_data="back",style="primary")]
-        ])
-    elif d=="stickers":
-        nav=InlineKeyboardMarkup([
-            [InlineKeyboardButton("MORE STICKER TOOLS ›",callback_data="stickers2",style="primary")],
-            [InlineKeyboardButton("‹ BACK TO COMMAND CENTER",callback_data="back",style="primary")]
-        ])
-    elif d=="stickers2":
-        nav=InlineKeyboardMarkup([
-            [InlineKeyboardButton("‹ PREVIOUS",callback_data="stickers",style="primary")],
-            [InlineKeyboardButton("‹ BACK TO COMMAND CENTER",callback_data="back",style="primary")]
-        ])
-    elif d=="grouptools":
-        nav=InlineKeyboardMarkup([
-            [InlineKeyboardButton("MORE GROUP TOOLS ›",callback_data="grouptools2",style="primary")],
-            [InlineKeyboardButton("‹ BACK TO COMMAND CENTER",callback_data="back",style="primary")]
-        ])
-    elif d=="grouptools2":
-        nav=InlineKeyboardMarkup([
-            [InlineKeyboardButton("‹ PREVIOUS",callback_data="grouptools",style="primary")],
             [InlineKeyboardButton("‹ BACK TO COMMAND CENTER",callback_data="back",style="primary")]
         ])
     else:
@@ -2741,7 +2699,7 @@ def build_application():
     app.add_handler(ChatMemberHandler(member_left, ChatMemberHandler.CHAT_MEMBER))
     app.add_handler(CallbackQueryHandler(banall_confirm,pattern=r"^banall:(yes|no)$"))
     app.add_handler(CallbackQueryHandler(ttt_move,pattern=r"^ttt:"))
-    app.add_handler(CallbackQueryHandler(buttons,pattern=r"^(hot|general|chat|profile|eco|games|friends|actions|actions2|actions3|stickers|stickers2|moderation|warnmute|bankick|messages|grouptools|grouptools2|utility|commands|back)$"))
+    app.add_handler(CallbackQueryHandler(buttons,pattern=r"^(hot|general|chat|profile|eco|games|friends|actions|actions2|actions3|stickers|moderation|messages|grouptools|utility|commands|back)$"))
     app.add_handler(MessageHandler(filters.PHOTO & filters.CaptionRegex(r"^/waifu"),waifu))
     app.add_handler(MessageHandler(filters.Sticker.ALL,sticker_reply))
     app.add_handler(MessageHandler(filters.VOICE,voice_chat_reply))
