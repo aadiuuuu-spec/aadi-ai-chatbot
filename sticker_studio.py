@@ -666,7 +666,7 @@ async def sticker_menu_callback(update, context):
             "<code>/q red Your text</code> — solid colour\n"
             "<code>/q gradient blue,pink Your text</code> — gradient\n"
             "<code>/q p</code> — image · <code>/q i</code> — WebP file\n"
-            "<code>/q r</code> — include reply context · <code>/q rate</code> — rating buttons"
+            "<code>/q r</code> — include @username with the quote · <code>/q rate</code> — rating buttons"
         ),
         "settings": (
             "🎨 <b>STUDIO SETTINGS</b>\n"
