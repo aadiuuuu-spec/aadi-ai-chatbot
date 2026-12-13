@@ -27,14 +27,36 @@ MAX_WEBHOOK_BYTES = 1024 * 1024
 
 async def get_telegram_app():
     global telegram_app
-    if telegram_app is None:
-        async with init_lock:
-            if telegram_app is None:
-                telegram_app = build_application()
-                await telegram_app.initialize()
-                await set_disha_commands(telegram_app)
-                await install_sticker_studio(telegram_app)
-    return telegram_app
+    if telegram_app is not None:
+        return telegram_app
+
+    async with init_lock:
+        if telegram_app is not None:
+            return telegram_app
+
+        # Keep the candidate private until initialization and handler setup finish.
+        # This prevents concurrent webhook requests from processing updates on an
+        # Application that has been constructed but is not initialized yet.
+        candidate = build_application()
+        try:
+            await candidate.initialize()
+            await install_sticker_studio(candidate)
+
+            # Command-menu synchronization is non-critical. A temporary Telegram
+            # API failure here must not prevent an initialized bot from handling updates.
+            try:
+                await set_disha_commands(candidate)
+            except Exception:
+                log.warning("Could not sync Disha command menu during startup", exc_info=True)
+        except Exception:
+            try:
+                await candidate.shutdown()
+            except Exception:
+                log.debug("Cleanup after failed Telegram initialization failed", exc_info=True)
+            raise
+
+        telegram_app = candidate
+        return telegram_app
 
 
 @app.get("/")
