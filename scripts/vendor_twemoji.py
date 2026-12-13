@@ -44,11 +44,18 @@ def filename(emoji: str) -> str:
     points = [f"{ord(ch):x}" for ch in emoji if ord(ch) not in (0xFE0E, 0xFE0F)]
     return "-".join(points) + ".png"
 
+PRIORITY_EMOJIS = """
+🇮🇳 🇺🇸 🇬🇧 🇯🇵 🇰🇷 🇨🇦 🇦🇺 🇫🇷 🇩🇪 🇮🇹 🇪🇸 🇧🇷 🇷🇺 🇨🇳 🇵🇰 🇳🇵 🇧🇩 🇱🇰 🇦🇪 🇸🇦 🇿🇦 🇳🇿
+👨‍👩‍👧‍👦 👩‍👩‍👧‍👦 👨‍👨‍👧‍👦 👩‍❤️‍👨 👨‍❤️‍👨 👩‍❤️‍👩 👨‍👩‍👦 👩‍👧‍👦 👨‍👧‍👦
+👍🏻 👍🏼 👍🏽 👍🏾 👍🏿 👎🏻 👎🏼 👎🏽 👎🏾 👎🏿 👋🏻 👋🏼 👋🏽 👋🏾 👋🏿 🙏🏻 🙏🏼 🙏🏽 🙏🏾 🙏🏿 💪🏻 💪🏼 💪🏽 💪🏾 💪🏿
+""".split()
+
+
 def main() -> int:
     OUT.mkdir(parents=True, exist_ok=True)
-    unique = list(dict.fromkeys(EMOJIS))
-    if not 200 <= len(unique) <= 300:
-        raise SystemExit(f"Expected 200-300 unique emoji; got {len(unique)}")
+    unique = list(dict.fromkeys(PRIORITY_EMOJIS + EMOJIS))[:250]
+    if len(unique) != 250:
+        raise SystemExit(f"Expected 250 unique emoji; got {len(unique)}")
     total = 0
     failed = []
     for index, emoji in enumerate(unique, 1):
