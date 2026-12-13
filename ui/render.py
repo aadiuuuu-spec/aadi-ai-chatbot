@@ -6,7 +6,6 @@ import io
 import logging
 import re
 import unicodedata
-import urllib.request
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont, ImageOps
@@ -21,7 +20,7 @@ log = logging.getLogger("disha.stickers.renderer")
 FONT_DIR = Path(__file__).resolve().parents[1] / "assets" / "fonts"
 LATIN_FONT = FONT_DIR / "NotoSans-Regular.ttf"
 JAPANESE_FONT = FONT_DIR / "NotoSansJP-Regular.ttf"
-TWEMOJI_BASE = "https://cdn.jsdelivr.net/gh/jdecked/twemoji@17.0.2/assets/72x72"
+EMOJI_DIR = Path(__file__).resolve().parents[1] / "assets" / "emoji"
 _EMOJI_CACHE = {}
 
 
@@ -49,13 +48,24 @@ def _is_emoji_cluster(cluster):
 
 
 def _clusters(text):
-    """Keep combining marks, variation selectors and ZWJ emoji together."""
+    """Keep emoji modifiers, flags, keycaps, combining marks and ZWJ sequences intact."""
     result = []
     for char in text:
+        cp = ord(char)
+        is_modifier = 0x1F3FB <= cp <= 0x1F3FF
+        is_tag = 0xE0020 <= cp <= 0xE007F
+        is_regional = 0x1F1E6 <= cp <= 0x1F1FF
+        previous_is_single_regional = bool(
+            result and len(result[-1]) == 1
+            and 0x1F1E6 <= ord(result[-1][0]) <= 0x1F1FF
+        )
         if result and (
             unicodedata.combining(char)
-            or char in ("\ufe0e", "\ufe0f", "\u200d")
+            or is_modifier
+            or is_tag
+            or char in ("\ufe0e", "\ufe0f", "\u200d", "\u20e3")
             or result[-1].endswith("\u200d")
+            or (is_regional and previous_is_single_regional)
         ):
             result[-1] += char
         else:
@@ -77,23 +87,23 @@ def _script_font(cluster, size, cache):
 
 
 def _emoji_png(cluster):
-    # Twemoji filenames use lowercase codepoints; omit VS16.
-    key = "-".join(f"{ord(ch):x}" for ch in cluster if ord(ch) != 0xFE0F)
+    """Load a pre-bundled 64px Twemoji PNG; never access the network at runtime."""
+    key = "-".join(
+        f"{ord(ch):x}" for ch in cluster
+        if ord(ch) not in (0xFE0E, 0xFE0F)
+    )
     if key not in _EMOJI_CACHE:
-        request = urllib.request.Request(
-            f"{TWEMOJI_BASE}/{key}.png",
-            headers={"User-Agent": "Disha-Sticker-Studio/1.0"},
-        )
+        path = EMOJI_DIR / f"{key}.png"
+        if not path.is_file():
+            raise MissingGlyphError(f"Emoji is not bundled: {key}")
         try:
-            with urllib.request.urlopen(request, timeout=3) as response:
-                raw = response.read(256 * 1024 + 1)
-            if len(raw) > 256 * 1024:
-                raise ValueError("Emoji asset too large")
-            with Image.open(io.BytesIO(raw)) as source:
+            with Image.open(path) as source:
                 source.load()
+                if source.format != "PNG" or source.size != (64, 64):
+                    raise ValueError("Bundled emoji must be a 64x64 PNG")
                 _EMOJI_CACHE[key] = source.convert("RGBA")
-        except Exception as exc:
-            raise MissingGlyphError("Emoji image is unavailable") from exc
+        except (OSError, ValueError) as exc:
+            raise MissingGlyphError(f"Bundled emoji is invalid: {key}") from exc
     return _EMOJI_CACHE[key]
 
 
