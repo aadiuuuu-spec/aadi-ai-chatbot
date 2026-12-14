@@ -4,6 +4,7 @@ import io
 import re
 import logging
 import time
+import shutil
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 from telegram import (
     InputSticker, BotCommand, BotCommandScopeDefault,
@@ -129,106 +130,179 @@ def _color_args(args):
 
 
 
-async def _telegram_file_bytes(context, file_id):
+async def _telegram_file_bytes(context, file_id, *, timeout=15, max_bytes=20 * 1024 * 1024):
+    """Download a Telegram file with bounded retries, timeout and size checks."""
     for attempt in range(2):
         try:
-            tg_file = await context.bot.get_file(file_id)
-            return bytes(await tg_file.download_as_bytearray())
-        except (TimedOut, NetworkError, RetryAfter) as exc:
+            tg_file = await asyncio.wait_for(context.bot.get_file(file_id), timeout=timeout)
+            file_size = getattr(tg_file, "file_size", None)
+            if file_size and file_size > max_bytes:
+                raise ValueError("download: media exceeds the Q processing limit")
+            payload = await asyncio.wait_for(tg_file.download_as_bytearray(), timeout=timeout)
+            data = bytes(payload)
+            if len(data) > max_bytes:
+                raise ValueError("download: media exceeds the Q processing limit")
+            if not data:
+                raise ValueError("download: Telegram returned an empty file")
+            return data
+        except ValueError:
+            raise
+        except (TimedOut, NetworkError, RetryAfter, asyncio.TimeoutError) as exc:
             if attempt:
-                log.exception("Telegram quote media download failed for %s", file_id)
+                log.exception("Q stage=download failed for Telegram file")
                 raise
-            await asyncio.sleep(min(max(float(getattr(exc, "retry_after", 0.4)), 0.2), 2.0))
+            delay = min(max(float(getattr(exc, "retry_after", 0.4)), 0.2), 2.0)
+            await asyncio.sleep(delay)
 
 
 async def _quote_avatar_bytes(context, sender):
+    """Best-effort avatar fetch; avatar errors never block quote generation."""
     if not sender:
         return None
-    cache = context.bot_data.setdefault("quote_avatar_cache", {})
+    cache = getattr(context, "bot_data", None)
+    if cache is None:
+        cache = {}
+        context.bot_data = cache
+    cache = cache.setdefault("quote_avatar_cache", {})
     key = f"user:{sender.id}"
     cached = cache.get(key)
     if cached and time.time() - cached[0] < 3600:
         return cached[1]
     try:
-        photos = await context.bot.get_user_profile_photos(user_id=sender.id, limit=1)
+        photos = await asyncio.wait_for(
+            context.bot.get_user_profile_photos(user_id=sender.id, limit=1), timeout=10
+        )
         if not photos.total_count or not photos.photos:
             return None
-        data = await _telegram_file_bytes(context, photos.photos[0][-1].file_id)
+        data = await _telegram_file_bytes(context, photos.photos[0][-1].file_id, timeout=10)
         if data:
             if len(cache) >= 256:
                 cache.pop(next(iter(cache)))
             cache[key] = (time.time(), data)
         return data
     except Exception:
-        log.warning("Quote avatar unavailable; initials fallback will be used", exc_info=True)
+        log.warning("Q stage=avatar unavailable; using initials fallback", exc_info=True)
         return None
 
 
 def _parse_q_args(args):
-    """Accept /q, /q blue, /q r and /q r blue only."""
+    """Accept exactly /q, /q blue, /q r and /q r blue."""
     if isinstance(args, str):
-        tokens = args.strip().split()
+        tokens = args.strip().lower().split()
     else:
-        tokens = [part for value in (args or []) for part in str(value).strip().split()]
-    tokens = [token.lower() for token in tokens if token.strip()]
-    include_reply = "r" in tokens
-    if include_reply:
-        tokens.remove("r")
-    if len(tokens) > 1 or (tokens and tokens[0] != "blue"):
+        tokens = []
+        for value in (args or []):
+            tokens.extend(str(value).strip().lower().split())
+    if tokens not in ([], ["blue"], ["r"], ["r", "blue"]):
         raise ValueError("Unsupported Q options")
-    color = tuple(COLORS["blue"]) + (255,) if tokens else None
-    return include_reply, color
+    include_reply = bool(tokens and tokens[0] == "r")
+    bubble_color = tuple(COLORS["blue"]) + (255,) if "blue" in tokens else None
+    return include_reply, bubble_color
+
+
+def _gif_first_frame(raw):
+    """Decode the first frame of an actual GIF without requiring FFmpeg."""
+    if not raw.startswith((b"GIF87a", b"GIF89a")):
+        return None
+    try:
+        with Image.open(io.BytesIO(raw)) as source:
+            source.seek(0)
+            source.load()
+            frame = source.convert("RGBA")
+            output = io.BytesIO()
+            frame.save(output, format="PNG")
+            return output.getvalue()
+    except Exception as exc:
+        raise ValueError("decode: GIF frame extraction failed") from exc
+
+
+async def _extract_video_frame(raw):
+    """Extract one real frame; use Pillow for GIF and FFmpeg for video containers."""
+    gif_frame = _gif_first_frame(raw)
+    if gif_frame:
+        return gif_frame
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise ValueError("decode: FFmpeg is unavailable for this video format")
+    try:
+        process = await asyncio.create_subprocess_exec(
+            ffmpeg, "-hide_banner", "-loglevel", "error", "-i", "pipe:0",
+            "-frames:v", "1", "-f", "image2pipe", "-vcodec", "png", "pipe:1",
+            stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        stdout, stderr = await asyncio.wait_for(process.communicate(raw), timeout=15)
+    except asyncio.TimeoutError as exc:
+        raise ValueError("decode: video frame extraction timed out") from exc
+    except Exception as exc:
+        raise ValueError("decode: video frame extraction could not start") from exc
+    if process.returncode != 0 or not stdout:
+        detail = stderr.decode("utf-8", "replace")[-300:]
+        log.warning("Q stage=decode FFmpeg frame extraction failed: %s", detail)
+        raise ValueError("decode: no readable video frame could be extracted")
+    if len(stdout) > 10 * 1024 * 1024:
+        raise ValueError("decode: extracted video frame exceeds the processing limit")
+    return stdout
 
 
 async def _make_quote_sticker(context, replied, include_reply_preview=False, bubble_color=None):
+    """Normalize one replied Telegram message into a static WEBP sticker."""
     sender = getattr(replied, "from_user", None)
     sender_name = getattr(sender, "full_name", None) or "Telegram User"
 
-    # Photo: only original image bytes. Caption and sender are never rendered.
     photo = getattr(replied, "photo", None)
     animation = getattr(replied, "animation", None)
     video = getattr(replied, "video", None)
     video_note = getattr(replied, "video_note", None)
+
+    # Photo quotes are image-only: caption and sender metadata are intentionally ignored.
     if photo:
         try:
             raw = await _telegram_file_bytes(context, photo[-1].file_id)
         except Exception as exc:
-            log.exception("Q photo stage=download failed")
+            log.exception("Q stage=download photo fetch failed")
             raise ValueError("download: Telegram photo download failed") from exc
         try:
             return render_quote_card("", "", None, photo_bytes=raw, image_only=True)
         except Exception as exc:
-            log.exception("Q photo stage=decode_or_encode failed")
-            raise ValueError(f"photo_render: {exc}") from exc
+            log.exception("Q stage=decode photo conversion failed")
+            raise ValueError("decode: Telegram photo could not be decoded or encoded") from exc
+
+    # Download the original animation/video, never substitute a thumbnail silently.
     if animation or video or video_note:
         media = animation or video or video_note
-        thumb = getattr(media, "thumbnail", None) or getattr(media, "thumb", None)
-        if thumb:
-            try:
-                raw = await _telegram_file_bytes(context, thumb.file_id)
-            except Exception as exc:
-                log.exception("Q video stage=thumbnail_download failed")
-                raise ValueError("download: Telegram thumbnail download failed") from exc
-        elif animation:
-            try:
-                raw = await _telegram_file_bytes(context, animation.file_id)
-            except Exception as exc:
-                log.exception("Q animation stage=download failed")
-                raise ValueError("download: Telegram animation download failed") from exc
-        else:
-            raise ValueError("download: Telegram did not provide a preview frame for this video")
-        return render_quote_card("", "", None, photo_bytes=raw, image_only=True)
+        try:
+            raw = await _telegram_file_bytes(context, media.file_id)
+        except Exception as exc:
+            log.exception("Q stage=download video/GIF fetch failed")
+            raise ValueError("download: Telegram video/GIF download failed") from exc
+        try:
+            frame = await _extract_video_frame(raw)
+            return render_quote_card("", "", None, photo_bytes=frame, image_only=True)
+        except Exception as exc:
+            log.exception("Q stage=decode video/GIF frame extraction failed")
+            if isinstance(exc, ValueError) and str(exc).startswith("decode:"):
+                raise
+            raise ValueError("decode: video/GIF frame could not be extracted") from exc
 
-    text = getattr(replied, "text", None) or ""
-    if not text:
-        if getattr(replied, "sticker", None): text = "Sent a sticker"
-        elif getattr(replied, "voice", None): text = "Shared a voice message"
-        elif getattr(replied, "audio", None): text = "Shared an audio file"
-        elif getattr(replied, "document", None): text = "Shared a file"
-        elif getattr(replied, "location", None) or getattr(replied, "venue", None): text = "Shared a location"
-        elif getattr(replied, "contact", None): text = "Shared a contact"
-        elif getattr(replied, "poll", None): text = "Shared a poll"
-        else: text = "Shared a message"
+    message_text = getattr(replied, "text", None) or ""
+    if not message_text:
+        if getattr(replied, "sticker", None):
+            message_text = "Sent a sticker"
+        elif getattr(replied, "voice", None):
+            message_text = "Shared a voice message"
+        elif getattr(replied, "audio", None):
+            message_text = "Shared an audio file"
+        elif getattr(replied, "document", None):
+            message_text = "Shared a file"
+        elif getattr(replied, "location", None) or getattr(replied, "venue", None):
+            message_text = "Shared a location"
+        elif getattr(replied, "contact", None):
+            message_text = "Shared a contact"
+        elif getattr(replied, "poll", None):
+            message_text = "Shared a poll"
+        else:
+            message_text = "Shared a message"
 
     avatar = await _quote_avatar_bytes(context, sender)
     preview = ""
@@ -239,44 +313,54 @@ async def _make_quote_sticker(context, replied, include_reply_preview=False, bub
         parent_sender = getattr(getattr(parent, "from_user", None), "full_name", None)
         if parent_sender:
             preview = f"{parent_sender}: {preview}"
-    return render_quote_card(text, sender_name, avatar,
-                              reply_preview=preview, bubble_color=bubble_color)
+    return render_quote_card(
+        message_text, sender_name, avatar,
+        reply_preview=preview, bubble_color=bubble_color,
+    )
 
 
 async def q_command(update, context):
-    """Generate a quote sticker only; saving is exclusively handled by /own."""
+    """Generate and send a quote sticker; this command never saves to a pack."""
     msg, user = update.effective_message, update.effective_user
     if not msg or not user:
         return
+    try:
+        include_reply, bubble_color = _parse_q_args(getattr(context, "args", None))
+    except ValueError:
+        return await msg.reply_text("Use only: /q, /q blue, /q r or /q r blue.")
     replied = getattr(msg, "reply_to_message", None)
     if not replied:
         return await msg.reply_text(
             "Reply to a text, photo, video or GIF with /q.\n"
-            "Use /q blue, /q r or /q r blue for options."
+            "Options: /q blue, /q r, /q r blue."
         )
+    # /q r without a parent is a normal quote, not a failed operation.
+    if include_reply_preview and not getattr(replied, "reply_to_message", None):
+        include_reply_preview = False
     try:
-        include_reply, bubble_color = _parse_q_args(getattr(context, "args", None))
-        data = await _make_quote_sticker(context, replied,
-                                         include_reply_preview=include_reply,
-                                         bubble_color=bubble_color)
+        data = await _make_quote_sticker(
+            context, replied, include_reply_preview=include_reply,
+            bubble_color=bubble_color,
+        )
     except ValueError as exc:
-        if str(exc) == "Unsupported Q options":
-            return await msg.reply_text("Use only /q, /q blue, /q r or /q r blue.")
         stage = str(exc).split(":", 1)[0]
-        log.exception("Q generation failed at stage=%s", stage)
-        await msg.reply_text(f"Quote sticker failed during {stage}. Please try another message.")
+        log.exception("Q stage=%s generation failed", stage)
+        await msg.reply_text(
+            f"Quote sticker failed during {stage}. Please try another message."
+        )
         return
     except Exception:
-        log.exception("Q generation failed before Telegram sticker upload")
+        log.exception("Q stage=render unexpected generation failure")
         await msg.reply_text("Quote sticker could not be rendered. Please try again.")
         return
 
     try:
         await msg.reply_sticker(data, emoji="💬")
     except Exception:
-        log.exception("Q stage=reply_sticker failed; sticker was rendered but Telegram rejected upload")
-        await msg.reply_text("Sticker rendered, but Telegram could not send it. Please try again.")
-
+        log.exception("Q stage=reply_sticker failed; rendered sticker was not sent")
+        await msg.reply_text(
+            "Sticker rendered, but Telegram could not send it. Please try again."
+        )
 
 
 async def _source_sticker(msg):
