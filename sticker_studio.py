@@ -222,6 +222,7 @@ async def _extract_video_frame(raw):
     if gif_frame:
         return gif_frame
     ffmpeg = shutil.which("ffmpeg")
+    log.info("Q stage=decode decoder=ffmpeg available=%s", bool(ffmpeg))
     if not ffmpeg:
         raise ValueError("decode: FFmpeg is unavailable for this video format")
     try:
@@ -309,10 +310,13 @@ async def fetch_media_assets(context, payload):
         except Exception as exc:
             log.exception("Q stage=download %s asset fetch failed", kind)
             raise ValueError(f"download: Telegram {kind} download failed") from exc
+        log.info("Q stage=download complete kind=%s bytes=%d", kind, len(raw))
         return {"media_bytes": raw}
 
     # Avatar retrieval is deliberately best-effort.
-    return {"avatar_bytes": await _quote_avatar_bytes(context, payload.get("sender"))}
+    avatar = await _quote_avatar_bytes(context, payload.get("sender"))
+    log.info("Q stage=avatar complete available=%s", bool(avatar))
+    return {"avatar_bytes": avatar}
 
 
 async def render_quote_output(payload, assets, bubble_color=None):
@@ -320,9 +324,11 @@ async def render_quote_output(payload, assets, bubble_color=None):
     kind = payload["kind"]
     if kind == "photo":
         try:
-            return render_quote_card(
+            data = render_quote_card(
                 "", "", None, photo_bytes=assets["media_bytes"], image_only=True
             )
+            log.info("Q stage=render complete kind=photo bytes=%d", len(data))
+            return data
         except Exception as exc:
             log.exception("Q stage=decode photo conversion failed")
             raise ValueError("decode: Telegram photo could not be decoded or encoded") from exc
@@ -336,20 +342,25 @@ async def render_quote_output(payload, assets, bubble_color=None):
                 raise
             raise ValueError("decode: video/GIF frame could not be extracted") from exc
         try:
-            return render_quote_card("", "", None, photo_bytes=frame, image_only=True)
+            data = render_quote_card("", "", None, photo_bytes=frame, image_only=True)
+            log.info("Q stage=render complete kind=video bytes=%d", len(data))
+            return data
         except Exception as exc:
             log.exception("Q stage=decode video frame image conversion failed")
             raise ValueError("decode: extracted video frame could not be rendered") from exc
 
-    return render_quote_card(
+    data = render_quote_card(
         payload["message_text"], payload["sender_name"], assets.get("avatar_bytes"),
         reply_preview=payload.get("reply_preview", ""), bubble_color=bubble_color,
     )
+    log.info("Q stage=render complete kind=text bytes=%d", len(data))
+    return data
 
 
 async def _make_quote_sticker(context, replied, include_reply_preview=False, bubble_color=None):
     """Run the Q payload -> assets -> renderer pipeline."""
     payload = extract_quote_payload(replied, include_reply_preview=include_reply_preview)
+    log.info("Q stage=payload normalized kind=%s", payload["kind"])
     assets = await fetch_media_assets(context, payload)
     return await render_quote_output(payload, assets, bubble_color)
 
@@ -359,6 +370,7 @@ async def q_command(update, context):
     msg, user = update.effective_message, update.effective_user
     if not msg or not user:
         return
+    log.info("Q stage=command received")
     try:
         include_reply, bubble_color = _parse_q_args(getattr(context, "args", None))
     except ValueError:
@@ -372,6 +384,10 @@ async def q_command(update, context):
     # /q r without a parent is a normal quote, not a failed operation.
     if include_reply_preview and not getattr(replied, "reply_to_message", None):
         include_reply_preview = False
+    log.info(
+        "Q stage=parser accepted reply_preview=%s theme=%s",
+        include_reply_preview, "blue" if bubble_color else "default",
+    )
     try:
         data = await _make_quote_sticker(
             context, replied, include_reply_preview=include_reply_preview,
@@ -391,6 +407,7 @@ async def q_command(update, context):
 
     try:
         await msg.reply_sticker(data, emoji="💬")
+        log.info("Q stage=reply_sticker success bytes=%d", len(data))
     except Exception:
         log.exception("Q stage=reply_sticker failed; rendered sticker was not sent")
         await msg.reply_text(
