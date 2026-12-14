@@ -248,3 +248,77 @@ def test_q_reply_preview_is_compact_and_optional():
     plain = render_q_card("Current message", "A")
     with_parent = render_q_card("Current message", "A", reply_preview="Parent message")
     assert len(with_parent) > 0 and len(plain) > 0
+
+
+def test_only_confirmed_missing_sticker_set_errors_allow_pack_creation():
+    from telegram.error import BadRequest
+
+    assert sticker_studio._is_missing_sticker_set_error(
+        BadRequest("Bad Request: STICKERSET_INVALID")
+    )
+    assert sticker_studio._is_missing_sticker_set_error(
+        BadRequest("Sticker set not found")
+    )
+    assert not sticker_studio._is_missing_sticker_set_error(
+        BadRequest("Not enough rights to create sticker set")
+    )
+    assert not sticker_studio._is_missing_sticker_set_error(
+        TimeoutError("network timeout")
+    )
+
+
+def test_transient_sticker_pack_lookup_failure_does_not_create_a_new_pack():
+    class FakeBot:
+        def __init__(self):
+            self.create_calls = 0
+
+        async def get_me(self):
+            return SimpleNamespace(username="Disha_chat_bot")
+
+        async def get_sticker_set(self, name):
+            raise TimeoutError("temporary network failure")
+
+        async def create_new_sticker_set(self, **kwargs):
+            self.create_calls += 1
+
+    bot = FakeBot()
+    context = SimpleNamespace(bot=bot)
+    user = SimpleNamespace(id=12345, first_name="Test")
+    sticker = SimpleNamespace(file_id="sticker-file", emoji="✨", is_video=False, is_animated=False)
+
+    result = asyncio.run(sticker_studio._save_to_personal_pack(context, user, sticker))
+
+    assert result is None
+    assert bot.create_calls == 0
+
+
+def test_missing_sticker_pack_is_created_and_reported():
+    from telegram.error import BadRequest
+
+    class FakeBot:
+        def __init__(self):
+            self.lookup_calls = 0
+            self.create_calls = 0
+
+        async def get_me(self):
+            return SimpleNamespace(username="Disha_chat_bot")
+
+        async def get_sticker_set(self, name):
+            self.lookup_calls += 1
+            if self.lookup_calls == 1:
+                raise BadRequest("STICKERSET_INVALID")
+            return SimpleNamespace(stickers=[object()])
+
+        async def create_new_sticker_set(self, **kwargs):
+            self.create_calls += 1
+
+    bot = FakeBot()
+    context = SimpleNamespace(bot=bot)
+    user = SimpleNamespace(id=12345, first_name="Test")
+    sticker = SimpleNamespace(file_id="sticker-file", emoji="✨", is_video=False, is_animated=False)
+
+    result = asyncio.run(sticker_studio._save_to_personal_pack(context, user, sticker))
+
+    assert result["created"] is True
+    assert result["count"] == 1
+    assert bot.create_calls == 1
