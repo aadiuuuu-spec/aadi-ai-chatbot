@@ -2288,31 +2288,91 @@ async def set_friend_emoji(update, ctx):
     await update.message.reply_text(small_caps_html("✅ The premium emoji was saved with this friend’s tag."))
 
 async def admin_list(update, ctx):
-    if update.effective_chat.type not in ("group","supergroup"):
-        return await update.message.reply_text(small_caps_html("Use this command in a group."))
-    try: admins=await ctx.bot.get_chat_administrators(update.effective_chat.id)
-    except Exception: return await update.message.reply_text(small_caps_html("Unable to retrieve the group administrator list. Please try again shortly."))
-    lines=[f"• {mention(a.user)}"+(" 👑" if a.status=="creator" else "") for a in admins]
-    await update.message.reply_text(small_caps_html("🛡️ <b>Group administrators</b>\n"+"\n".join(lines)),parse_mode="HTML")
+    chat = update.effective_chat
+    msg = update.effective_message
+    if not chat or chat.type not in ("group", "supergroup"):
+        return await msg.reply_text(small_caps_html("Use this command in a group."))
+    try:
+        admins = await ctx.bot.get_chat_administrators(chat.id)
+    except Exception:
+        log.exception("Unable to retrieve administrators for chat %s", chat.id)
+        return await msg.reply_text(small_caps_html("Unable to retrieve the group administrator list. Please try again shortly."))
+
+    rows = []
+    for index, admin in enumerate(admins, 1):
+        role = "Owner" if admin.status == "creator" else "Administrator"
+        name = getattr(admin.user, "full_name", None) or getattr(admin.user, "first_name", None) or "Unknown"
+        rows.append((f"Admin {index}", f"{name} · {role} · ID {admin.user.id}"))
+    report = professional_report(
+        "GROUP ADMINISTRATORS",
+        [("Verified admin list", rows or [("Status", "No administrators returned")])],
+        f"Telegram returned {len(admins)} administrator record(s) for this group.",
+    )
+    await msg.reply_text(small_caps_html(report), parse_mode=ParseMode.HTML)
+
 
 async def report_admins(update, ctx):
-    msg=update.message; reported=target(update)
-    if update.effective_chat.type not in ("group","supergroup"):
+    msg = update.effective_message
+    chat = update.effective_chat
+    reported = target(update)
+    if not chat or chat.type not in ("group", "supergroup"):
         return await msg.reply_text(small_caps_html("Use this command in a group."))
-    if not reported: return await msg.reply_text(small_caps_html("Reply to the member you want to report, then use /report."))
-    try: admins=await ctx.bot.get_chat_administrators(update.effective_chat.id)
-    except Exception: return await msg.reply_text(small_caps_html("Unable to retrieve the administrator list."))
-    reporter=mention(update.effective_user); subject=mention(reported)
-    sent=0
-    for a in admins:
-        if a.user.is_bot: continue
+    if not reported:
+        return await msg.reply_text(small_caps_html("Reply to the member you want to report, then use /report."))
+    try:
+        admins = await ctx.bot.get_chat_administrators(chat.id)
+    except Exception:
+        log.exception("Unable to retrieve administrators for report in chat %s", chat.id)
+        return await msg.reply_text(small_caps_html("Unable to retrieve the administrator list. Please try again shortly."))
+
+    reporter = update.effective_user
+    source_message = msg.reply_to_message
+    source_link = "Unavailable for this group type"
+    if chat.type == "supergroup":
+        source_link = f"https://t.me/c/{str(chat.id)[4:]}/{source_message.message_id}"
+
+    report = professional_report(
+        "GROUP MEMBER REPORT",
+        [("Report details", [
+            ("Group", chat.title or "Group"),
+            ("Reported member", getattr(reported, "full_name", None) or reported.first_name or "Member"),
+            ("Reported user ID", reported.id),
+            ("Reported by", getattr(reporter, "full_name", None) or reporter.first_name or "Member"),
+            ("Reporter user ID", reporter.id),
+            ("Message reference", source_link),
+        ])],
+        "This report was submitted by a group member for administrator review.",
+    )
+
+    sent = 0
+    failed = 0
+    for admin in admins:
+        if admin.user.is_bot:
+            continue
         try:
-            await ctx.bot.send_message(a.user.id,
-                f"🔔 <b>Group report</b>\nGroup: {html.escape(update.effective_chat.title or 'Group')}\nReported user: {subject}\nReported by: {reporter}\n<a href=\"https://t.me/c/{str(update.effective_chat.id)[4:]}/{msg.reply_to_message.message_id}\">Open reported message</a>",
-                parse_mode="HTML",disable_notification=True)
-            sent+=1
-        except Exception: pass
-    await msg.reply_text(small_caps_html("The report was sent privately to the group administrators." if sent else "The report could not be delivered privately. Administrators may need to start Sam in a private chat first."))
+            await ctx.bot.send_message(
+                admin.user.id,
+                small_caps_html(report),
+                parse_mode=ParseMode.HTML,
+                disable_notification=True,
+                disable_web_page_preview=True,
+            )
+            sent += 1
+        except Exception:
+            failed += 1
+            log.info("Could not deliver group report to admin %s", admin.user.id, exc_info=True)
+
+    status = "Delivered" if sent and not failed else "Partially delivered" if sent else "Not delivered"
+    result = professional_report(
+        "REPORT DELIVERY STATUS",
+        [("Delivery summary", [
+            ("Status", status),
+            ("Administrators notified", sent),
+            ("Delivery failures", failed),
+        ])],
+        "Administrators may need to start Sam in a private chat to receive direct reports.",
+    )
+    await msg.reply_text(small_caps_html(result), parse_mode=ParseMode.HTML)
 
 
 
