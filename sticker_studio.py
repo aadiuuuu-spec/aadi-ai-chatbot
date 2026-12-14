@@ -313,7 +313,7 @@ async def fetch_media_assets(context, payload):
     return {"avatar_bytes": await _quote_avatar_bytes(context, payload.get("sender"))}
 
 
-def render_quote_output(payload, assets, bubble_color=None):
+async def render_quote_output(payload, assets, bubble_color=None):
     """Render normalized Q payloads into a static 512px WEBP sticker."""
     kind = payload["kind"]
     if kind == "photo":
@@ -327,10 +327,7 @@ def render_quote_output(payload, assets, bubble_color=None):
 
     if kind == "video":
         try:
-            frame = asyncio.run(_extract_video_frame(assets["media_bytes"]))
-        except RuntimeError as exc:
-            # This path is used by sync callers only; q_command uses the async wrapper below.
-            raise ValueError("decode: video frame extraction failed") from exc
+            frame = await _extract_video_frame(assets["media_bytes"])
         except Exception as exc:
             log.exception("Q stage=decode video/GIF frame extraction failed")
             if isinstance(exc, ValueError) and str(exc).startswith("decode:"):
@@ -348,29 +345,11 @@ def render_quote_output(payload, assets, bubble_color=None):
     )
 
 
-async def _render_quote_output_async(payload, assets, bubble_color=None):
-    """Async media renderer so FFmpeg extraction never blocks the event loop."""
-    if payload["kind"] != "video":
-        return render_quote_output(payload, assets, bubble_color)
-    try:
-        frame = await _extract_video_frame(assets["media_bytes"])
-    except Exception as exc:
-        log.exception("Q stage=decode video/GIF frame extraction failed")
-        if isinstance(exc, ValueError) and str(exc).startswith("decode:"):
-            raise
-        raise ValueError("decode: video/GIF frame could not be extracted") from exc
-    try:
-        return render_quote_card("", "", None, photo_bytes=frame, image_only=True)
-    except Exception as exc:
-        log.exception("Q stage=decode video frame image conversion failed")
-        raise ValueError("decode: extracted video frame could not be rendered") from exc
-
-
 async def _make_quote_sticker(context, replied, include_reply_preview=False, bubble_color=None):
     """Run the Q payload -> assets -> renderer pipeline."""
     payload = extract_quote_payload(replied, include_reply_preview=include_reply_preview)
     assets = await fetch_media_assets(context, payload)
-    return await _render_quote_output_async(payload, assets, bubble_color)
+    return await render_quote_output(payload, assets, bubble_color)
 
 
 async def q_command(update, context):
