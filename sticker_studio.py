@@ -422,60 +422,66 @@ async def delsticker_command(update, context):
 
 
 async def sticker_help(update, context):
+    """Show supported Sticker Studio commands and their requirements."""
+    message = (
+        "<b>DISHA STICKER STUDIO</b>\n\n"
+        "<b>Quote stickers</b>\n"
+        "Reply to a text message and send /q to create a quote sticker. "
+        "Use /q r to include the parent-message preview. "
+        "Use /q blue or /q r blue to select a supported bubble color.\n\n"
+        "<b>Photo stickers</b>\n"
+        "Reply to a photo and send /q to create a photo-based quote sticker, "
+        "or use /sticker to create a sticker from the replied photo.\n\n"
+        "<b>Your personal pack</b>\n"
+        "/own — Save a replied static sticker to your personal pack.\n"
+        "/pack — View your personal sticker-pack link.\n"
+        "/delsticker — Remove a sticker from your personal pack.\n\n"
+        "<b>Before using pack commands</b>\n"
+        "Open Disha in a private chat and send /start before your first personal-pack operation. "
+        "Personal-pack saving currently supports static stickers; animated and video stickers are not supported by this workflow.\n\n"
+        "Use /help for the complete command guide."
+    )
     await update.effective_message.reply_text(
-        "🎨 <b>DISHA STICKER STUDIO</b>\n"
-        "━━━━━━━━━━━━━━━━━━\n"
-        "<b>💬 USER QUOTE STICKER</b>\n"
-        "<code>Reply to a user's message → /q r</code>\n"
-        "User ki profile photo, display name aur replied message ek rounded quote sticker mein aayega.\n"
-        "Profile photo available na ho toh initials show honge.\n\n"
-        "<b>✨ TEXT STICKERS</b>\n"
-        "<code>/q Hello</code> — gradient text sticker\n"
-        "<code>/q red Hello</code> — red colour\n"
-        "<code>/q blue Hello</code> — blue colour\n"
-        "<code>/q green Hello</code> — green colour\n"
-        "<code>/q pink Hello</code> — pink colour\n"
-        "<code>/q red,blue,green Hello</code> — multi-colour gradient\n"
-        "<code>Reply to text → /q</code> — replied text sticker\n"
-        "<code>Reply to photo → /q</code> — photo sticker\n\n"
-        "<b>📦 PERSONAL STICKER PACK</b>\n"
-        "<code>/own</code> — reply to any static sticker to save it\n"
-        "<code>/pack</code> — get your pack link\n"
-        "<code>/delsticker</code> — remove a sticker from your own pack\n"
-        "<code>/kang</code> and <code>/addsticker</code> — aliases for /own\n\n"
-        "<b>⚠️ FIRST-TIME SETUP</b>\n"
-        "Pack auto-save ke liye pehle Disha ko private chat mein open karke <code>/start</code> bhejo.\n"
-        "Personal packs currently support static stickers only; animated/video stickers supported nahi hain.\n"
-        "Use <code>/stickerhelp</code> to open this guide again.",
-        parse_mode="HTML", disable_web_page_preview=True
+        message, parse_mode="HTML", disable_web_page_preview=True
     )
 
 
 async def install_sticker_studio(application):
-    """Install the quote and pack commands; /own is the only pack-save handler."""
+    """Register Sticker Studio handlers and merge menu entries without duplicates."""
     handlers = {
-        "q": q_command, "sticker": sticker_command, "own": kang_command,
-        "pack": pack_command, "delsticker": delsticker_command,
+        "q": q_command,
+        "sticker": sticker_command,
+        "own": kang_command,
+        "pack": pack_command,
+        "delsticker": delsticker_command,
         "stickerhelp": sticker_help,
     }
     for name, callback in handlers.items():
         application.add_handler(CommandHandler(name, callback))
+
+    additions = [
+        BotCommand("q", "Create a quote sticker from a replied message"),
+        BotCommand("sticker", "Create a sticker from a replied photo"),
+        BotCommand("own", "Save a replied static sticker to your pack"),
+        BotCommand("pack", "View your personal sticker pack"),
+        BotCommand("delsticker", "Remove a sticker from your personal pack"),
+        BotCommand("stickerhelp", "Show Sticker Studio instructions"),
+    ]
+    deprecated_aliases = {"kang", "addsticker", "qs"}
     try:
-        additions = [
-            BotCommand("q", "make a quote sticker from a replied message"),
-            BotCommand("sticker", "convert a replied photo to a sticker"),
-            BotCommand("own", "save a replied sticker to your personal pack"),
-            BotCommand("pack", "open your personal sticker pack"),
-            BotCommand("delsticker", "remove a sticker from your pack"),
-            BotCommand("stickerhelp", "open Sticker Studio help"),
-        ]
-        for scope in (BotCommandScopeDefault(), BotCommandScopeAllPrivateChats(), BotCommandScopeAllGroupChats()):
+        for scope in (
+            BotCommandScopeDefault(),
+            BotCommandScopeAllPrivateChats(),
+            BotCommandScopeAllGroupChats(),
+        ):
             existing = await application.bot.get_my_commands(scope=scope)
-            known = {item.command for item in existing}
-            cleaned = [item for item in existing if item.command not in {"kang", "addsticker", "qs"}]
-            await application.bot.set_my_commands(
-                cleaned + [item for item in additions if item.command not in known],
-                scope=scope,
-            )
+            merged = {
+                item.command: item
+                for item in existing
+                if item.command not in deprecated_aliases
+            }
+            for item in additions:
+                merged[item.command] = item
+            await application.bot.set_my_commands(list(merged.values())[:100], scope=scope)
     except Exception:
-        log.warning("Could not publish Sticker Studio commands", exc_info=True)
+        log.exception("Could not publish Sticker Studio commands")
