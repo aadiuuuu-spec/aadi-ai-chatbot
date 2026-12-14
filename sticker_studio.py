@@ -449,15 +449,15 @@ async def q_command(update, context):
 
     if message_count < 1 or message_count > 10:
         return await msg.reply_text("Thread quote ke liye 2 se 10 messages select karo. Example: kisi message par reply karke /q 3")
-    if (message_count > 1 and chat.type not in ("group", "supergroup")):
+    if message_count > 1 and chat.type not in ("group", "supergroup"):
         return await msg.reply_text("Multi-message /q N abhi group chats mein available hai; private chat mein /q use karo.")
-    if (message_count > 1 and content_tokens):
-        return await msg.reply_text("Message count ke saath custom text mat do. Example: reply karke /q 3 blue bhejo.")
     if (include_reply or message_count > 1) and not replied:
         return await msg.reply_text("Pehle jis message se quote banana hai us par reply karo, phir /q r ya /q 3 bhejo.")
 
     explicit_text_color = bool(content_tokens and _is_color_token(content_tokens[0]))
     colors, rounded, text, gradient = _color_args(content_tokens)
+    if message_count > 1 and text:
+        return await msg.reply_text("Message count ke saath custom text mat do. Example: reply karke /q 3 blue bhejo.")
     if not colors:
         colors = [COLORS.get(_setting(context, chat.id, "color", "black"), COLORS["black"])]
     bubble_color = tuple(colors[0]) + (255,) if colors and not gradient and not explicit_text_color else None
