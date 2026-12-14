@@ -417,14 +417,14 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
     body_line_height = body_size + 9
     header_height = max(62, 24 + len(sender_lines) * (name_size + 3) + (14 if subtitle_text else 0))
     gap = 14 if preview_lines else 0
-    max_body_height = max(body_line_height, 480 - header_height - gap - preview_height - 18 - 20)
+    max_body_height = max(body_line_height, 448 - header_height - gap - preview_height - 18 - 20)
     max_body_lines = max(1, max_body_height // body_line_height)
     if len(body_lines) > max_body_lines:
         body_lines = body_lines[:max_body_lines]
         body_lines[-1] = _ellipsize_rich(body_lines[-1], body_size, body_inner_width, cache)
     body_height = len(body_lines) * body_line_height
     content_height = header_height + gap + preview_height + 18 + body_height + 20
-    card_height = max(142, min(480, content_height))
+    card_height = max(142, min(448, content_height))
     left = (512-card_width)//2
     top = (512-card_height)//2
     box = (left, top, left+card_width, top+card_height)
