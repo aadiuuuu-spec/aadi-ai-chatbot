@@ -378,7 +378,7 @@ async def q_command(update, context):
         return
     log.info("Q stage=command received")
     try:
-        include_reply, bubble_color = _parse_q_args(getattr(context, "args", None))
+        include_reply_preview, bubble_color = _parse_q_args(getattr(context, "args", None))
     except ValueError:
         return await msg.reply_text("Use only: /q, /q blue, /q r or /q r blue.")
     replied = getattr(msg, "reply_to_message", None)
