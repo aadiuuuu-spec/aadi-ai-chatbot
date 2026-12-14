@@ -396,8 +396,12 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
                 if getattr(source, "is_animated", False):
                     source.seek(0)
                 source.load()
-                photo = ImageOps.contain(source.convert("RGBA"), (480, 480),
-                                         method=Image.Resampling.LANCZOS)
+                photo_source = source.convert("RGBA")
+                photo = (
+                    ImageOps.fit(photo_source, (480, 480), method=Image.Resampling.LANCZOS)
+                    if crop_media else
+                    ImageOps.contain(photo_source, (480, 480), method=Image.Resampling.LANCZOS)
+                )
         except (OSError, ValueError) as exc:
             raise ValueError("image_decode: replied media is not a readable image/frame") from exc
         image_canvas = Image.new("RGBA", (512, 512), (0, 0, 0, 0))
