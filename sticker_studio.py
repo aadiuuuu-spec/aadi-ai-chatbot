@@ -1,4 +1,5 @@
 """Disha Sticker Studio: quick text stickers, photo conversion and personal packs."""
+import asyncio
 import io
 import re
 import logging
@@ -171,6 +172,61 @@ def _rating_keyboard(quote_id):
         InlineKeyboardButton(f"{score} ⭐", callback_data=f"qrate:{quote_id}:{score}")
         for score in range(1, 6)
     ]])
+
+
+async def _telegram_file_bytes(context, file_id):
+    """Download a Telegram file with one bounded retry for transient network errors."""
+    for attempt in range(2):
+        try:
+            telegram_file = await context.bot.get_file(file_id)
+            return bytes(await telegram_file.download_as_bytearray())
+        except (TimedOut, NetworkError, RetryAfter) as exc:
+            if attempt:
+                raise
+            delay = min(max(float(getattr(exc, "retry_after", 0.4)), 0.2), 2.0)
+            await asyncio.sleep(delay)
+
+
+async def _quote_avatar_bytes(context, sender=None, sender_chat=None):
+    """Use a short-lived in-memory cache for user and channel/group avatars."""
+    cache = context.bot_data.setdefault("quote_avatar_cache", {})
+    cache_key = f"user:{sender.id}" if sender else (
+        f"chat:{sender_chat.id}" if sender_chat else None
+    )
+    if not cache_key:
+        return None
+    cached = cache.get(cache_key)
+    if cached and time.time() - cached[0] < 3600:
+        return cached[1]
+    try:
+        file_id = None
+        if sender:
+            photos = await context.bot.get_user_profile_photos(user_id=sender.id, limit=1)
+            if photos.total_count and photos.photos:
+                file_id = photos.photos[0][-1].file_id
+        elif sender_chat and getattr(sender_chat, "photo", None):
+            photo = sender_chat.photo
+            file_id = getattr(photo, "big_file_id", None) or getattr(photo, "small_file_id", None)
+        avatar = await _telegram_file_bytes(context, file_id) if file_id else None
+        if avatar:
+            if len(cache) >= 256:
+                cache.pop(next(iter(cache)))
+            cache[cache_key] = (time.time(), avatar)
+        return avatar
+    except Exception:
+        log.info("Quote profile photo unavailable; using initials fallback", exc_info=True)
+        return None
+
+
+async def _reply_sticker_with_retry(message, data, emoji):
+    for attempt in range(2):
+        try:
+            return await message.reply_sticker(data, emoji=emoji)
+        except (TimedOut, NetworkError, RetryAfter) as exc:
+            if attempt:
+                raise
+            delay = min(max(float(getattr(exc, "retry_after", 0.4)), 0.2), 2.0)
+            await asyncio.sleep(delay)
 
 
 async def _is_chat_admin(context, chat_id, user_id):
@@ -388,30 +444,34 @@ async def _make_quote_sticker(context, replied, requester=None, plain_text=None,
     if replied and not quote_text and not replied.photo:
         if replied.sticker:
             quote_text = "Sent a sticker"
-        elif replied.video or replied.animation:
+        elif replied.video or replied.animation or getattr(replied, "video_note", None):
             quote_text = "Shared a video"
-        elif replied.voice or replied.audio:
+        elif replied.voice:
             quote_text = "Shared a voice message"
+        elif replied.audio:
+            quote_text = "Shared an audio file"
+        elif replied.document:
+            quote_text = f"Shared a file: {replied.document.file_name or 'document'}"
+        elif replied.location or replied.venue:
+            quote_text = "Shared a location"
+        elif replied.contact:
+            quote_text = "Shared a contact"
+        elif replied.poll:
+            quote_text = "Shared a poll"
         else:
             quote_text = "Shared a message"
 
-    avatar_bytes = None
-    if sender:
-        try:
-            photos = await context.bot.get_user_profile_photos(user_id=sender.id, limit=1)
-            if photos.total_count and photos.photos:
-                avatar_file = await context.bot.get_file(photos.photos[0][-1].file_id)
-                avatar_bytes = bytes(await avatar_file.download_as_bytearray())
-        except Exception:
-            log.info("Quote profile photo unavailable; using initials fallback", exc_info=True)
+    sender_chat = (
+        getattr(replied, "sender_chat", None) if replied else None
+    ) or (forwarded_chat if origin else None)
+    avatar_bytes = await _quote_avatar_bytes(context, sender=sender, sender_chat=sender_chat)
 
     photo_bytes = None
     if replied and replied.photo:
         try:
-            photo_file = await context.bot.get_file(replied.photo[-1].file_id)
-            photo_bytes = bytes(await photo_file.download_as_bytearray())
+            photo_bytes = await _telegram_file_bytes(context, replied.photo[-1].file_id)
         except Exception as exc:
-            raise ValueError("Could not download the replied photo") from exc
+            raise ValueError("Could not download the replied photo after retrying") from exc
 
     reply_preview = ""
     if include_reply_preview and replied and replied.reply_to_message:
@@ -421,11 +481,20 @@ async def _make_quote_sticker(context, replied, requester=None, plain_text=None,
         if reply_sender:
             reply_preview = f"{reply_sender}: {reply_preview}"
 
+    if origin:
+        sender_subtitle = "Forwarded message"
+    elif replied and replied.sender_chat:
+        sender_subtitle = "Channel / group post"
+    elif sender and getattr(sender, "is_bot", False):
+        sender_subtitle = "Bot message"
+    else:
+        sender_subtitle = "Telegram message"
+
     return render_quote_sticker(
         quote_text, sender_name, avatar_bytes,
         photo_bytes=photo_bytes, reply_preview=reply_preview,
         bubble_color=bubble_color, gradient_colors=gradient_colors,
-        text_color=text_color,
+        text_color=text_color, sender_subtitle=sender_subtitle,
     )
 
 
@@ -538,7 +607,7 @@ async def q_command(update, context):
             return await msg.reply_photo(photo=png.getvalue(), caption="Quote image")
         if output == "document":
             return await msg.reply_document(document=data, filename="quote.webp")
-        sent = await msg.reply_sticker(data, emoji=emoji)
+        sent = await _reply_sticker_with_retry(msg, data, emoji)
         privacy_user_id = target.from_user.id if target and target.from_user else user.id
         privacy = _privacy_hidden(context, privacy_user_id)
         author_id = None if hidden or privacy else (

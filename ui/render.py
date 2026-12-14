@@ -233,8 +233,17 @@ def _draw_rich_line(draw, xy, text, size, fill, cache, emoji_layer):
         font = _load_cached_family_font(family, size, cache)
         value = "".join(run)
         if not _font_has_glyph(font, value):
-            bad = next((ch for ch in value if not _font_has_glyph(font, ch)), value[0])
-            raise MissingGlyphError(f"No bundled font glyph for U+{ord(bad):04X}")
+            # A missing glyph must never abort the entire quote. Preserve supported
+            # shaped runs and replace only unsupported grapheme clusters with a box.
+            safe_clusters = []
+            for cluster in _clusters(value):
+                if _font_has_glyph(font, cluster):
+                    safe_clusters.append(cluster)
+                else:
+                    log.warning("Replacing unsupported quote glyph cluster: %s",
+                                " ".join(f"U+{ord(ch):04X}" for ch in cluster))
+                    safe_clusters.append("□")
+            value = "".join(safe_clusters)
         # Pillow's RAQM layout engine shapes the entire script run (e.g. Hindi matras/ligatures).
         draw.text((x, y), value, font=font, fill=fill)
         x += float(font.getlength(value))
@@ -260,7 +269,18 @@ def _draw_rich_line(draw, xy, text, size, fill, cache, emoji_layer):
 
 
 def _clean_quote_text(value):
-    value = (value or "").replace("\r", "").replace("\x00", "")
+    # Mathematical alphanumeric styles normalize to ordinary Latin; Telegram
+    # display names often mix bold Unicode with small-cap modifier letters.
+    value = unicodedata.normalize("NFKC", (value or "").replace("\r", "").replace("\x00", ""))
+    normalized = []
+    for char in value:
+        char_name = unicodedata.name(char, "")
+        if "LATIN LETTER SMALL CAPITAL " in char_name:
+            letter = char_name.rsplit(" ", 1)[-1]
+            if len(letter) == 1 and letter.isalpha():
+                char = letter.lower()
+        normalized.append(char)
+    value = "".join(normalized)
     value = re.sub(r"(?<!\w)#[\w\u00c0-\u024f]+", "", value)
     value = re.sub(r"(?m)^\s*[.。·…]{1,}\s*$", "", value)
     value = re.sub(r"[ \t]+", " ", value)
@@ -270,7 +290,8 @@ def _clean_quote_text(value):
 
 def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
                          photo_bytes=None, reply_preview=None, bubble_color=None,
-                         gradient_colors=None, text_color=None):
+                         gradient_colors=None, text_color=None,
+                         sender_subtitle="Telegram message"):
     """Render a 512px quote bubble; gradient is only used when explicitly requested."""
     canvas = Image.new("RGBA", (512, 512), (0, 0, 0, 0))
     mask = Image.new("L", (512, 512), 0)
@@ -332,7 +353,8 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
         name_size -= 1
         name_lines = _wrap_rich(sender_name, name_size, 360, cache)
     _draw_rich_line(draw, (126, 48), name_lines[0], name_size, TEXT_PRIMARY, cache, canvas)
-    draw.text((126, 86), "Telegram message", fill=TEXT_MUTED,
+    subtitle = _clean_quote_text(sender_subtitle or "Telegram message")[:40]
+    draw.text((126, 86), subtitle, fill=TEXT_MUTED,
               font=_script_font("A", 17, cache))
 
     y = 122

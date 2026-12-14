@@ -129,7 +129,8 @@ def test_quote_sticker_renders_photo_and_caption():
 
 def test_quote_sticker_renders_reply_preview():
     image = open_webp(render_quote_sticker(
-        "My reply", "Member", reply_preview="Original sender: Original message"
+        "My reply", "Member", reply_preview="Original sender: Original message",
+        sender_subtitle="Forwarded message",
     ))
     assert image.size == (512, 512)
 
@@ -139,6 +140,11 @@ def test_quote_text_cleanup_removes_hashtags_and_dot_lines():
     assert "#tag" not in cleaned
     assert "..." not in cleaned
     assert "Hello" in cleaned and "World" in cleaned
+
+
+def test_stylized_unicode_latin_names_normalize_before_rendering():
+    assert _clean_quote_text("𝐀ᴅɪᴛʏᴀ") == "Aditya"
+    assert _clean_quote_text("𝐒ᴀɴᴊᴀɴᴀ") == "Sanjana"
 
 
 def _write_emoji_asset(directory, key):
