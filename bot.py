@@ -1752,10 +1752,10 @@ async def add_friend(update, ctx):
                 (owner,target_user.id,tag,target_user.first_name or "Friend",target_user.username or ""))
     except Exception:
         return await msg.reply_text(small_caps_html("That tag is already assigned to another friend. Please choose a different tag."))
-    await msg.reply_text(small_caps_html(f"✅ {mention(target_user)} to your friend list with the tag <b>{html.escape(tag)}** tag ke saath add kar diya."),parse_mode="HTML")
+    await msg.reply_text(small_caps_html(f"✅ Added {mention(target_user)} to your friend list with the tag <b>{html.escape(tag)}</b>."),parse_mode="HTML")
 
 async def tag_friends(update, ctx):
-    if not ctx.args: return await update.message.reply_text(small_caps_html("Usage: /tag jinu archi  ya  /tag all"))
+    if not ctx.args: return await update.message.reply_text(small_caps_html("Usage: /tag jinu archi or /tag all."))
     owner=update.effective_user.id
     with conn() as c:
         rows=c.execute("SELECT * FROM friends WHERE owner_id=? ORDER BY tag",(owner,)).fetchall()
@@ -1782,7 +1782,7 @@ async def change_friend_tag(update, ctx):
                 (tag,t.first_name or "Friend",t.username or "",update.effective_user.id,t.id))
             if cur.rowcount==0: return await update.message.reply_text(small_caps_html("This user is not in your friend list."))
     except Exception: return await update.message.reply_text(small_caps_html("That tag is already assigned to another friend."))
-    await update.message.reply_text(small_caps_html(f"✅ The friend’s tag is now <b>{html.escape(tag)}** hai."),parse_mode="HTML")
+    await update.message.reply_text(small_caps_html(f"✅ The friend’s tag is now <b>{html.escape(tag)}</b>."),parse_mode="HTML")
 
 async def delete_friend(update, ctx):
     t=target(update)
@@ -1806,13 +1806,13 @@ async def friend_count(update, ctx):
 async def friends_help(update, ctx):
     await update.message.reply_text(small_caps_html(
         "👥 FRIEND COMMANDS\n"
-        "• Reply to user: /addf tag_name — friend save\n"
-        "• /tag jinu archi — selected friends tag\n"
-        "• /tag all or /t all — saved friends tag (max 10)\n"
-        "• Reply + /ctag new_tag — tag change\n"
-        "• Reply + /delf or /delf tag_name — remove friend\n"
-        "• /allf — list, /friend — count\n"
-        "• Reply to friend + /setemoji — save a custom premium emoji from the command message"
+        "• Reply to a user and use /addf tag_name to add a friend.\n"
+        "• /tag jinu archi — mention selected saved friends.\n"
+        "• /tag all or /t all — mention saved friends (maximum 10).\n"
+        "• Reply and use /ctag new_tag to change a friend’s tag.\n"
+        "• Reply and use /delf, or use /delf tag_name, to remove a friend.\n"
+        "• /allf — list saved friends; /friend — show the friend count.\n"
+        "• Reply to a friend and use /setemoji with a premium custom emoji to save it with their tag."
     ))
 
 async def set_friend_emoji(update, ctx):
