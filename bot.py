@@ -976,10 +976,10 @@ async def number_guess(update, ctx):
 
     remember_active_group(chat)
     args = list(ctx.args or [])
-    with conn() as c:
-        game = c.execute("SELECT * FROM number_games WHERE chat_id=?", (chat.id,)).fetchone()
 
     if not args:
+        with conn() as c:
+            game = c.execute("SELECT * FROM number_games WHERE chat_id=?", (chat.id,)).fetchone()
         if not game:
             report = professional_report(
                 "NUMBER CHALLENGE",
@@ -2321,8 +2321,8 @@ async def report_admins(update, ctx):
     reported = target(update)
     if not chat or chat.type not in ("group", "supergroup"):
         return await msg.reply_text(small_caps_html("Use this command in a group."))
-    if not reported:
-        return await msg.reply_text(small_caps_html("Reply to the member you want to report, then use /report."))
+    if not msg.reply_to_message or not reported:
+        return await msg.reply_text(small_caps_html("Reply to the member's message, then use /report."))
     try:
         admins = await ctx.bot.get_chat_administrators(chat.id)
     except Exception:
