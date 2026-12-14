@@ -2432,8 +2432,14 @@ async def set_disha_commands(application):
         ("pack", "ᴏᴘᴇɴ ʏᴏᴜʀ ᴘᴇʀsᴏɴᴀʟ sᴛɪᴄᴋᴇʀ ᴘᴀᴄᴋ"),
         ("stickerhelp", "ᴏᴘᴇɴ ᴛʜᴇ sᴛɪᴄᴋᴇʀ sᴛᴜᴅɪᴏ ɢᴜɪᴅᴇ"),
     ]
-    ]
-    descriptions = {name: description for name, description in commands}
+    small_caps = str.maketrans(
+        "ᴀʙᴄᴅᴇғɢʜɪᴊᴋʟᴍɴᴏᴘǫʀᴛᴜᴠᴡʏᴢ",
+        "abcdefghijklmnopqrstuvwxyz",
+    )
+    descriptions = {
+        name: description.translate(small_caps).capitalize()
+        for name, description in commands
+    }
     registered = set()
     for handlers in application.handlers.values():
         for handler in handlers:
