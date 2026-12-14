@@ -316,6 +316,10 @@ def init():
             author_id BIGINT,author_name TEXT NOT NULL,quote_text TEXT NOT NULL,
             sticker_file_id TEXT NOT NULL,created_at DOUBLE PRECISION NOT NULL,
             rating_sum INTEGER DEFAULT 0,rating_count INTEGER DEFAULT 0)""")
+        c.execute("""CREATE TABLE IF NOT EXISTS quote_message_cache(
+            chat_id BIGINT NOT NULL,message_id BIGINT NOT NULL,user_id BIGINT,
+            sender_name TEXT NOT NULL,content TEXT NOT NULL,created_at DOUBLE PRECISION NOT NULL,
+            PRIMARY KEY(chat_id,message_id))""")
         c.execute("""CREATE TABLE IF NOT EXISTS quote_ratings(
             quote_id TEXT NOT NULL,user_id BIGINT NOT NULL,rating INTEGER NOT NULL,
             PRIMARY KEY(quote_id,user_id))""")
@@ -429,9 +433,24 @@ async def remember_group_user(update, ctx):
     msg=update.effective_message
     user_obj=update.effective_user
     chat=update.effective_chat
-    if not msg or not user_obj or not chat or chat.type not in ("group","supergroup") or user_obj.is_bot:
+    if not msg or not chat or chat.type not in ("group","supergroup") or (user_obj and user_obj.is_bot):
+        return
+    if not user_obj:
         return
     username=(user_obj.username or "").lower() or None
+    sender_name=user_obj.full_name or user_obj.first_name or "Member"
+    content=(msg.text or msg.caption or "").strip()
+    if not content:
+        if msg.photo: content="[Photo]"
+        elif msg.video: content="[Video]"
+        elif msg.animation: content="[GIF]"
+        elif msg.sticker: content="[Sticker]"
+        elif msg.voice: content="[Voice message]"
+        elif msg.audio: content="[Audio]"
+        elif msg.document: content="[File]"
+        elif msg.location: content="[Location]"
+        else: content="[Media message]"
+    content=content[:1800]
     try:
         with conn() as c:
             c.execute("""INSERT INTO group_members(chat_id,user_id,display_name,username)
@@ -443,8 +462,16 @@ async def remember_group_user(update, ctx):
                     VALUES(?,?,?,?) ON CONFLICT(chat_id,username) DO UPDATE SET
                     user_id=excluded.user_id,display_name=excluded.display_name""",
                     (chat.id,username,user_obj.id,user_obj.first_name or "Member"))
+            c.execute("""INSERT INTO quote_message_cache(chat_id,message_id,user_id,sender_name,content,created_at)
+                VALUES(?,?,?,?,?,?) ON CONFLICT(chat_id,message_id) DO UPDATE SET
+                user_id=excluded.user_id,sender_name=excluded.sender_name,
+                content=excluded.content,created_at=excluded.created_at""",
+                (chat.id,msg.message_id,user_obj.id,sender_name,content,time.time()))
+            c.execute("""DELETE FROM quote_message_cache WHERE chat_id=? AND message_id NOT IN
+                (SELECT message_id FROM quote_message_cache WHERE chat_id=? ORDER BY message_id DESC LIMIT 300)""",
+                (chat.id,chat.id))
     except Exception:
-        log.exception("Could not cache group username")
+        log.exception("Could not cache group member or quote history")
 
 def action_mentions(update,ctx):
     me=mention(update.effective_user); msg=update.message
@@ -2689,7 +2716,7 @@ def build_application():
     group_names=("kick","mute","unmute","warn","warnings","resetwarns","promote","demote","pin","unpin","purge","rules","filterlist","setrules","filters","delfilters","filterlist","addblacklist","removeblock","blocklist","approve","unapprove","setwelcome","delsetwelcome","endgame","truth","dare","tr","google","game","join","info","developer","ping","commands")
     for name in group_names: app.add_handler(CommandHandler(name,safe_group_tools))
     app.add_handler(MessageHandler(filters.ChatType.GROUPS & filters.TEXT & filters.Regex(re.compile(r"^\.d(?:@\w+)?$",re.I)),safe_delete_shortcut),group=-1)
-    app.add_handler(MessageHandler(filters.ChatType.GROUPS & filters.TEXT & ~filters.COMMAND,remember_group_user),group=-1)
+    app.add_handler(MessageHandler(filters.ChatType.GROUPS & ~filters.COMMAND,remember_group_user),group=-1)
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND,group_text_tools),group=1)
     for name in ACTIONS:
         app.add_handler(CommandHandler(name,action))
