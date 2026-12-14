@@ -4,7 +4,8 @@ from types import SimpleNamespace
 import pytest
 import sticker_studio
 import ui.render as renderer
-from sticker_studio import _parse_q_args, _clean_quote_text
+from sticker_studio import _parse_q_args
+from ui.render import _clean_quote_text
 
 from PIL import Image, ImageDraw, ImageFont
 
