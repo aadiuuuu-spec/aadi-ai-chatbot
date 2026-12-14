@@ -200,3 +200,130 @@ def test_telegram_command_menu_keeps_core_and_sticker_commands(monkeypatch):
         assert {"start", "help", "myid", "groupinfo", "afk", "back",
                 "save", "get", "notes", "unban", "q", "sticker",
                 "own", "pack", "stickerhelp"} <= names
+
+
+class FakeNumberGameConnection:
+    def __init__(self, game=None, delete_rowcount=1):
+        self.game = dict(game) if game else None
+        self.delete_rowcount = delete_rowcount
+        self.calls = []
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+    def execute(self, sql, params=()):
+        self.calls.append((sql, params))
+        if sql.startswith("SELECT * FROM number_games"):
+            row = dict(self.game) if self.game else None
+            return SimpleNamespace(fetchone=lambda: row)
+        if sql.startswith("DELETE FROM number_games"):
+            if self.delete_rowcount:
+                self.game = None
+            return SimpleNamespace(rowcount=self.delete_rowcount)
+        return SimpleNamespace(rowcount=1)
+
+
+def number_game_row(secret=456, low=100, high=999, guesses_left=12):
+    return {
+        "chat_id": -100123,
+        "secret": secret,
+        "low": low,
+        "high": high,
+        "guesses_left": guesses_left,
+        "created_at": 1,
+        "message_id": 88,
+    }
+
+
+def test_number_guess_without_argument_shows_active_round(monkeypatch):
+    db = FakeNumberGameConnection(number_game_row(low=321, high=789, guesses_left=7))
+    monkeypatch.setattr(bot, "conn", lambda: db)
+    monkeypatch.setattr(bot, "remember_active_group", lambda chat: None)
+    msg = FakeMessage("/g")
+    update = SimpleNamespace(
+        effective_message=msg,
+        effective_chat=SimpleNamespace(id=-100123, type="supergroup"),
+        effective_user=SimpleNamespace(id=101, first_name="Player"),
+    )
+
+    asyncio.run(bot.number_guess(update, SimpleNamespace(args=[])))
+
+    assert "321–789" in msg.sent[0][0]
+    assert "7" in msg.sent[0][0]
+    assert "/g 456" in msg.sent[0][0]
+
+
+def test_number_guess_awards_winner_once_and_ends_round(monkeypatch):
+    db = FakeNumberGameConnection(number_game_row(secret=456))
+    monkeypatch.setattr(bot, "conn", lambda: db)
+    monkeypatch.setattr(bot, "remember_active_group", lambda chat: None)
+    monkeypatch.setattr(bot, "touch", lambda user: None)
+    monkeypatch.setattr(bot, "mention", lambda user: f'<a href="tg://user?id={user.id}">Player</a>')
+    actor = SimpleNamespace(id=101, first_name="Player")
+    msg = FakeMessage("/g 456")
+    update = SimpleNamespace(
+        effective_message=msg,
+        effective_chat=SimpleNamespace(id=-100123, type="supergroup"),
+        effective_user=actor,
+    )
+
+    asyncio.run(bot.number_guess(update, SimpleNamespace(args=["456"])))
+
+    assert any(sql.startswith("DELETE FROM number_games") for sql, _ in db.calls)
+    assert any("UPDATE users SET coins=coins+2400" in sql for sql, _ in db.calls)
+    assert "2,400 coins" in msg.sent[0][0]
+
+
+def test_number_guess_rejects_non_ascii_or_malformed_input(monkeypatch):
+    db = FakeNumberGameConnection(number_game_row())
+    monkeypatch.setattr(bot, "conn", lambda: db)
+    monkeypatch.setattr(bot, "remember_active_group", lambda chat: None)
+    msg = FakeMessage("/g 4.56")
+    update = SimpleNamespace(
+        effective_message=msg,
+        effective_chat=SimpleNamespace(id=-100123, type="supergroup"),
+        effective_user=SimpleNamespace(id=101, first_name="Player"),
+    )
+
+    asyncio.run(bot.number_guess(update, SimpleNamespace(args=["4.56"])))
+
+    assert "Usage: /g 456" in msg.sent[0][0]
+    assert not any(sql.startswith("DELETE FROM number_games") for sql, _ in db.calls)
+
+
+def test_professional_report_escapes_untrusted_values():
+    report = bot.professional_report(
+        "CHAT INTELLIGENCE REPORT",
+        [("Identity", [("Title", "<script>alert(1)</script>")])],
+    )
+
+    assert "&lt;script&gt;" in report
+    assert "<script>" not in report
+
+
+def test_cron_endpoint_forwards_force_and_returns_delivery_metrics(monkeypatch):
+    import api.cron as cron
+
+    calls = []
+    class FakeApplication:
+        bot = object()
+        async def initialize(self):
+            return None
+        async def shutdown(self):
+            return None
+
+    monkeypatch.setenv("CRON_SECRET", "test-secret")
+    monkeypatch.setattr(cron, "build_application", FakeApplication)
+    async def fake_send(bot_instance, force=False):
+        calls.append(force)
+        return {"registered_groups": 2, "delivered": 2, "skipped": 0, "failed": 0}
+    monkeypatch.setattr(cron, "send_auto_number_games", fake_send)
+
+    result = asyncio.run(cron.cron_number_games("Bearer test-secret", force=True))
+
+    assert calls == [True]
+    assert result["delivered"] == 2
+    assert result["failed"] == 0
