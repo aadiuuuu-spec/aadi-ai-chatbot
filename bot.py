@@ -1311,7 +1311,7 @@ async def chat_reply(update,ctx):
             msg.text
         ))
         if owner_malkin_question:
-            local_answer = "Mere owner Aditya aur meri, dono ki malkin Sammi hain — @Awwner_of_tg"
+            local_answer = "Mere owner @Chocopie_paglu aur meri, dono ki malkin Sammi hain — @Awwner_of_tg"
         else:
             local_answer = "Meri malkin Sammi hain — @Awwner_of_tg"
         save_chat_turns(update.effective_chat.id,update.effective_user.id,msg.text,local_answer)
