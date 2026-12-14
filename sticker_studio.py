@@ -592,9 +592,10 @@ async def q_command(update, context):
     if target is None and not plain_text:
         return await msg.reply_text(
             "DISHA STICKER STUDIO\nReply to a message with /q.\n"
+            "Usage: /q | /q color | /q r color — reply to a photo/video/GIF/text message.\n"
+            "Use /q r to include the replied message's parent reply preview.\n"
             "Use /q 3 to combine the replied message with the previous 2 cached messages.\n"
-            "Use /q r to include its parent reply context.\n"
-            "Flags: p = photo, i = document, rate = rating buttons. Colours: /q blue or /q gradient red,blue."
+            "Flags: p = photo, i = document, rate = rating buttons. Colours: /q blue or /q r blue; gradient: /q gradient red,blue."
         )
     hidden = _setting(context, chat.id, "hidden", "off") == "on"
     try:
