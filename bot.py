@@ -824,6 +824,18 @@ async def myid(update, ctx):
     await msg.reply_text(small_caps_html("\n".join(lines)), parse_mode=ParseMode.HTML)
 
 
+def professional_report(title, sections, footer=None):
+    """Build a consistent, readable HTML report for Telegram command responses."""
+    lines = [f"📊 <b>{html.escape(str(title))}</b>", "━━━━━━━━━━━━━━━━━━"]
+    for heading, rows in sections:
+        lines.append(f"\n<b>{html.escape(str(heading))}</b>")
+        for label, value in rows:
+            lines.append(f"├ <b>{html.escape(str(label))}:</b> {html.escape(str(value))}")
+    if footer:
+        lines.extend(["", "━━━━━━━━━━━━━━━━━━", f"<i>{html.escape(str(footer))}</i>"])
+    return "\n".join(lines)
+
+
 async def groupinfo(update, ctx):
     msg = update.effective_message
     chat = update.effective_chat
@@ -831,30 +843,85 @@ async def groupinfo(update, ctx):
         if msg:
             await msg.reply_text(small_caps_html("Use /groupinfo inside a group."))
         return
+
+    details = chat
+    member_count = None
+    admins = []
+    admin_error = False
+    bot_member = None
     try:
         details = await ctx.bot.get_chat(chat.id)
-        member_count = await ctx.bot.get_chat_member_count(chat.id)
-        admins = await ctx.bot.get_chat_administrators(chat.id)
-        admin_text = str(len(admins))
     except Exception:
-        log.exception("Could not retrieve complete group information for %s", chat.id)
-        details = chat
-        try:
-            member_count = await ctx.bot.get_chat_member_count(chat.id)
-        except Exception:
-            member_count = None
-        admin_text = "Unavailable"
+        log.warning("Could not retrieve chat details for %s", chat.id, exc_info=True)
+    try:
+        member_count = await ctx.bot.get_chat_member_count(chat.id)
+    except Exception:
+        log.warning("Could not retrieve member count for %s", chat.id, exc_info=True)
+    try:
+        admins = await ctx.bot.get_chat_administrators(chat.id)
+    except Exception:
+        admin_error = True
+        log.warning("Could not retrieve administrators for %s", chat.id, exc_info=True)
+    try:
+        me = await ctx.bot.get_me()
+        bot_member = await ctx.bot.get_chat_member(chat.id, me.id)
+    except Exception:
+        log.warning("Could not retrieve Sam's permissions in chat %s", chat.id, exc_info=True)
+
+    admin_count = "Unavailable" if admin_error else str(len(admins))
+    bot_admin_count = "Unavailable" if admin_error else str(sum(1 for item in admins if getattr(item.user, "is_bot", False)))
     username = getattr(details, "username", None)
-    lines = [
-        "👥 <b>GROUP INFORMATION</b>",
-        f"🏷️ <b>Name:</b> {html.escape(details.title or chat.title or 'Group')}",
-        f"🆔 <b>Chat ID:</b> <code>{chat.id}</code>",
-        f"👤 <b>Members:</b> {member_count if member_count is not None else 'Unavailable'}",
-        f"🛡️ <b>Admins:</b> {admin_text}",
+    slow_seconds = int(getattr(details, "slow_mode_delay", 0) or 0)
+    linked_chat_id = getattr(details, "linked_chat_id", None)
+    forum_enabled = bool(getattr(details, "is_forum", False))
+    content_protected = bool(getattr(details, "has_protected_content", False))
+
+    rights = getattr(bot_member, "privileges", None) or bot_member
+    permission_map = [
+        ("Manage chat", "can_manage_chat"),
+        ("Delete messages", "can_delete_messages"),
+        ("Invite users", "can_invite_users"),
+        ("Pin messages", "can_pin_messages"),
+        ("Manage voice chats", "can_manage_video_chats"),
+        ("Restrict members", "can_restrict_members"),
+        ("Promote members", "can_promote_members"),
+        ("Change group info", "can_change_info"),
     ]
-    if username:
-        lines.append(f"🔗 <b>Username:</b> @{html.escape(username)}")
-    await msg.reply_text(small_caps_html("\n".join(lines)), parse_mode=ParseMode.HTML, disable_web_page_preview=True)
+    if bot_member and getattr(bot_member, "status", None) not in ("administrator", "creator"):
+        permission_rows = [("Administrator", "No")]
+    elif rights:
+        permission_rows = [(label, "Yes" if bool(getattr(rights, field, False)) else "No") for label, field in permission_map]
+    else:
+        permission_rows = [("Permissions", "Unavailable")]
+
+    sections = [
+        ("Chat identity", [
+            ("Title", getattr(details, "title", None) or chat.title or "Group"),
+            ("Chat ID", chat.id),
+            ("Username", f"@{username}" if username else "Private"),
+            ("Chat type", str(getattr(details, "type", chat.type)).replace("_", " ").title()),
+        ]),
+        ("Membership", [
+            ("Total members", member_count if member_count is not None else "Unavailable"),
+            ("Administrators", admin_count),
+            ("Bot administrators", bot_admin_count),
+            ("VIP / custom roles", "Not available through Telegram Bot API"),
+            ("Deleted accounts", "Not available through Telegram Bot API"),
+        ]),
+        ("Group configuration", [
+            ("Forum topics", "Enabled" if forum_enabled else "Disabled"),
+            ("Slow mode", f"{slow_seconds} seconds" if slow_seconds else "Disabled"),
+            ("Linked channel", linked_chat_id if linked_chat_id else "Not connected"),
+            ("Content protection", "Enabled" if content_protected else "Disabled"),
+        ]),
+        ("Sam administrator permissions", permission_rows),
+    ]
+    report = professional_report(
+        "CHAT INTELLIGENCE REPORT",
+        sections,
+        "Values are retrieved from Telegram; unavailable fields are not estimated.",
+    )
+    await msg.reply_text(small_caps_html(report), parse_mode=ParseMode.HTML, disable_web_page_preview=True)
 
 
 def remember_active_group(chat):
@@ -897,45 +964,98 @@ async def back(update, ctx):
 
 
 async def number_guess(update, ctx):
-    msg=update.effective_message; chat=update.effective_chat; user_obj=update.effective_user
-    if not msg or not chat or chat.type not in ("group","supergroup"):
-        return await msg.reply_text("This game is available in groups only.")
+    msg = update.effective_message
+    chat = update.effective_chat
+    user_obj = update.effective_user
+    if not msg or not chat or chat.type not in ("group", "supergroup"):
+        if msg:
+            await msg.reply_text(small_caps_html("This game is available in groups only."))
+        return
+    if not user_obj:
+        return await msg.reply_text(small_caps_html("A Telegram user account is required to play."))
+
     remember_active_group(chat)
-    if not ctx.args or not ctx.args[0].isdigit():
-        return await msg.reply_text("Usage: /g <number> | Enter a 3-digit number between 100 and 999. Example: /g 456")
-    guess=int(ctx.args[0])
-    if not 100 <= guess <= 999:
-        return await msg.reply_text("Invalid number. Please enter a 3-digit number between 100 and 999. Example: /g 456")
     with conn() as c:
-        game=c.execute("SELECT * FROM number_games WHERE chat_id=?",(chat.id,)).fetchone()
+        game = c.execute("SELECT * FROM number_games WHERE chat_id=?", (chat.id,)).fetchone()
+
+    if not ctx.args:
         if not game:
-            return await msg.reply_text("No active number game in this group. Please wait for the next event announcement.")
-        if guess < game["low"] or guess > game["high"]:
-            return await msg.reply_text(f"Choose a number between {game['low']} and {game['high']}.")
-        left=game["guesses_left"]-1
-        if guess == game["secret"]:
-            c.execute("DELETE FROM number_games WHERE chat_id=?",(chat.id,))
-            winner=True
-        else:
-            low,high=game["low"],game["high"]
-            if guess < game["secret"]: low=guess+1; hint="⬆️ Higher!"
-            else: high=guess-1; hint="⬇️ Lower!"
-            if left <= 0 or low > high:
-                secret=game["secret"]
-                c.execute("DELETE FROM number_games WHERE chat_id=?",(chat.id,))
-                expired=True
+            return await msg.reply_text(small_caps_html(
+                "🎯 <b>NUMBER CHALLENGE</b>\nNo active round is running in this group. "
+                "The next scheduled event will be announced here automatically."
+            ), parse_mode=ParseMode.HTML)
+        return await msg.reply_text(small_caps_html(
+            f"🎯 <b>NUMBER CHALLENGE STATUS</b>\n"
+            f"🔢 Range: <b>{game['low']}–{game['high']}</b>\n"
+            f"🎟 Attempts remaining: <b>{game['guesses_left']}</b>\n"
+            "Submit a guess with <code>/g 456</code>."
+        ), parse_mode=ParseMode.HTML)
+
+    raw_guess = str(ctx.args[0]).strip()
+    if not re.fullmatch(r"[0-9]{1,3}", raw_guess):
+        return await msg.reply_text(small_caps_html("Usage: /g 456 — enter one whole number from 100 to 999."))
+    guess = int(raw_guess)
+    if not 100 <= guess <= 999:
+        return await msg.reply_text(small_caps_html("Invalid guess. Enter a number between 100 and 999."))
+
+    touch(user_obj)
+    winner = False
+    expired = False
+    round_ended = False
+    with conn() as c:
+        game = c.execute("SELECT * FROM number_games WHERE chat_id=?", (chat.id,)).fetchone()
+        if not game:
+            round_ended = True
+        elif guess < game["low"] or guess > game["high"]:
+            return await msg.reply_text(small_caps_html(
+                f"Choose a number within the current range: <b>{game['low']}–{game['high']}</b>."
+            ), parse_mode=ParseMode.HTML)
+        elif guess == game["secret"]:
+            deleted = c.execute(
+                "DELETE FROM number_games WHERE chat_id=? AND secret=?",
+                (chat.id, game["secret"]),
+            )
+            winner = deleted.rowcount == 1
+            if winner:
+                c.execute("UPDATE users SET coins=coins+2400 WHERE id=?", (user_obj.id,))
             else:
-                c.execute("UPDATE number_games SET low=?,high=?,guesses_left=? WHERE chat_id=?",(low,high,left,chat.id))
-                expired=False
-            winner=False
+                round_ended = True
+        else:
+            low, high = game["low"], game["high"]
+            hint = "⬆️ Higher" if guess < game["secret"] else "⬇️ Lower"
+            if guess < game["secret"]:
+                low = guess + 1
+            else:
+                high = guess - 1
+            left = game["guesses_left"] - 1
+            if left <= 0 or low > high:
+                secret = game["secret"]
+                c.execute("DELETE FROM number_games WHERE chat_id=? AND secret=?", (chat.id, secret))
+                expired = True
+            else:
+                c.execute(
+                    "UPDATE number_games SET low=?,high=?,guesses_left=? WHERE chat_id=?",
+                    (low, high, left, chat.id),
+                )
+
+    if round_ended:
+        return await msg.reply_text(small_caps_html("This round has already ended. Wait for the next event announcement."))
     if winner:
-        touch(user_obj)
-        with conn() as c:
-            c.execute("UPDATE users SET coins=coins+2400 WHERE id=?",(user_obj.id,))
-        return await msg.reply_text(f"🏆 {mention(user_obj)} found the secret number {guess}!\n🎁 Reward: 2,400 coins",parse_mode="HTML")
+        return await msg.reply_text(
+            f"🏆 {mention(user_obj)} found the secret number <b>{guess}</b>.\n"
+            "🎁 Reward credited: <b>2,400 coins</b>.",
+            parse_mode=ParseMode.HTML,
+        )
     if expired:
-        return await msg.reply_text(f"⌛ Game over. Secret number was {secret}. Next event will arrive automatically.")
-    await msg.reply_text(f"❌ {guess} — {hint}\n🎯 Now between {low} and {high}\n{left} guesses left for you")
+        return await msg.reply_text(small_caps_html(
+            f"⌛ <b>ROUND COMPLETE</b>\nThe secret number was <b>{secret}</b>. "
+            "A new round will be announced automatically."
+        ), parse_mode=ParseMode.HTML)
+    return await msg.reply_text(small_caps_html(
+        f"❌ <b>{guess}</b> · {hint}\n"
+        f"🎯 Updated range: <b>{low}–{high}</b>\n"
+        f"🎟 Attempts remaining in this round: <b>{left}</b>"
+    ), parse_mode=ParseMode.HTML)
 
 def render_number_game_thumbnail():
     from PIL import Image, ImageDraw, ImageFont
