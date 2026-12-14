@@ -324,6 +324,7 @@ def init():
         c.execute("CREATE TABLE IF NOT EXISTS group_usernames(chat_id BIGINT NOT NULL,username TEXT NOT NULL,user_id BIGINT NOT NULL,display_name TEXT,PRIMARY KEY(chat_id,username))")
         c.execute("CREATE TABLE IF NOT EXISTS group_members(chat_id BIGINT NOT NULL,user_id BIGINT NOT NULL,display_name TEXT,username TEXT,PRIMARY KEY(chat_id,user_id))")
         c.execute("CREATE TABLE IF NOT EXISTS chat_history(chat_id BIGINT NOT NULL,user_id BIGINT NOT NULL,role TEXT NOT NULL,content TEXT NOT NULL,created_at DOUBLE PRECISION NOT NULL)")
+        c.execute("CREATE TABLE IF NOT EXISTS afk_status(chat_id BIGINT NOT NULL,user_id BIGINT NOT NULL,reason TEXT DEFAULT '',started_at DOUBLE PRECISION NOT NULL,last_notice_at DOUBLE PRECISION DEFAULT 0,PRIMARY KEY(chat_id,user_id))")
 
 def user(u):
     with conn() as c:
@@ -857,6 +858,39 @@ def remember_active_group(chat):
         with conn() as c:
             c.execute("INSERT INTO active_groups(chat_id,title,added_at) VALUES(?,?,?) ON CONFLICT(chat_id) DO UPDATE SET title=excluded.title",
                       (chat.id, chat.title or "", time.time()))
+
+async def afk(update, ctx):
+    msg = update.effective_message
+    chat = update.effective_chat
+    actor = update.effective_user
+    if not msg or not chat or chat.type not in ("group", "supergroup") or not actor:
+        if msg:
+            await msg.reply_text(small_caps_html("Use /afk inside a group."))
+        return
+    reason = " ".join(ctx.args or []).strip()[:160]
+    with conn() as c:
+        c.execute(
+            "INSERT INTO afk_status(chat_id,user_id,reason,started_at,last_notice_at) VALUES(?,?,?,?,0) "
+            "ON CONFLICT(chat_id,user_id) DO UPDATE SET reason=excluded.reason,started_at=excluded.started_at,last_notice_at=0",
+            (chat.id, actor.id, reason, time.time()),
+        )
+    suffix = f"\\nReason: {html.escape(reason)}" if reason else ""
+    await msg.reply_text(small_caps_html(f"🌙 {mention(actor)} is now marked AFK.{suffix}"), parse_mode=ParseMode.HTML)
+
+
+async def back(update, ctx):
+    msg = update.effective_message
+    chat = update.effective_chat
+    actor = update.effective_user
+    if not msg or not chat or chat.type not in ("group", "supergroup") or not actor:
+        if msg:
+            await msg.reply_text(small_caps_html("Use /back inside a group."))
+        return
+    with conn() as c:
+        cur = c.execute("DELETE FROM afk_status WHERE chat_id=? AND user_id=?", (chat.id, actor.id))
+        removed = cur.rowcount > 0
+    await msg.reply_text(small_caps_html("👋 Welcome back! Your AFK status is cleared." if removed else "You were not marked AFK."))
+
 
 async def number_guess(update, ctx):
     msg=update.effective_message; chat=update.effective_chat; user_obj=update.effective_user
@@ -2315,9 +2349,42 @@ async def group_tools(update,ctx):
         if target_error:
             return await msg.reply_text(small_caps_html("⚠️ <b>TARGET NOT FOUND</b>\n"+html.escape(target_error)),parse_mode="HTML")
     reason_line=moderation_reason_line(moderation_reason(update,ctx,cmd))
-    if cmd in {"kick","ban","unban","mute","unmute","warn","warnings","resetwarns","promote","demote","pin","unpin","purge","setrules","filters","delfilters","filterlist","addblacklist","removeblock","blocklist","approve","unapprove","setwelcome","delsetwelcome","endgame"}:
+    if cmd in {"kick","ban","unban","mute","unmute","warn","warnings","resetwarns","promote","demote","pin","unpin","purge","setrules","filters","delfilters","filterlist","addblacklist","removeblock","blocklist","approve","unapprove","setwelcome","delsetwelcome","endgame","save"}:
         if not await group_admin(update,ctx,require_bot_admin=cmd in {"kick","ban","unban","mute","unmute","promote","demote","pin","unpin","purge","approve","unapprove"}):
             return
+    if cmd in {"save","get","notes"}:
+        if chat.type not in ("group","supergroup"):
+            return await msg.reply_text(small_caps_html("Notes are available in groups only."))
+        import json
+        try:
+            notes_data=json.loads(group_state(chat.id,"notes") or "{}")
+            if not isinstance(notes_data,dict):
+                notes_data={}
+        except (TypeError,ValueError):
+            notes_data={}
+        if cmd=="save":
+            if len(args)<2:
+                return await msg.reply_text(small_caps_html("Usage: /save note_name your note text"))
+            key=args[0].strip().lower()
+            value=" ".join(args[1:]).strip()
+            if not key or len(key)>32 or not re.fullmatch(r"[a-z0-9_-]+",key):
+                return await msg.reply_text(small_caps_html("Note name: use 1–32 letters, numbers, _ or -."))
+            if not value or len(value)>3000:
+                return await msg.reply_text(small_caps_html("Note text must be between 1 and 3,000 characters."))
+            notes_data[key]=value
+            group_state(chat.id,"notes",json.dumps(notes_data,ensure_ascii=False),True)
+            return await msg.reply_text(small_caps_html(f"✅ Saved note <code>{html.escape(key)}</code>."),parse_mode="HTML")
+        if cmd=="get":
+            if not args:
+                return await msg.reply_text(small_caps_html("Usage: /get note_name"))
+            key=args[0].strip().lower()
+            value=notes_data.get(key)
+            if value is None:
+                return await msg.reply_text(small_caps_html("Note not found. Use /notes to see saved names."))
+            return await msg.reply_text(f"📝 <b>{html.escape(key)}</b>\\n\\n{html.escape(value)}",parse_mode="HTML")
+        names=sorted(notes_data)
+        listing="\\n".join(f"• <code>{html.escape(name)}</code>" for name in names) if names else "No notes saved yet."
+        return await msg.reply_text(f"🗂️ <b>GROUP NOTES</b>\\n\\n{listing}",parse_mode="HTML")
     if cmd in {"ban","mute","unmute","warn","promote","demote"} and not target_user:
         return await msg.reply_text(small_caps_html(
             "⚠️ <b>TARGET REQUIRED</b>\n"
@@ -2553,9 +2620,39 @@ async def group_tools(update,ctx):
     return await msg.reply_text(small_caps_html("This command is currently unavailable."))
 
 async def group_text_tools(update,ctx):
-    msg=update.effective_message; chat=update.effective_chat
+    msg=update.effective_message; chat=update.effective_chat; actor=update.effective_user
     if not msg or not msg.text or not chat or chat.type not in ("group","supergroup") or msg.text.startswith("/"): return
     import json
+    now=time.time()
+    if actor:
+        with conn() as c:
+            c.execute("DELETE FROM afk_status WHERE chat_id=? AND user_id=?", (chat.id, actor.id))
+    target_ids={}
+    replied=replied_user(update)
+    if replied and replied.id != (actor.id if actor else None):
+        target_ids[replied.id]=replied.full_name or replied.first_name or "Member"
+    for entity in (msg.entities or []):
+        if entity.type == "text_mention" and getattr(entity,"user",None):
+            target_ids[entity.user.id]=entity.user.full_name or entity.user.first_name or "Member"
+        elif entity.type == "mention":
+            username=(msg.parse_entity(entity) or "").lstrip("@").lower()
+            if username:
+                with conn() as c:
+                    row=c.execute("SELECT user_id,display_name FROM group_usernames WHERE chat_id=? AND username=?",(chat.id,username)).fetchone()
+                if row:
+                    target_ids[row["user_id"]]=row["display_name"] or username
+    afk_lines=[]
+    for uid, display in list(target_ids.items())[:5]:
+        with conn() as c:
+            row=c.execute("SELECT reason,last_notice_at FROM afk_status WHERE chat_id=? AND user_id=?",(chat.id,uid)).fetchone()
+            if not row or now-(row["last_notice_at"] or 0)<60:
+                continue
+            c.execute("UPDATE afk_status SET last_notice_at=? WHERE chat_id=? AND user_id=?",(now,chat.id,uid))
+        label=f'<a href="tg://user?id={uid}">{html.escape(display)}</a>'
+        reason=f" — {html.escape(row['reason'])}" if row["reason"] else ""
+        afk_lines.append(f"🌙 {label} is currently AFK{reason}.")
+    if afk_lines:
+        await msg.reply_text("\\n".join(afk_lines),parse_mode=ParseMode.HTML)
     text=msg.text.lower()
     blocked=json.loads(group_state(chat.id,"blacklist") or "[]")
     if any(w and w in text for w in blocked):
@@ -2566,7 +2663,6 @@ async def group_text_tools(update,ctx):
     for word,reply in filters_data.items():
         if word in text:
             await msg.reply_text(reply,parse_mode=None); break
-
 
 async def safe_group_tools(update, ctx):
     try:
