@@ -222,7 +222,7 @@ def test_quote_sticker_truncates_long_text_with_ellipsis():
 
 
 
-def test_registers_only_core_quote_and_pack_commands():
+def test_registers_quote_and_existing_pack_commands():
     class FakeApplication:
         def __init__(self):
             self.handlers = []
@@ -315,3 +315,17 @@ def test_q_command_requires_a_replied_message():
     context = SimpleNamespace(args=[])
     asyncio.run(q_command(update, context))
     assert "Reply to a text, photo, video or GIF" in msg.response
+
+
+def test_photo_quote_is_image_only_and_ignores_caption():
+    photo = Image.new("RGB", (320, 240), (220, 30, 60))
+    source = BytesIO()
+    photo.save(source, format="PNG")
+    sticker = render_quote_sticker(
+        "THIS CAPTION MUST NOT APPEAR", "Sender", None,
+        photo_bytes=source.getvalue(), image_only=True,
+    )
+    result = open_webp(sticker)
+    assert result.getpixel((10, 10))[3] == 0
+    assert result.getpixel((256, 256))[3] > 0
+

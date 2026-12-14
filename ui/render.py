@@ -291,7 +291,30 @@ def _clean_quote_text(value):
 def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
                          photo_bytes=None, reply_preview=None, bubble_color=None,
                          gradient_colors=None, text_color=None,
-                         sender_subtitle="Telegram message"):
+                         sender_subtitle="Telegram message", image_only=False):
+    if image_only and photo_bytes:
+        try:
+            with Image.open(io.BytesIO(photo_bytes)) as source:
+                if getattr(source, "is_animated", False):
+                    source.seek(0)
+                source.load()
+                photo = ImageOps.contain(source.convert("RGBA"), (512, 512),
+                                         method=Image.Resampling.LANCZOS)
+            image_canvas = Image.new("RGBA", (512, 512), (0, 0, 0, 0))
+            image_canvas.alpha_composite(photo, ((512-photo.width)//2, (512-photo.height)//2))
+            output = io.BytesIO()
+            image_canvas.save(output, "WEBP", quality=88, method=6)
+            data = output.getvalue()
+            if len(data) > MAX_STICKER_BYTES:
+                output = io.BytesIO()
+                image_canvas.save(output, "WEBP", quality=72, method=6)
+                data = output.getvalue()
+            if len(data) > MAX_STICKER_BYTES:
+                raise ValueError("Rendered image sticker exceeds Telegram's 512 KB limit")
+            return data
+        except (OSError, ValueError) as exc:
+            raise ValueError("Replied media could not be decoded as an image/frame") from exc
+
     """Render a 512px quote bubble; gradient is only used when explicitly requested."""
     canvas = Image.new("RGBA", (512, 512), (0, 0, 0, 0))
     mask = Image.new("L", (512, 512), 0)

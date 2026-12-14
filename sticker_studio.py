@@ -152,6 +152,53 @@ def _privacy_hidden(context, user_id):
     return bool(row and row["hidden"])
 
 
+async def _telegram_file_bytes(context, file_id):
+    """Download a Telegram file with one bounded retry for transient network errors."""
+    for attempt in range(2):
+        try:
+            telegram_file = await context.bot.get_file(file_id)
+            return bytes(await telegram_file.download_as_bytearray())
+        except (TimedOut, NetworkError, RetryAfter) as exc:
+            if attempt:
+                raise
+            delay = min(max(float(getattr(exc, "retry_after", 0.4)), 0.2), 2.0)
+            await asyncio.sleep(delay)
+
+
+async def _quote_avatar_bytes(context, sender=None, sender_chat=None):
+    """Use a short-lived in-memory cache for user and channel/group avatars."""
+    bot_data = getattr(context, "bot_data", None)
+    if bot_data is None:
+        bot_data = getattr(getattr(context, "application", None), "bot_data", {})
+    cache = bot_data.setdefault("quote_avatar_cache", {})
+    cache_key = f"user:{sender.id}" if sender else (
+        f"chat:{sender_chat.id}" if sender_chat else None
+    )
+    if not cache_key:
+        return None
+    cached = cache.get(cache_key)
+    if cached and time.time() - cached[0] < 3600:
+        return cached[1]
+    try:
+        file_id = None
+        if sender:
+            photos = await context.bot.get_user_profile_photos(user_id=sender.id, limit=1)
+            if photos.total_count and photos.photos:
+                file_id = photos.photos[0][-1].file_id
+        elif sender_chat and getattr(sender_chat, "photo", None):
+            photo = sender_chat.photo
+            file_id = getattr(photo, "big_file_id", None) or getattr(photo, "small_file_id", None)
+        avatar = await _telegram_file_bytes(context, file_id) if file_id else None
+        if avatar:
+            if len(cache) >= 256:
+                cache.pop(next(iter(cache)))
+            cache[cache_key] = (time.time(), avatar)
+        return avatar
+    except Exception:
+        log.info("Quote profile photo unavailable; using initials fallback", exc_info=True)
+        return None
+
+
 async def _reply_sticker_with_retry(message, data, emoji):
     for attempt in range(2):
         try:
@@ -201,114 +248,99 @@ async def hidden_command(update, context):
     await msg.reply_text("Group-wide anonymous quotes are now " + value + ".")
 
 
-async def _make_quote_sticker(context, replied, requester=None, plain_text=None, bubble_color=None, gradient_colors=None, text_color=None, include_reply_preview=False, hide_author=False, sender_name_override=None):
-    sender = replied.from_user if replied else requester
-    forwarded_name = None
-    origin = getattr(replied, "forward_origin", None) if replied else None
-    if origin:
-        forwarded_user = getattr(origin, "sender_user", None)
-        forwarded_name = getattr(origin, "sender_user_name", None)
-        forwarded_chat = getattr(origin, "sender_chat", None) or getattr(origin, "chat", None)
-        if forwarded_user:
-            sender = forwarded_user
-        elif forwarded_chat:
-            forwarded_name = getattr(forwarded_chat, "title", None) or forwarded_name
+async def _make_quote_sticker(context, replied, requester=None, plain_text=None,
+                             bubble_color=None, include_reply_preview=False,
+                             hide_author=False):
+    sender = getattr(replied, "from_user", None) if replied else requester
+    sender_chat = getattr(replied, "sender_chat", None) if replied else None
     if hide_author or (sender and _privacy_hidden(context, sender.id)):
         sender = None
         sender_name = "Anonymous"
     else:
-        sender_name = getattr(sender, "full_name", None) if sender else forwarded_name
-    if not sender_name and replied and replied.sender_chat:
-        sender_name = replied.sender_chat.title
-    sender_name = sender_name_override or sender_name or "Telegram User"
-    if not sender_name_override and include_reply_preview and sender and getattr(sender, "username", None):
-        sender_name = f"{sender_name} (@{sender.username})"
+        sender_name = getattr(sender, "full_name", None) or (
+            getattr(sender_chat, "title", None) if sender_chat else None
+        ) or "Telegram User"
 
-    quote_text = plain_text if plain_text is not None else (replied.text or replied.caption or "")
-    if replied and not quote_text and not replied.photo:
-        if replied.sticker:
+    # Media is rendered on its own: caption and sender text are deliberately ignored.
+    media_bytes = None
+    if replied:
+        photo = getattr(replied, "photo", None)
+        animation = getattr(replied, "animation", None)
+        video = getattr(replied, "video", None)
+        video_note = getattr(replied, "video_note", None)
+        if photo:
+            media_bytes = await _telegram_file_bytes(context, photo[-1].file_id)
+        elif animation or video or video_note:
+            media = animation or video or video_note
+            thumb = getattr(media, "thumbnail", None) or getattr(media, "thumb", None)
+            if thumb:
+                media_bytes = await _telegram_file_bytes(context, thumb.file_id)
+            elif animation:
+                media_bytes = await _telegram_file_bytes(context, animation.file_id)
+            else:
+                raise ValueError("This video has no Telegram preview frame")
+        if media_bytes:
+            return render_quote_sticker(
+                "", sender_name, None, photo_bytes=media_bytes, image_only=True
+            )
+
+    quote_text = plain_text if plain_text is not None else (
+        getattr(replied, "text", None) or getattr(replied, "caption", None) or ""
+    )
+    if not quote_text and replied:
+        if getattr(replied, "sticker", None):
             quote_text = "Sent a sticker"
-        elif replied.video or replied.animation or getattr(replied, "video_note", None):
-            quote_text = "Shared a video"
-        elif replied.voice:
+        elif getattr(replied, "voice", None):
             quote_text = "Shared a voice message"
-        elif replied.audio:
+        elif getattr(replied, "audio", None):
             quote_text = "Shared an audio file"
-        elif replied.document:
-            quote_text = f"Shared a file: {replied.document.file_name or 'document'}"
-        elif replied.location or replied.venue:
+        elif getattr(replied, "document", None):
+            quote_text = "Shared a file"
+        elif getattr(replied, "location", None) or getattr(replied, "venue", None):
             quote_text = "Shared a location"
-        elif replied.contact:
+        elif getattr(replied, "contact", None):
             quote_text = "Shared a contact"
-        elif replied.poll:
+        elif getattr(replied, "poll", None):
             quote_text = "Shared a poll"
         else:
             quote_text = "Shared a message"
 
-    sender_chat = (
-        getattr(replied, "sender_chat", None) if replied else None
-    ) or (forwarded_chat if origin else None)
     avatar_bytes = await _quote_avatar_bytes(context, sender=sender, sender_chat=sender_chat)
-
-    photo_bytes = None
-    if replied and replied.photo:
-        try:
-            photo_bytes = await _telegram_file_bytes(context, replied.photo[-1].file_id)
-        except Exception as exc:
-            raise ValueError("Could not download the replied photo after retrying") from exc
-
     reply_preview = ""
-    if include_reply_preview and replied and replied.reply_to_message:
-        quoted = replied.reply_to_message
-        reply_preview = quoted.text or quoted.caption or ("Photo" if quoted.photo else "Media message")
-        reply_sender = getattr(quoted.from_user, "full_name", None) if quoted.from_user else ""
-        if reply_sender:
-            reply_preview = f"{reply_sender}: {reply_preview}"
-
-    if origin:
-        sender_subtitle = "Forwarded message"
-    elif replied and replied.sender_chat:
-        sender_subtitle = "Channel / group post"
-    elif sender and getattr(sender, "is_bot", False):
-        sender_subtitle = "Bot message"
-    else:
-        sender_subtitle = "Telegram message"
+    parent = getattr(replied, "reply_to_message", None) if replied else None
+    if include_reply_preview and parent:
+        parent_text = getattr(parent, "text", None) or getattr(parent, "caption", None)
+        reply_preview = parent_text or ("Photo" if getattr(parent, "photo", None) else "Media message")
+        parent_sender = getattr(getattr(parent, "from_user", None), "full_name", None)
+        if parent_sender:
+            reply_preview = f"{parent_sender}: {reply_preview}"
 
     return render_quote_sticker(
         quote_text, sender_name, avatar_bytes,
-        photo_bytes=photo_bytes, reply_preview=reply_preview,
-        bubble_color=bubble_color, gradient_colors=gradient_colors,
-        text_color=text_color, sender_subtitle=sender_subtitle,
+        reply_preview=reply_preview, bubble_color=bubble_color,
     )
 
 
-
 async def q_command(update, context):
-    """Create a quote sticker from a replied message.
-
-    Syntax: /q, /q blue, /q r, /q r blue.
-    'r' includes the replied message's parent preview.
-    """
+    """Create a quote sticker; saving is always a separate /own action."""
     msg, user, chat = update.effective_message, update.effective_user, update.effective_chat
     if not msg or not user or not chat:
         return
-    target = msg.reply_to_message
+    target = getattr(msg, "reply_to_message", None)
     if not target:
         return await msg.reply_text(
-            "Reply to a text, photo, video or GIF message with /q.\n"
-            "Options: /q blue · /q r · /q r blue"
+            "Reply to a text, photo, video or GIF with /q.\n"
+            "Use /q blue, /q r or /q r blue for options."
         )
-    args = list(context.args or [])
-    include_reply = bool(args and args[0].lower() == "r")
-    if include_reply:
-        args.pop(0)
+    args = [str(arg).strip().lower() for arg in (getattr(context, "args", None) or [])]
+    args = [arg for arg in args if arg]
+    include_reply = "r" in args
+    args = [arg for arg in args if arg != "r"]
     bubble_color = None
     if args:
-        if len(args) != 1 or args[0].lower() not in COLORS:
-            return await msg.reply_text(
-                "Unknown quote option. Use /q, /q blue, /q r or /q r blue."
-            )
-        bubble_color = tuple(COLORS[args[0].lower()]) + (255,)
+        if len(args) != 1 or args[0] not in COLORS:
+            return await msg.reply_text("Use only /q, /q blue, /q r or /q r blue.")
+        bubble_color = tuple(COLORS[args[0]]) + (255,)
     hidden = _setting(context, chat.id, "hidden", "off") == "on"
     try:
         data = await _make_quote_sticker(
@@ -316,20 +348,12 @@ async def q_command(update, context):
             include_reply_preview=include_reply, hide_author=hidden,
         )
         await _reply_sticker_with_retry(msg, data, "💬")
-        await msg.reply_text(
-            "Quote sticker ready. Reply to the sticker with /own to save it to your pack."
-        )
-    except MissingGlyphError as exc:
-        log.warning("Quote font fallback was needed: %s", exc)
-        await msg.reply_text(
-            "Some characters are not available in the bundled fonts yet. "
-            "Try standard text or supported emoji."
-        )
+    except MissingGlyphError:
+        log.exception("Quote font fallback failed")
+        await msg.reply_text("Some characters could not be rendered. Try again with standard text.")
     except Exception:
         log.exception("Quote sticker generation failed")
-        await msg.reply_text(
-            "Quote sticker could not be created. Check that Disha can access the replied message and try again."
-        )
+        await msg.reply_text("Quote sticker could not be created. Check the bot logs and try again.")
 
 
 async def _source_sticker(msg):
@@ -363,38 +387,6 @@ async def _photo_to_webp(context, source, rounded=False):
         out = io.BytesIO(); canvas.save(out, "WEBP", quality=72, method=4); data = out.getvalue()
     return data
 
-
-
-async def _source_sticker(msg):
-    if msg.reply_to_message and msg.reply_to_message.photo: return msg.reply_to_message.photo[-1]
-    if msg.photo: return msg.photo[-1]
-    return None
-
-
-async def _photo_to_webp(context, source, rounded=False):
-    file = await context.bot.get_file(source.file_id)
-    if getattr(file, "file_size", None) and file.file_size > 10 * 1024 * 1024:
-        raise ValueError("Image exceeds the 10 MB processing limit")
-    raw = await file.download_as_bytearray()
-    if len(raw) > 10 * 1024 * 1024:
-        raise ValueError("Image exceeds the 10 MB processing limit")
-    with Image.open(io.BytesIO(raw)) as source_image:
-        if source_image.width * source_image.height > 25_000_000:
-            raise ValueError("Image dimensions exceed the processing limit")
-        source_image.load()
-        im = source_image.convert("RGBA")
-    im.thumbnail((512, 512), Image.Resampling.LANCZOS)
-    canvas = Image.new("RGBA", (512, 512), (0, 0, 0, 0))
-    canvas.alpha_composite(im, ((512-im.width)//2, (512-im.height)//2))
-    if rounded:
-        mask = Image.new("L", (512, 512), 0)
-        ImageDraw.Draw(mask).rounded_rectangle((8, 8, 504, 504), radius=120, fill=255)
-        canvas.putalpha(mask)
-    out = io.BytesIO(); canvas.save(out, "WEBP", quality=88, method=6)
-    data = out.getvalue()
-    if len(data) > 512*1024:
-        out = io.BytesIO(); canvas.save(out, "WEBP", quality=72, method=4); data = out.getvalue()
-    return data
 
 
 async def sticker_command(update, context):
@@ -580,45 +572,13 @@ async def sticker_help(update, context):
 
 
 def register_sticker_studio_handlers(application):
-    """Register quote, existing sticker conversion and personal-pack commands."""
-    handlers = {
-        "q": q_command,
-        "sticker": sticker_command,
-        "kang": kang_command,
-        "own": kang_command,
-        "addsticker": kang_command,
-        "qs": kang_command,
-        "pack": pack_command,
-        "delsticker": delsticker_command,
-        "qd": delsticker_command,
-        "stickerhelp": sticker_help,
-        "privacy": privacy_command,
-        "hidden": hidden_command,
-    }
-    for name, callback in handlers.items():
-        application.add_handler(CommandHandler(name, callback))
-    application.add_handler(CallbackQueryHandler(sticker_menu_callback, pattern=r"^sticker:"))
-
-def is_private_stickerpack_start(args, chat_type):
-    """Recognize only the private-chat deep link used for first-time pack setup."""
-    return bool(args and args[0] == "stickerpack" and chat_type == "private")
-
-
-def register_sticker_studio_handlers(application):
-    """Register Sticker Studio creation, packs, settings, search and ratings."""
+    """Register supported Q options and existing non-Q pack commands."""
     handlers = {
         "q": q_command, "sticker": sticker_command, "kang": kang_command,
         "own": kang_command, "addsticker": kang_command, "qs": kang_command,
         "pack": pack_command, "delsticker": delsticker_command, "qd": delsticker_command,
-        "stickerhelp": sticker_help, "qcolor": qcolor_command, "qemoji": qemoji_command,
-        "qb": qb_command, "qrate": qrate_command, "qtop": qtop_command,
-        "qrand": qrand_command, "qfind": qfind_command,
-        "privacy": privacy_command, "hidden": hidden_command,
+        "stickerhelp": sticker_help, "privacy": privacy_command, "hidden": hidden_command,
     }
     for name, callback in handlers.items():
         application.add_handler(CommandHandler(name, callback))
-    application.add_handler(CallbackQueryHandler(quote_rating_callback, pattern=r"^qrate:"))
     application.add_handler(CallbackQueryHandler(sticker_menu_callback, pattern=r"^sticker:"))
-    application.add_handler(MessageHandler(
-        filters.COMMAND & filters.Regex(r"^/q_[a-f0-9]{10}(?:@\w+)?$"), quote_by_id
-    ))
