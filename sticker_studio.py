@@ -79,7 +79,7 @@ def _is_color_token(token):
 
 def _color_args(args):
     tokens = list(args or [])
-    rounded = bool(tokens and tokens[0].lower() == "round")
+    rounded = bool(tokens and tokens[0].lower() in {"r", "round"})
     if rounded: tokens.pop(0)
     gradient = bool(tokens and tokens[0].lower() == "gradient")
     if gradient:
