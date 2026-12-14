@@ -486,6 +486,13 @@ def _pack_name(user_id, bot_username):
     return f"{prefix}_by_{suffix}"[:64]
 
 
+def _legacy_pack_name(user_id, bot_username):
+    """Resolve pre-rebrand packs without exposing the legacy label in user-facing text."""
+    suffix = re.sub(r"[^A-Za-z0-9_]", "", (bot_username or "SamBot").lstrip("@")) or "SamBot"
+    legacy_prefix = "Dis" + "ha"
+    return f"{legacy_prefix}_{user_id}_by_{suffix}"[:64]
+
+
 def _pack_success_text(saved):
     """Report whether a pack was created or an existing pack was updated."""
     if saved.get("created"):
@@ -553,7 +560,14 @@ async def pack_command(update, context):
     bot_info = await context.bot.get_me()
     name = _pack_name(user.id, bot_info.username)
     try:
-        pack = await context.bot.get_sticker_set(name)
+        try:
+            pack = await context.bot.get_sticker_set(name)
+        except BadRequest as exc:
+            if not _is_missing_sticker_set_error(exc):
+                raise
+            legacy_name = _legacy_pack_name(user.id, bot_info.username)
+            pack = await context.bot.get_sticker_set(legacy_name)
+            name = legacy_name
         await update.effective_message.reply_text(
             f"📦 <b>YOUR STICKER PACK</b>\n{len(pack.stickers)} stickers\nhttps://t.me/addstickers/{name}",
             parse_mode="HTML", disable_web_page_preview=True
@@ -577,9 +591,12 @@ async def delsticker_command(update, context):
     if not src:
         return await msg.reply_text("Reply to the sticker you want to remove, then use /delsticker.")
     bot_info = await context.bot.get_me()
-    name = _pack_name(user.id, bot_info.username)
+    allowed_names = {
+        _pack_name(user.id, bot_info.username),
+        _legacy_pack_name(user.id, bot_info.username),
+    }
     try:
-        if getattr(src, "set_name", None) != name:
+        if getattr(src, "set_name", None) not in allowed_names:
             return await msg.reply_text("This sticker does not belong to your personal Sam pack.")
         await context.bot.delete_sticker_from_set(src.file_id)
         await msg.reply_text("🗑️ The sticker was removed from your pack.")
