@@ -386,6 +386,71 @@ def test_number_guess_requires_exactly_one_argument(monkeypatch):
     assert not any(sql.startswith("UPDATE number_games") or sql.startswith("DELETE FROM number_games") for sql, _ in db.calls)
 
 
+def test_auto_number_game_keeps_previous_round_if_announcement_fails(monkeypatch):
+    class CronConnection:
+        def __init__(self):
+            self.calls = []
+        def __enter__(self): return self
+        def __exit__(self, *args): return False
+        def execute(self, sql, params=()):
+            self.calls.append((sql, params))
+            if sql.startswith("SELECT chat_id FROM active_groups"):
+                return SimpleNamespace(fetchall=lambda: [{"chat_id": -100123}])
+            return SimpleNamespace(rowcount=1)
+
+    db = CronConnection()
+    monkeypatch.setattr(bot, "conn", lambda: db)
+    monkeypatch.setattr(bot.time, "time", lambda: 180000)
+    monkeypatch.setattr(bot.random, "randint", lambda low, high: 456)
+    monkeypatch.setattr(bot, "render_number_game_thumbnail", lambda: __import__("PIL.Image", fromlist=["Image"]).new("RGB", (20, 20)))
+    monkeypatch.setattr(bot, "group_state", lambda *args, **kwargs: "")
+    class FailingBot:
+        async def send_photo(self, *args, **kwargs):
+            raise RuntimeError("temporary Telegram network error")
+
+    result = asyncio.run(bot.send_auto_number_games(FailingBot()))
+
+    assert result == {"registered_groups": 1, "delivered": 0, "skipped": 0, "failed": 1}
+    assert not any(sql.startswith("INSERT INTO number_games") for sql, _ in db.calls)
+
+
+def test_auto_number_game_persists_round_only_after_telegram_delivery(monkeypatch):
+    events = []
+    class CronConnection:
+        def __enter__(self): return self
+        def __exit__(self, *args): return False
+        def execute(self, sql, params=()):
+            if sql.startswith("SELECT chat_id FROM active_groups"):
+                return SimpleNamespace(fetchall=lambda: [{"chat_id": -100123}])
+            if sql.startswith("INSERT INTO number_games"):
+                events.append("persist")
+            return SimpleNamespace(rowcount=1)
+
+    monkeypatch.setattr(bot, "conn", CronConnection)
+    monkeypatch.setattr(bot.time, "time", lambda: 180000)
+    monkeypatch.setattr(bot.random, "randint", lambda low, high: 456)
+    monkeypatch.setattr(bot, "render_number_game_thumbnail", lambda: __import__("PIL.Image", fromlist=["Image"]).new("RGB", (20, 20)))
+    state = {}
+    def fake_group_state(chat_id, key, value=None, write=False):
+        if write:
+            state[key] = value
+        return state.get(key, "")
+    monkeypatch.setattr(bot, "group_state", fake_group_state)
+
+    class SuccessfulBot:
+        async def send_photo(self, *args, **kwargs):
+            events.append("send")
+            return SimpleNamespace(message_id=789)
+        async def delete_message(self, **kwargs):
+            events.append("delete-old")
+
+    result = asyncio.run(bot.send_auto_number_games(SuccessfulBot()))
+
+    assert events.index("send") < events.index("persist")
+    assert result == {"registered_groups": 1, "delivered": 1, "skipped": 0, "failed": 0}
+    assert state["last_number_game_message_id"] == "789"
+
+
 def test_professional_report_keeps_sections_and_escapes_each_value():
     report = bot.professional_report(
         "CHAT INTELLIGENCE REPORT",
