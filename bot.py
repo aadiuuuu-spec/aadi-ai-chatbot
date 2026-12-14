@@ -587,21 +587,22 @@ async def buttons(update,ctx):
     await q.edit_message_text(small_caps_html(pages.get(d,"Disha is here!")),parse_mode=ParseMode.HTML,
         reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("BACK TO MENU",callback_data="back",style="primary")]]))
 
-async def help_cmd(update,ctx):
+async def help_cmd(update, ctx):
     touch(update.effective_user)
-    await update.message.reply_text(small_caps_html(
-        "🔷 <b>DISHA — QUICK HELP</b>\n\n"
-        "<b>Start:</b> /start  ·  /about  ·  /profile\n"
-        "<b>Progress:</b> /bal  ·  /level  ·  /xp  ·  /rank  ·  /streak  ·  /leaderboard\n"
-        "<b>Economy:</b> /daily  ·  /work  ·  /give  ·  /rob  ·  /protect  ·  /top\n"
-        "<b>Games:</b> /puzzle  ·  /tictactoe  ·  /kill  ·  /revive  ·  /couple\n"
-        "<b>Friends:</b> /addf  ·  /tag  ·  /t  ·  /ctag  ·  /delf  ·  /allf  ·  /friend  ·  /friends  ·  /setemoji\n"
-        "<b>Group:</b> /admin  ·  /admins  ·  /report\n"
-        "<b>Image:</b> /waifu\n"
-        "<b>Actions:</b> "+" ".join("/"+x for x in ACTIONS)+"\n\n"
-        "<blockquote>Private chat: send a normal message to talk with Disha. Groups: mention Disha or reply to her message.</blockquote>\n"
-        "Use /friends for detailed friend-management instructions."),
-        parse_mode=ParseMode.HTML)
+    message = (
+        "<b>DISHA — COMMAND GUIDE</b>\n\n"
+        "<b>General:</b> /start · /help · /about · /info · /developer · /ping · /commands\n"
+        "<b>Profile and progress:</b> /profile · /bal · /level · /xp · /rank · /streak · /leaderboard\n"
+        "<b>Economy:</b> /daily · /work · /give · /rob · /protect · /top\n"
+        "<b>Games and engagement:</b> /g · /couple · /puzzle · /tictactoe · /kill · /revive · /truth · /dare · /tr · /game · /join · /endgame\n"
+        "<b>Friends:</b> /addf · /tag · /t · /ctag · /delf · /allf · /friend · /friends · /setemoji\n"
+        "<b>Group administration:</b> /admin · /admins · /report · /kick · /ban · /unban · /mute · /unmute · /warn · /warnings · /resetwarns · /promote · /demote · /pin · /unpin · /purge · /rules · /setrules · /filters · /delfilters · /filterlist · /addblacklist · /removeblock · /blocklist · /approve · /unapprove · /setwelcome · /delsetwelcome\n"
+        "<b>Utilities and media:</b> /waifu · /url · /google · /d\n"
+        "<b>Sticker Studio:</b> /q · /sticker · /own · /pack · /delsticker · /stickerhelp\n"
+        "<b>Custom reactions:</b> " + " · ".join("/" + name for name in ACTIONS) + "\n\n"
+        "<b>Usage:</b> In private chat, send a message to chat with Disha. In groups, mention Disha or reply to one of her messages. Some group commands require administrator permissions. Use /stickerhelp for sticker examples."
+    )
+    await update.effective_message.reply_text(message, parse_mode=ParseMode.HTML)
 
 async def about(update,ctx):
     await update.message.reply_text(small_caps_html(
@@ -2299,8 +2300,15 @@ async def group_tools(update,ctx):
         return await msg.reply_text(small_caps_html("👨‍💻 Developer: @II_YUTA_II"))
     if cmd=="info":
         return await msg.reply_text(small_caps_html("✨ Disha AI — group assistant, moderation and fun commands."))
-    if cmd=="commands":
-        return await msg.reply_text(small_caps_html("🛡️ ADMIN: /kick /ban /unban /mute /unmute /warn /warnings /resetwarns /promote /demote /pin /unpin /purge /setrules /rules /filters /delfilters /filterlist /addblacklist /removeblock /blocklist /approve /unapprove /setwelcome /delsetwelcome /endgame\n🎉 FUN: /truth /dare /tr hi /google /game /join\nℹ️ OTHER: /info /developer /ping"))
+    if cmd == "commands":
+        return await msg.reply_text(
+            "<b>DISHA — AVAILABLE GROUP COMMANDS</b>\\n\\n"
+            "<b>Moderation:</b> /kick · /ban · /unban · /mute · /unmute · /warn · /warnings · /resetwarns · /promote · /demote\\n"
+            "<b>Message and group tools:</b> /pin · /unpin · /purge · /d · /rules · /setrules · /filters · /delfilters · /filterlist · /addblacklist · /removeblock · /blocklist · /approve · /unapprove · /setwelcome · /delsetwelcome\\n"
+            "<b>Games and fun:</b> /truth · /dare · /tr · /game · /join · /endgame · /couple · /g · /puzzle · /tictactoe\\n"
+            "<b>Information:</b> /info · /developer · /ping · /admin · /admins · /report\\n\\n"
+            "Some actions require administrator permissions and the bot's required group permissions.",
+            parse_mode="HTML")
     return await msg.reply_text(small_caps_html("Command abhi available nahi hai."))
 
 async def group_text_tools(update,ctx):
@@ -2340,6 +2348,7 @@ async def disha_error_handler(update, ctx):
 
 
 async def set_disha_commands(application):
+    # Retain curated descriptions and include every registered command where possible.
     commands = [
         ("start", "sᴛᴀʀᴛ ᴅɪsʜᴀ ᴀɴᴅ ᴏᴘᴇɴ ᴛʜᴇ ᴍᴀɪɴ ᴍᴇɴᴜ"),
         ("g", "ɢᴜᴇss ᴛʜᴇ ᴀᴜᴛᴏ ᴇᴠᴇɴᴛ ɴᴜᴍʙᴇʀ 100–999"),
@@ -2423,9 +2432,30 @@ async def set_disha_commands(application):
         ("pack", "ᴏᴘᴇɴ ʏᴏᴜʀ ᴘᴇʀsᴏɴᴀʟ sᴛɪᴄᴋᴇʀ ᴘᴀᴄᴋ"),
         ("stickerhelp", "ᴏᴘᴇɴ ᴛʜᴇ sᴛɪᴄᴋᴇʀ sᴛᴜᴅɪᴏ ɢᴜɪᴅᴇ"),
     ]
-    telegram_commands = [BotCommand(name, description) for name, description in commands]
+    ]
+    descriptions = {name: description for name, description in commands}
+    registered = set()
+    for handlers in application.handlers.values():
+        for handler in handlers:
+            for name in getattr(handler, "commands", ()):
+                registered.add(str(name).lower())
+
+    ordered_names = list(dict.fromkeys(name for name, _ in commands))
+    for name in sorted(registered):
+        if name not in descriptions:
+            descriptions[name] = "Use /help for command instructions."
+            ordered_names.append(name)
+
+    # Telegram enforces a 100-command limit for each scope.
+    telegram_commands = [
+        BotCommand(name, descriptions[name][:256])
+        for name in ordered_names[:100]
+    ]
     for scope in (BotCommandScopeDefault(), BotCommandScopeAllPrivateChats(), BotCommandScopeAllGroupChats()):
-        await application.bot.set_my_commands(telegram_commands, scope=scope)
+        try:
+            await application.bot.set_my_commands(telegram_commands, scope=scope)
+        except Exception:
+            log.exception("Could not synchronize the Telegram command menu for %s", type(scope).__name__)
 
 
 def build_application():
