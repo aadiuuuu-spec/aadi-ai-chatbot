@@ -420,13 +420,13 @@ def test_quote_card_adaptive_width_compact_vs_long():
 
 
 def test_body_normalization_preserves_spacing_line_breaks_and_punctuation():
-    value = "  First  line! #KeepThis\\n\\n  Second...  "
+    value = "  First  line! #KeepThis\n\n  Second...  "
     assert renderer.normalize_body_text(value) == value
 
 
 def test_sender_normalization_does_not_change_body_text():
     assert renderer.normalize_and_shape_text("𝐀ᴅɪᴛʏᴀ") == "Aditya"
-    body = "𝐀ᴅɪᴛʏᴀ  #tag!!\\n  next"
+    body = "𝐀ᴅɪᴛʏᴀ  #tag!!\n  next"
     assert renderer.normalize_body_text(body) == body
 
 
