@@ -321,6 +321,22 @@ async def _make_quote_sticker(context, replied, requester=None, plain_text=None,
     )
 
 
+def _parse_q_args(args):
+    """Parse only the four supported Q variants, case-insensitively."""
+    if isinstance(args, str):
+        tokens = args.strip().split()
+    else:
+        tokens = [part for value in (args or []) for part in str(value).strip().split()]
+    tokens = [token.lower() for token in tokens if token.strip()]
+    include_reply = "r" in tokens
+    if include_reply:
+        tokens.remove("r")
+    if len(tokens) > 1 or (tokens and tokens[0] != "blue"):
+        raise ValueError("Unsupported Q options")
+    color = tuple(COLORS["blue"]) + (255,) if tokens else None
+    return include_reply, color
+
+
 async def q_command(update, context):
     """Create a quote sticker; saving is always a separate /own action."""
     msg, user, chat = update.effective_message, update.effective_user, update.effective_chat
@@ -332,15 +348,10 @@ async def q_command(update, context):
             "Reply to a text, photo, video or GIF with /q.\n"
             "Use /q blue, /q r or /q r blue for options."
         )
-    args = [str(arg).strip().lower() for arg in (getattr(context, "args", None) or [])]
-    args = [arg for arg in args if arg]
-    include_reply = "r" in args
-    args = [arg for arg in args if arg != "r"]
-    bubble_color = None
-    if args:
-        if len(args) != 1 or args[0] not in COLORS:
-            return await msg.reply_text("Use only /q, /q blue, /q r or /q r blue.")
-        bubble_color = tuple(COLORS[args[0]]) + (255,)
+    try:
+        include_reply, bubble_color = _parse_q_args(getattr(context, "args", None))
+    except ValueError:
+        return await msg.reply_text("Use only /q, /q blue, /q r or /q r blue.")
     hidden = _setting(context, chat.id, "hidden", "off") == "on"
     try:
         data = await _make_quote_sticker(
@@ -574,8 +585,7 @@ async def sticker_help(update, context):
 def register_sticker_studio_handlers(application):
     """Register supported Q options and existing non-Q pack commands."""
     handlers = {
-        "q": q_command, "sticker": sticker_command, "kang": kang_command,
-        "own": kang_command, "addsticker": kang_command, "qs": kang_command,
+        "q": q_command, "sticker": sticker_command, "own": kang_command,
         "pack": pack_command, "delsticker": delsticker_command, "qd": delsticker_command,
         "stickerhelp": sticker_help, "privacy": privacy_command, "hidden": hidden_command,
     }

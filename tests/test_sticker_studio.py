@@ -234,7 +234,7 @@ def test_registers_quote_and_existing_pack_commands():
     register_sticker_studio_handlers(app)
     commands = {name for handler in app.handlers for name in getattr(handler, "commands", [])}
     assert commands == {
-        "q", "sticker", "kang", "own", "addsticker", "qs", "pack",
+        "q", "sticker", "own", "pack",
         "delsticker", "qd", "stickerhelp", "privacy", "hidden",
     }
 
@@ -328,4 +328,91 @@ def test_photo_quote_is_image_only_and_ignores_caption():
     result = open_webp(sticker)
     assert result.getpixel((10, 10))[3] == 0
     assert result.getpixel((256, 256))[3] > 0
+
+
+
+@pytest.mark.parametrize(
+    ("args", "reply_context", "color"),
+    [
+        ([], False, None),
+        (["blue"], False, tuple(COLORS["blue"]) + (255,)),
+        (["r"], True, None),
+        (["r", "blue"], True, tuple(COLORS["blue"]) + (255,)),
+        (["R", " BLUE "], True, tuple(COLORS["blue"]) + (255,)),
+        (["  r   blue  "], True, tuple(COLORS["blue"]) + (255,)),
+    ],
+)
+def test_q_parser_supports_only_the_four_quote_modes(args, reply_context, color):
+    assert _parse_q_args(args) == (reply_context, color)
+
+
+def test_q_parser_rejects_unrequested_options():
+    with pytest.raises(ValueError):
+        _parse_q_args(["gradient", "red"])
+
+
+def test_q_r_without_parent_message_falls_back_to_normal_quote(monkeypatch):
+    from types import SimpleNamespace
+    import sticker_studio
+
+    captured = {}
+    async def fake_render(context, target, **kwargs):
+        captured.update(kwargs)
+        return b"fake-webp"
+
+    class FakeMessage:
+        reply_to_message = SimpleNamespace(
+            text="Current reply", caption=None, photo=None, video=None,
+            animation=None, video_note=None, from_user=SimpleNamespace(id=77, full_name="Member"),
+            sender_chat=None, reply_to_message=None,
+        )
+        async def reply_text(self, text, **kwargs):
+            self.error = text
+        async def reply_sticker(self, data, **kwargs):
+            self.sent = data
+            return SimpleNamespace(sticker=SimpleNamespace(file_id="generated"))
+
+    monkeypatch.setattr(sticker_studio, "_make_quote_sticker", fake_render)
+    monkeypatch.setattr(sticker_studio, "_setting", lambda *args: "off")
+    msg = FakeMessage()
+    update = SimpleNamespace(
+        effective_message=msg, effective_user=SimpleNamespace(id=42, full_name="Requester"),
+        effective_chat=SimpleNamespace(id=-1001, type="supergroup"),
+    )
+    context = SimpleNamespace(args=["r"], application=SimpleNamespace(bot_data={}))
+    asyncio.run(sticker_studio.q_command(update, context))
+    assert captured["include_reply_preview"] is True
+    assert msg.sent == b"fake-webp"
+
+
+def test_q_command_never_calls_pack_save(monkeypatch):
+    from types import SimpleNamespace
+    import sticker_studio
+
+    async def fake_render(*args, **kwargs):
+        return b"sticker-only"
+    async def forbidden_save(*args, **kwargs):
+        raise AssertionError("/q must never save to a sticker pack")
+
+    class FakeMessage:
+        reply_to_message = SimpleNamespace(text="Hello", caption=None, photo=None,
+            video=None, animation=None, video_note=None, from_user=SimpleNamespace(id=7, full_name="Member"),
+            sender_chat=None, reply_to_message=None)
+        async def reply_text(self, text, **kwargs):
+            self.error = text
+        async def reply_sticker(self, data, **kwargs):
+            self.sent = data
+            return SimpleNamespace(sticker=SimpleNamespace(file_id="generated"))
+
+    monkeypatch.setattr(sticker_studio, "_make_quote_sticker", fake_render)
+    monkeypatch.setattr(sticker_studio, "_save_to_personal_pack", forbidden_save)
+    monkeypatch.setattr(sticker_studio, "_setting", lambda *args: "off")
+    msg = FakeMessage()
+    update = SimpleNamespace(
+        effective_message=msg, effective_user=SimpleNamespace(id=42, full_name="Requester"),
+        effective_chat=SimpleNamespace(id=-1001, type="supergroup"),
+    )
+    context = SimpleNamespace(args=[], application=SimpleNamespace(bot_data={}))
+    asyncio.run(sticker_studio.q_command(update, context))
+    assert msg.sent == b"sticker-only"
 
