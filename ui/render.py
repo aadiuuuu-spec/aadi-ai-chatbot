@@ -169,7 +169,9 @@ def _measure_cluster(cluster, size, cache):
         return size * emoji.width / max(1, emoji.height)
     font = _script_font(cluster, size, cache)
     if not _font_has_glyph(font, cluster):
-        raise MissingGlyphError(f"No bundled font glyph for U+{ord(cluster[0]):04X}")
+        log.warning("Using fallback width for unsupported text glyph cluster: %s",
+                    " ".join(f"U+{ord(ch):04X}" for ch in cluster))
+        return max(1.0, size * 0.62)
     return max(1.0, float(font.getlength(cluster)))
 
 
