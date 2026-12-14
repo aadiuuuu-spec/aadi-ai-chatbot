@@ -386,7 +386,7 @@ def _ellipsize_rich(text, size, max_width, cache):
 def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
                          photo_bytes=None, reply_preview=None, bubble_color=None,
                          gradient_colors=None, text_color=None,
-                         sender_subtitle=None, image_only=False):
+                         sender_subtitle=None, image_only=False, crop_media=False):
     """Render a compact, content-sized quote card or an image-only sticker."""
     if image_only:
         if not photo_bytes:
@@ -396,8 +396,12 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
                 if getattr(source, "is_animated", False):
                     source.seek(0)
                 source.load()
-                photo = ImageOps.contain(source.convert("RGBA"), (480, 480),
-                                         method=Image.Resampling.LANCZOS)
+                photo_source = source.convert("RGBA")
+                photo = (
+                    ImageOps.fit(photo_source, (480, 480), method=Image.Resampling.LANCZOS)
+                    if crop_media else
+                    ImageOps.contain(photo_source, (480, 480), method=Image.Resampling.LANCZOS)
+                )
         except (OSError, ValueError) as exc:
             raise ValueError("image_decode: replied media is not a readable image/frame") from exc
         image_canvas = Image.new("RGBA", (512, 512), (0, 0, 0, 0))
