@@ -189,7 +189,10 @@ async def _telegram_file_bytes(context, file_id):
 
 async def _quote_avatar_bytes(context, sender=None, sender_chat=None):
     """Use a short-lived in-memory cache for user and channel/group avatars."""
-    cache = context.bot_data.setdefault("quote_avatar_cache", {})
+    bot_data = getattr(context, "bot_data", None)
+    if bot_data is None:
+        bot_data = getattr(getattr(context, "application", None), "bot_data", {})
+    cache = bot_data.setdefault("quote_avatar_cache", {})
     cache_key = f"user:{sender.id}" if sender else (
         f"chat:{sender_chat.id}" if sender_chat else None
     )
