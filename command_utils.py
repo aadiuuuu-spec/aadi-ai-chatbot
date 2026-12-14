@@ -47,6 +47,6 @@ def telegram_error_message(error, action="complete this request"):
     error_name = type(error).__name__.lower()
     if "retryafter" in error_name:
         return "Telegram is rate-limiting requests. Please try again shortly."
-    if "timeout" in error_name or "network" in error_name:
+    if "timeout" in error_name or "timedout" in error_name or "network" in error_name:
         return "Telegram is temporarily unavailable. Please try again shortly."
     return f"Telegram could not {action}. Check the bot's permissions and try again."
