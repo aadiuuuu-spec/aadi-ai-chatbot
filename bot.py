@@ -50,7 +50,6 @@ VISION_MODEL = os.getenv("VISION_MODEL", "qwen/qwen3.8-27b")
 DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
 DB_PATH = os.getenv("DB_PATH", "data/aadi.sqlite3")
 OWNER_IDS = {int(x.strip()) for x in os.getenv("OWNER_IDS", "7158334378,8130171971").split(",") if x.strip().isdigit()}
-OWNER_ID = 7158334378  # legacy primary-owner reference
 OWNER_USERNAME = os.getenv("OWNER_USERNAME", "@Chocopie_paglu").strip() or "@Chocopie_paglu"
 BOT_USERNAME = os.getenv("BOT_USERNAME", "").lstrip("@")  # Resolved from Telegram at startup; the public handle is managed in BotFather.
 BOT_NAME = "Sam"
