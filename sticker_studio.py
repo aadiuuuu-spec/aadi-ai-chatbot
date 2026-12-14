@@ -11,7 +11,7 @@ from telegram import (
 )
 from telegram.ext import CommandHandler
 from telegram.error import NetworkError, RetryAfter, TimedOut
-from ui.render import render_quote_sticker as render_quote_card
+from ui.render import render_quote_sticker as render_quote_card, render_quote_sticker
 
 log = logging.getLogger("disha.stickers")
 
@@ -129,132 +129,6 @@ def _color_args(args):
 
 
 
-def render_quote_sticker(text, sender_name, avatar_bytes=None):
-    """Create a compact Baka-inspired quote card: identity header + inset message bubble."""
-    text = (text or "").strip() or "Shared a media message"
-    text = text[:600]
-    sender_name = (sender_name or "Telegram User").strip()[:48]
-
-    canvas_size = 512
-    card_width = 390
-    avatar_size = 44
-    body_font_size = 18
-    body_font = _font(body_font_size)
-    name_font = _font(18)
-    label_font = _font(11)
-
-    outer = Image.new("RGBA", (canvas_size, canvas_size), (0, 0, 0, 0))
-    measure = ImageDraw.Draw(outer)
-    inner_width = card_width - 64
-
-    lines = []
-    for paragraph in text.splitlines() or [text]:
-        lines.extend(_wrap(measure, paragraph, body_font, inner_width) or [""])
-    line_heights = [
-        measure.textbbox((0, 0), line or " ", font=body_font)[3]
-        - measure.textbbox((0, 0), line or " ", font=body_font)[1]
-        for line in lines
-    ]
-    line_gap = 6
-    max_lines = 9
-    if len(lines) > max_lines:
-        lines = lines[:max_lines]
-        last = lines[-1].rstrip(" .")
-        while last and measure.textbbox((0, 0), last + "…", font=body_font)[2] > inner_width:
-            last = last[:-1]
-        lines[-1] = (last or "…") + "…"
-        line_heights = [
-            measure.textbbox((0, 0), line or " ", font=body_font)[3]
-            - measure.textbbox((0, 0), line or " ", font=body_font)[1]
-            for line in lines
-        ]
-
-    body_height = sum(line_heights) + max(0, len(lines) - 1) * line_gap
-    bubble_padding_y = 15
-    bubble_height = body_height + bubble_padding_y * 2
-    header_height = 76
-    card_height = max(164, header_height + bubble_height + 22)
-    card_height = min(card_height, 410)
-    card_left = (canvas_size - card_width) // 2
-    card_top = (canvas_size - card_height) // 2
-
-    # Restrained charcoal surface, fine outline and a separate inset message surface.
-    draw = ImageDraw.Draw(outer)
-    card_box = (card_left, card_top, card_left + card_width, card_top + card_height)
-    draw.rounded_rectangle(card_box, radius=27, fill=(20, 23, 32, 255),
-                           outline=(57, 62, 77, 255), width=2)
-
-    avatar = None
-    if avatar_bytes:
-        try:
-            avatar = Image.open(io.BytesIO(avatar_bytes)).convert("RGBA")
-            avatar = ImageOps.fit(
-                avatar, (avatar_size, avatar_size), method=Image.Resampling.LANCZOS
-            )
-        except Exception:
-            log.info("Quote avatar decode failed; using initials", exc_info=True)
-
-    if avatar is None:
-        avatar = Image.new("RGBA", (avatar_size, avatar_size), (75, 83, 111, 255))
-        ad = ImageDraw.Draw(avatar)
-        initial = (sender_name[:1] or "?").upper()
-        initial_font = _font(23)
-        initial_box = ad.textbbox((0, 0), initial, font=initial_font)
-        ad.text(
-            ((avatar_size - (initial_box[2] - initial_box[0])) / 2 - initial_box[0],
-             (avatar_size - (initial_box[3] - initial_box[1])) / 2 - initial_box[1]),
-            initial, font=initial_font, fill=(248, 249, 252, 255)
-        )
-
-    avatar_mask = Image.new("L", (avatar_size, avatar_size), 0)
-    ImageDraw.Draw(avatar_mask).ellipse((0, 0, avatar_size - 1, avatar_size - 1), fill=255)
-    avatar.putalpha(avatar_mask)
-    outer.alpha_composite(avatar, (card_left + 19, card_top + 16))
-
-    text_draw = ImageDraw.Draw(outer)
-    name_size = 18
-    while name_size > 13:
-        name_font = _font(name_size)
-        if text_draw.textbbox((0, 0), sender_name, font=name_font)[2] <= card_width - 104:
-            break
-        name_size -= 1
-    name_box = text_draw.textbbox((0, 0), sender_name, font=name_font)
-    text_draw.text(
-        (card_left + 76, card_top + 19 - name_box[1]),
-        sender_name, font=name_font, fill=(244, 246, 250, 255)
-    )
-    text_draw.text(
-        (card_left + 77, card_top + 44),
-        "QUOTED MESSAGE", font=label_font, fill=(151, 158, 178, 255)
-    )
-
-    bubble_left = card_left + 16
-    bubble_top = card_top + header_height
-    bubble_right = card_left + card_width - 16
-    bubble_bottom = bubble_top + bubble_height
-    text_draw.rounded_rectangle(
-        (bubble_left, bubble_top, bubble_right, bubble_bottom),
-        radius=17, fill=(31, 35, 47, 255)
-    )
-    text_draw.rounded_rectangle(
-        (bubble_left + 11, bubble_top + 13, bubble_left + 14, bubble_bottom - 13),
-        radius=2, fill=(133, 121, 235, 255)
-    )
-
-    y = bubble_top + bubble_padding_y
-    for line, line_height in zip(lines, line_heights):
-        box = text_draw.textbbox((0, 0), line or " ", font=body_font)
-        text_draw.text(
-            (bubble_left + 25, y - box[1]),
-            line, font=body_font, fill=(231, 234, 241, 255)
-        )
-        y += line_height + line_gap
-
-    output = io.BytesIO()
-    outer.save(output, "WEBP", quality=92, method=6)
-    return output.getvalue()
-
-
 async def _telegram_file_bytes(context, file_id):
     for attempt in range(2):
         try:
@@ -316,17 +190,33 @@ async def _make_quote_sticker(context, replied, include_reply_preview=False, bub
     video = getattr(replied, "video", None)
     video_note = getattr(replied, "video_note", None)
     if photo:
-        raw = await _telegram_file_bytes(context, photo[-1].file_id)
-        return render_quote_card("", "", None, photo_bytes=raw, image_only=True)
+        try:
+            raw = await _telegram_file_bytes(context, photo[-1].file_id)
+        except Exception as exc:
+            log.exception("Q photo stage=download failed")
+            raise ValueError("download: Telegram photo download failed") from exc
+        try:
+            return render_quote_card("", "", None, photo_bytes=raw, image_only=True)
+        except Exception as exc:
+            log.exception("Q photo stage=decode_or_encode failed")
+            raise ValueError(f"photo_render: {exc}") from exc
     if animation or video or video_note:
         media = animation or video or video_note
         thumb = getattr(media, "thumbnail", None) or getattr(media, "thumb", None)
         if thumb:
-            raw = await _telegram_file_bytes(context, thumb.file_id)
+            try:
+                raw = await _telegram_file_bytes(context, thumb.file_id)
+            except Exception as exc:
+                log.exception("Q video stage=thumbnail_download failed")
+                raise ValueError("download: Telegram thumbnail download failed") from exc
         elif animation:
-            raw = await _telegram_file_bytes(context, animation.file_id)
+            try:
+                raw = await _telegram_file_bytes(context, animation.file_id)
+            except Exception as exc:
+                log.exception("Q animation stage=download failed")
+                raise ValueError("download: Telegram animation download failed") from exc
         else:
-            raise ValueError("Telegram did not provide a preview frame for this video")
+            raise ValueError("download: Telegram did not provide a preview frame for this video")
         return render_quote_card("", "", None, photo_bytes=raw, image_only=True)
 
     text = getattr(replied, "text", None) or ""
@@ -369,15 +259,24 @@ async def q_command(update, context):
         data = await _make_quote_sticker(context, replied,
                                          include_reply_preview=include_reply,
                                          bubble_color=bubble_color)
-        await msg.reply_sticker(data, emoji="💬")
     except ValueError as exc:
         if str(exc) == "Unsupported Q options":
             return await msg.reply_text("Use only /q, /q blue, /q r or /q r blue.")
-        log.warning("Q media/render input rejected: %s", exc, exc_info=True)
-        await msg.reply_text("That photo or video frame could not be converted. Try another media message.")
+        stage = str(exc).split(":", 1)[0]
+        log.exception("Q generation failed at stage=%s", stage)
+        await msg.reply_text(f"Quote sticker failed during {stage}. Please try another message.")
+        return
     except Exception:
-        log.exception("Q sticker generation failed")
-        await msg.reply_text("Quote sticker could not be created. Try again.")
+        log.exception("Q generation failed before Telegram sticker upload")
+        await msg.reply_text("Quote sticker could not be rendered. Please try again.")
+        return
+
+    try:
+        await msg.reply_sticker(data, emoji="💬")
+    except Exception:
+        log.exception("Q stage=reply_sticker failed; sticker was rendered but Telegram rejected upload")
+        await msg.reply_text("Sticker rendered, but Telegram could not send it. Please try again.")
+
 
 
 async def _source_sticker(msg):

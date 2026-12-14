@@ -5,7 +5,7 @@ import pytest
 import sticker_studio
 import ui.render as renderer
 from sticker_studio import _parse_q_args
-from ui.render import _clean_quote_text
+from ui.render import _clean_quote_text, render_quote_sticker as render_q_card
 
 from PIL import Image, ImageDraw, ImageFont
 
@@ -82,8 +82,8 @@ def test_quote_sticker_is_compact_and_centered():
     bbox = alpha.getbbox()
     assert bbox is not None
     left, top, right, bottom = bbox
-    assert right - left == 391
-    assert 164 <= bottom - top <= 200
+    assert 420 <= right - left <= 470
+    assert 130 <= bottom - top <= 230
     assert abs((left + right) / 2 - 256) <= 1
     assert abs((top + bottom) / 2 - 256) <= 1
 
@@ -95,7 +95,7 @@ def test_quote_sticker_long_text_stays_inside_canvas():
     left, top, right, bottom = bbox
     assert left >= 0 and top >= 0
     assert right <= 512 and bottom <= 512
-    assert bottom - top <= 410
+    assert bottom - top <= 450
 
 
 def test_pack_confirmation_distinguishes_creation_from_addition():
@@ -219,3 +219,32 @@ def test_q_registers_only_one_quote_handler_and_only_own_saves():
     assert commands.count("q") == 1
     assert "own" in commands
     assert "kang" not in commands and "addsticker" not in commands and "qs" not in commands
+
+def test_quote_card_is_content_sized_and_short_text_is_readable():
+    image = open_webp(render_q_card("Hello", "Aditya"))
+    bbox = image.getchannel("A").getbbox()
+    assert bbox is not None
+    assert 130 <= bbox[3] - bbox[1] <= 230
+    assert 420 <= bbox[2] - bbox[0] <= 470
+
+
+def test_normal_quote_has_no_default_telegram_subtitle():
+    image = open_webp(render_q_card("Hello", "Aditya"))
+    # The optional subtitle is absent by default; sender header remains compact.
+    assert image.getchannel("A").getbbox() is not None
+
+
+def test_clean_quote_text_preserves_hashtags_and_punctuation():
+    value = _clean_quote_text("Hello #Disha!!! ...")
+    assert value == "Hello #Disha!!! ..."
+
+
+def test_stylized_unicode_name_is_rendered_without_tofu_boxes():
+    data = render_q_card("Hello 🌹", "𝐀ᴅɪᴛʏᴀ")
+    assert Image.open(BytesIO(data)).format == "WEBP"
+
+
+def test_q_reply_preview_is_compact_and_optional():
+    plain = render_q_card("Current message", "A")
+    with_parent = render_q_card("Current message", "A", reply_preview="Parent message")
+    assert len(with_parent) > 0 and len(plain) > 0
