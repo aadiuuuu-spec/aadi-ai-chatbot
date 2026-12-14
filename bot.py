@@ -563,7 +563,7 @@ def menu():
         [InlineKeyboardButton("ᴘʀᴏғɪʟᴇ",callback_data="profile",style="primary"),InlineKeyboardButton("ᴄᴏᴍᴍᴀɴᴅs",callback_data="commands",style="primary")],
         [InlineKeyboardButton("sᴜᴘᴘᴏʀᴛ",url="https://t.me/+xbOwGbcZA-AwZDkx",style="danger"),InlineKeyboardButton("ᴅᴇᴠᴇʟᴏᴘᴇʀ",url="https://t.me/II_YUTA_II",style="danger")]])
 
-HOT=("🔷 <b>DISHA — FEATURE OVERVIEW</b>\n\n"
+HOT=("🔷 <b>SAM — FEATURE OVERVIEW</b>\n\n"
      "<b>1. AI Conversation</b>\nChat naturally with Sam in private. In groups, mention <b>Sam</b>, use the bot username, or reply to one of her messages.\n\n"
      "<b>2. Social Actions &amp; Stickers</b>\nUse reactions such as /hug, /love, /laugh and /wow. Reply to a member to direct an action at them. Sam can also respond to sticker messages.\n\n"
      "<b>3. Friends &amp; Tags</b>\nSave members with /addf, organise them using tags, mention selected friends with /tag or /t, and manage them with /ctag, /delf, /allf and /friend.\n\n"
@@ -593,7 +593,7 @@ async def buttons(update,ctx):
     q=update.callback_query; await q.answer(); d=q.data; r=user(q.from_user)
     pages={
         "hot":HOT,
-        "how":"🔷 <b>HOW TO USE DISHA</b>\n\n"
+        "how":"🔷 <b>HOW TO USE SAM</b>\n\n"
               "<b>Private chat:</b> Send any normal message to start an AI conversation.\n"
               "<b>Group chat:</b> Mention <b>Sam</b>, mention the bot username, or reply to Sam's message.\n"
               "<b>Targeted actions:</b> Reply to a member's message and send an action such as /hug or /wow.\n"
@@ -606,14 +606,14 @@ async def buttons(update,ctx):
         "profile":f"🔷 <b>YOUR PROFILE</b>\n👤 Name: <b>{html.escape(r['name'] or 'User')}</b>\n💰 Coins: <b>{r['coins']}</b>\n⭐ Level: <b>{r['level']}</b>\n✨ XP: <b>{r['xp']}</b>\n🔥 Daily streak: <b>{r['streak']}</b>\n💀 Game eliminations: <b>{r['kills']}</b>  ·  ☠️ Game losses: <b>{r['deaths']}</b>",
         "commands":"🔷 <b>COMMAND DIRECTORY</b>\n\n<b>Core:</b> /start /help /about /profile\n<b>Progress:</b> /bal /level /xp /rank /streak /leaderboard\n<b>Economy:</b> /daily /work /give /rob /protect /top\n<b>Games:</b> /kill /revive /puzzle /tictactoe /couple\n<b>Image:</b> /waifu\n<b>Friends:</b> /addf /tag /t /ctag /delf /allf /friend /friends /setemoji\n<b>Group tools:</b> /admin /admins /report\n<b>Social actions:</b> "+" ".join("/"+x for x in ACTIONS)+"\n\n<blockquote>Some commands require a reply to another member. Use /friends for detailed friend commands.</blockquote>"}
     if d=="back":
-        return await q.edit_message_text(small_caps_html("🔷 <b>DISHA | MAIN MENU</b>\nChoose a section to continue:"),parse_mode=ParseMode.HTML,reply_markup=menu())
+        return await q.edit_message_text(small_caps_html("🔷 <b>SAM | MAIN MENU</b>\nChoose a section to continue:"),parse_mode=ParseMode.HTML,reply_markup=menu())
     await q.edit_message_text(small_caps_html(pages.get(d,"Sam is here!")),parse_mode=ParseMode.HTML,
         reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("BACK TO MENU",callback_data="back",style="primary")]]))
 
 async def help_cmd(update, ctx):
     touch(update.effective_user)
     message = (
-        "<b>DISHA — COMMAND GUIDE</b>\n\n"
+        "<b>SAM — COMMAND GUIDE</b>\n\n"
         "<b>General:</b> /start · /help · /about · /info · /developer · /ping · /commands\n"
         "<b>Profile and progress:</b> /profile · /bal · /level · /xp · /rank · /streak · /leaderboard\n"
         "<b>Economy:</b> /daily · /work · /give · /rob · /protect · /top\n"
@@ -629,7 +629,7 @@ async def help_cmd(update, ctx):
 
 async def about(update,ctx):
     await update.message.reply_text(small_caps_html(
-        "🔷 <b>ABOUT DISHA</b>\n\n"
+        "🔷 <b>ABOUT SAM</b>\n\n"
         "Sam is an AI-powered Telegram companion featuring natural chat, social actions, custom stickers, friend tags, virtual coins, progress tracking, games, puzzles and group utilities.\n\n"
         "<blockquote>Tip: Open /start to explore the feature menu, or use /help for the command list.</blockquote>"),
         parse_mode="HTML")
@@ -717,7 +717,7 @@ def render_number_game_thumbnail():
 
     bold = "DejaVuSans-Bold.ttf"
     d.rounded_rectangle((34, 34, 1246, 686), radius=28, outline=(54, 75, 108), width=2)
-    d.text((82, 72), "DISHA  /  MINI GAME", font=f(bold, 22), fill=(148, 174, 213))
+    d.text((82, 72), "SAM  /  MINI GAME", font=f(bold, 22), fill=(148, 174, 213))
     d.rounded_rectangle((1000, 62, 1188, 108), radius=22, fill=(35, 54, 79), outline=(76, 104, 145), width=1)
     d.text((1094, 85), "LIVE EVENT", font=f(bold, 15), fill=(166, 204, 255), anchor="mm")
 
@@ -2325,7 +2325,7 @@ async def group_tools(update,ctx):
         return await msg.reply_text(small_caps_html("✨ Sam AI — group assistant, moderation and fun commands."))
     if cmd == "commands":
         return await msg.reply_text(
-            "<b>DISHA — AVAILABLE GROUP COMMANDS</b>\n\n"
+            "<b>SAM — AVAILABLE GROUP COMMANDS</b>\n\n"
             "<b>Moderation:</b> /kick · /ban · /unban · /mute · /unmute · /warn · /warnings · /resetwarns · /promote · /demote\n"
             "<b>Message and group tools:</b> /pin · /unpin · /purge · /d · /rules · /setrules · /filters · /delfilters · /filterlist · /addblacklist · /removeblock · /blocklist · /approve · /unapprove · /setwelcome · /delsetwelcome\n"
             "<b>Games and fun:</b> /truth · /dare · /tr · /game · /join · /endgame · /couple · /g · /puzzle · /tictactoe\n"
