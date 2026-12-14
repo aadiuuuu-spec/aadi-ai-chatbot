@@ -581,6 +581,7 @@ MENU_PAGES = {
         "/developer — Show the developer contact.\n"
         "/google query — Create a Google search link for your query.\n"
         "/d — Delete the message you replied to (where permissions allow).\n"
+        "/myid — Show your Telegram ID; reply to someone to see theirs.\n"
         "/broadcast text · /say text · /banall — Owner-only controls.\n\n"
         "<b>Chat:</b> In private chat, send a normal message. In groups, mention Sam or reply to one of Sam's messages."
     ),
@@ -669,17 +670,18 @@ MENU_PAGES = {
         "/filters word response · /delfilters word · /filterlist — Manage keyword replies.\n"
         "/addblacklist phrase · /removeblock phrase · /blocklist — Manage blocked phrases.\n"
         "/approve user_id · /unapprove user_id — Approve or decline a join request.\n"
-        "/admin · /admins — List group administrators. /report — Contact the admins.\n\n"
+        "/admin · /admins — List group administrators. /report — Contact the admins.\n"
+        "/groupinfo — Show group name, chat ID, member count and admin count.\n\n"
         "<blockquote>Most moderation/configuration commands require group-admin rights. Sam also needs the relevant Telegram permissions. Reply to a member or use @username / user ID where supported.</blockquote>"
     ),
     "menu_all": (
         "📚 <b>COMMAND DIRECTORY</b>\n\n"
-        "<b>Core:</b> /start · /help · /about · /info · /developer · /ping · /commands · /google · /d\n"
+        "<b>Core:</b> /start · /help · /about · /info · /developer · /ping · /commands · /google · /d · /myid\n"
         "<b>Profile:</b> /profile · /bal · /level · /xp · /rank · /streak · /leaderboard · /top\n"
         "<b>Economy:</b> /daily · /work · /give · /rob · /protect\n"
         "<b>Games:</b> /g · /couple · /puzzle · /tictactoe · /kill · /revive · /truth · /dare · /tr · /game · /join · /endgame\n"
         "<b>Friends:</b> /addf · /tag · /t · /ctag · /delf · /allf · /friend · /friends · /setemoji\n"
-        "<b>Group tools:</b> /admin · /admins · /report · /kick · /ban · /unban · /mute · /unmute · /warn · /warnings · /resetwarns · /promote · /demote · /pin · /unpin · /purge · /rules · /setrules · /filters · /delfilters · /filterlist · /addblacklist · /removeblock · /blocklist · /approve · /unapprove · /setwelcome · /delsetwelcome\n"
+        "<b>Group tools:</b> /groupinfo · /admin · /admins · /report · /kick · /ban · /unban · /mute · /unmute · /warn · /warnings · /resetwarns · /promote · /demote · /pin · /unpin · /purge · /rules · /setrules · /filters · /delfilters · /filterlist · /addblacklist · /removeblock · /blocklist · /approve · /unapprove · /setwelcome · /delsetwelcome\n"
         "<b>Stickers:</b> /q · /sticker · /own · /pack · /stickerhelp\n"
         "<b>Media:</b> /waifu · /url\n"
         "<b>Owner-only:</b> /broadcast · /say · /banall\n"
@@ -758,35 +760,40 @@ async def sticker_help(update, ctx):
 async def help_cmd(update, ctx):
     touch(update.effective_user)
     message = (
-        "🔷 <b>SAM — COMPLETE COMMAND GUIDE</b>\n\n"
-        "<b>AI & basic</b>\n"
-        "/start — Open the feature menu. /help — Show this guide.\n"
-        "/about or /info — About the bot. /ping — Check response. /developer — Developer contact.\n"
-        "/google query — Create a Google search link. /d — Delete the message you replied to.\n\n"
-        "<b>Profile & progress</b>\n"
-        "/profile — Full profile. /bal — Coin balance. /level and /xp — Progress. /rank — Rank. /streak — Daily streak. /leaderboard — Activity ranking. /top — Coin ranking.\n\n"
-        "<b>Economy</b>\n"
-        "/daily — Daily reward. /work — Earn coins. /give amount — Transfer coins by replying to a member. /rob — Fictional in-bot coin challenge. /protect — In-game protection.\n\n"
-        "<b>Games</b>\n"
-        "/g number — Guess in the active number event. /couple — Random group pairing. /puzzle — Get a puzzle. /tictactoe — Start a board game by replying to a member.\n"
-        "/truth [en|hi] · /dare [en|hi] · /tr [en|hi] — Chat-only prompts. /game — Quick game prompt. /join — Join. /endgame — End the active group game.\n"
-        "/kill and /revive are legacy fictional game-stat commands only.\n\n"
-        "<b>Friends & tags</b>\n"
-        "/addf tag · /tag tag · /t tag · /ctag old new · /delf tag · /allf · /friend · /friends · /setemoji emoji.\n"
-        "Use /friends for detailed friend-management instructions.\n\n"
-        "<b>Group administration</b>\n"
-        "/admin · /admins · /report · /kick · /ban · /unban · /mute · /unmute · /warn · /warnings · /resetwarns · /promote · /demote · /pin · /unpin · /purge.\n"
-        "/rules · /setrules text · /filters word response · /delfilters word · /filterlist · /addblacklist phrase · /removeblock phrase · /blocklist.\n"
-        "/approve user_id · /unapprove user_id · /setwelcome text · /delsetwelcome.\n"
-        "Most admin commands require admin permissions. Reply to a member or use @username / user ID when supported.\n\n"
-        "<b>Media & stickers</b>\n"
-        "/waifu — Identify a fictional character from an image. /url — Get a direct URL for a replied-to image.\n"
-        "/q text · /q pink text · /q r · /q r pink — Create text or replied-message quote stickers.\n"
-        "/sticker — Convert a replied photo. /own — Manually save a replied sticker. /pack — Open your pack. /stickerhelp — Examples.\n\n"
-        "<b>Social actions</b>\n" + " · ".join("/" + name for name in ACTIONS) +
-        "\n\n<b>Action sticker shortcuts</b>\n"
-        "Reply to a sticker with /addNAME to attach it to an action, or /removeNAME to remove it (example: /addhug, /removehug). These shortcuts are generated for each social action.\n\n"
-        "<blockquote>Reply-based commands need a replied-to message. Some commands only work in groups or require admin permissions. Use /start to open the interactive category guide.</blockquote>"
+        "🔷 <b>SAM — QUICK COMMAND GUIDE</b>\n\n"
+        "<b>🤖 Basics</b>\n"
+        "/start — Open the button menu. /help — Show this short guide.\n"
+        "/about — What Sam does. /ping — Check response. /developer — Contact the developer.\n"
+        "/google words — Make a Google search link. /d — Delete the message you replied to.\n"
+        "/myid — Show your Telegram ID; reply to someone to see theirs.\n\n"
+        "<b>👤 Profile</b>\n"
+        "/profile — Your full stats. /bal — Your coins. /level or /xp — Level progress.\n"
+        "/rank — Your coin rank. /streak — Daily activity. /leaderboard — Top levels. /top — Top coins.\n\n"
+        "<b>💰 Economy</b>\n"
+        "/daily — Claim a daily reward. /work — Earn coins.\n"
+        "/give 100 — Reply to a member to transfer 100 coins. /rob — In-game coin challenge. /protect 1 — Buy 1-hour game protection.\n\n"
+        "<b>🎮 Games</b>\n"
+        "/g 456 — Guess in the active group event. /couple — Random group pair. /puzzle — Get a puzzle.\n"
+        "/tictactoe — Reply to a member to start. /truth en, /dare hi or /tr — Get a safe chat prompt.\n"
+        "/game and /join — Quick group game. /endgame — Admins close it. /kill and /revive — Legacy fictional game stats.\n\n"
+        "<b>👥 Friends</b>\n"
+        "/addf tag — Reply to save a friend. /tag tag or /t tag — Mention saved friends.\n"
+        "/ctag new — Reply to rename a tag. /delf tag — Remove. /allf — List. /friend — Count. /friends — Full instructions. /setemoji — Add a custom emoji.\n\n"
+        "<b>🛡️ Group tools</b>\n"
+        "/groupinfo — Show group details. /admin or /admins — List admins. /report — Report a replied-to member.\n"
+        "/kick, /ban, /unban, /mute, /unmute — Moderate members. /warn, /warnings, /resetwarns — Manage warnings.\n"
+        "/promote, /demote — Change admin status. /pin, /unpin, /purge — Manage messages.\n"
+        "/rules, /setrules text — Group rules. /setwelcome text, /delsetwelcome — Welcome text.\n"
+        "/filters word reply, /delfilters word, /filterlist — Keyword replies.\n"
+        "/addblacklist phrase, /removeblock phrase, /blocklist — Blocked phrases. /approve or /unapprove ID — Join requests.\n\n"
+        "<b>🎨 Stickers & media</b>\n"
+        "/q text — Text sticker. /q pink text — Colour style. Reply + /q r — Quote a message. Add pink with /q r pink.\n"
+        "/sticker — Reply to a photo to convert it. /own — Manually save a replied sticker. /pack — Your pack link. /stickerhelp — Examples.\n"
+        "/waifu — Identify a fictional character in an image. /url — Get a replied image's direct URL.\n\n"
+        "<b>💞 Social</b>\n"
+        + " · ".join("/" + name for name in ACTIONS) +
+        "\nReply to a member to target social actions. /addNAME and /removeNAME manage action stickers.\n\n"
+        "<i>Reply-based commands need a replied message. Admin tools need the right Telegram permissions. Open /start and tap a category for details.</i>"
     )
     await update.effective_message.reply_text(message, parse_mode=ParseMode.HTML, disable_web_page_preview=True)
 
@@ -796,6 +803,54 @@ async def about(update,ctx):
         "Sam is an AI-powered Telegram companion featuring natural chat, social actions, custom stickers, friend tags, virtual coins, progress tracking, games, puzzles and group utilities.\n\n"
         "<blockquote>Tip: Open /start to explore the feature menu, or use /help for the command list.</blockquote>"),
         parse_mode="HTML")
+
+async def myid(update, ctx):
+    msg = update.effective_message
+    actor = update.effective_user
+    if not msg or not actor:
+        return
+    lines = [f"👤 <b>Your ID:</b> <code>{actor.id}</code>"]
+    replied = replied_user(update)
+    if replied and replied.id != actor.id:
+        lines.append(f"👥 <b>Replied user:</b> {html.escape(replied.full_name or 'Member')} · <code>{replied.id}</code>")
+    chat = update.effective_chat
+    if chat and chat.type in ("group", "supergroup"):
+        lines.append(f"💬 <b>Chat ID:</b> <code>{chat.id}</code>")
+    await msg.reply_text(small_caps_html("\n".join(lines)), parse_mode=ParseMode.HTML)
+
+
+async def groupinfo(update, ctx):
+    msg = update.effective_message
+    chat = update.effective_chat
+    if not msg or not chat or chat.type not in ("group", "supergroup"):
+        if msg:
+            await msg.reply_text(small_caps_html("Use /groupinfo inside a group."))
+        return
+    try:
+        details = await ctx.bot.get_chat(chat.id)
+        member_count = await ctx.bot.get_chat_member_count(chat.id)
+        admins = await ctx.bot.get_chat_administrators(chat.id)
+        admin_text = str(len(admins))
+    except Exception:
+        log.exception("Could not retrieve complete group information for %s", chat.id)
+        details = chat
+        try:
+            member_count = await ctx.bot.get_chat_member_count(chat.id)
+        except Exception:
+            member_count = None
+        admin_text = "Unavailable"
+    username = getattr(details, "username", None)
+    lines = [
+        "👥 <b>GROUP INFORMATION</b>",
+        f"🏷️ <b>Name:</b> {html.escape(details.title or chat.title or 'Group')}",
+        f"🆔 <b>Chat ID:</b> <code>{chat.id}</code>",
+        f"👤 <b>Members:</b> {member_count if member_count is not None else 'Unavailable'}",
+        f"🛡️ <b>Admins:</b> {admin_text}",
+    ]
+    if username:
+        lines.append(f"🔗 <b>Username:</b> @{html.escape(username)}")
+    await msg.reply_text(small_caps_html("\n".join(lines)), parse_mode=ParseMode.HTML, disable_web_page_preview=True)
+
 
 def remember_active_group(chat):
     if chat and chat.type in ("group", "supergroup"):
@@ -2544,6 +2599,8 @@ async def set_sam_commands(application):
     # Retain curated descriptions and include every registered command where possible.
     commands = [
         ("start", "sᴛᴀʀᴛ sᴀᴍ ᴀɴᴅ ᴏᴘᴇɴ ᴛʜᴇ ᴍᴀɪɴ ᴍᴇɴᴜ"),
+        ("myid", "sʜᴏᴡ ʏᴏᴜʀ ᴛᴇʟᴇɢʀᴀᴍ ɪᴅ"),
+        ("groupinfo", "sʜᴏᴡ ɢʀᴏᴜᴘ ᴅᴇᴛᴀɪʟs"),
         ("g", "ɢᴜᴇss ᴛʜᴇ ᴀᴜᴛᴏ ᴇᴠᴇɴᴛ ɴᴜᴍʙᴇʀ 100–999"),
         ("couple", "ᴘɪᴄᴋ ᴛᴡᴏ ʀᴀɴᴅᴏᴍ ɢʀᴏᴜᴘ ᴍᴇᴍʙᴇʀs"),
         ("help", "ʜᴇʟᴘ ᴀɴᴅ ᴛɪᴘs ғᴏʀ ᴜsɪɴɢ sᴀᴍ"),
@@ -2661,7 +2718,7 @@ def build_application():
     if not TOKEN: raise RuntimeError("BOT_TOKEN missing. Set it in Vercel environment variables.")
     init(); app=Application.builder().token(TOKEN).defaults(Defaults(parse_mode=ParseMode.HTML)).post_init(set_sam_commands).build()
     commands={
-        "start":start,"g":number_guess,"help":help_cmd,"stickerhelp":sticker_help,"about":about,"profile":profile,"bal":bal,"couple":couple,
+        "start":start,"g":number_guess,"help":help_cmd,"stickerhelp":sticker_help,"about":about,"profile":profile,"bal":bal,"couple":couple,"myid":myid,"groupinfo":groupinfo,
         "level":level_cmd,"xp":level_cmd,"rank":rank_cmd,"streak":streak_cmd,
         "leaderboard":leaderboard,"daily":daily,"work":work,"give":give,"rob":rob,
         "kill":kill,"revive":revive,"protect":protect,"top":top,"puzzle":puzzle,
