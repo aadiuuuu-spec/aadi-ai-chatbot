@@ -139,7 +139,7 @@ def _shape_arabic_run(value):
 
 def _script_font(cluster, size, cache):
     """Choose a font with real glyph coverage for each grapheme cluster."""
-    codepoints = [ord(ch) for ch in cluster if ch not in ("\\u200d", "\\ufe0e", "\\ufe0f")]
+    codepoints = [ord(ch) for ch in cluster if ch not in ("\u200d", "\ufe0e", "\ufe0f")]
     devanagari = any(0x0900 <= cp <= 0x097F or 0xA8E0 <= cp <= 0xA8FF
                      for cp in codepoints)
     arabic = _is_arabic_text(cluster)
