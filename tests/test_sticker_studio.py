@@ -72,6 +72,13 @@ def test_color_parser_supports_hex_and_mixed_hex_gradient():
     assert gradient is True
 
 
+def test_color_parser_supports_explicit_hex_background():
+    colors, rounded, text, gradient = _color_args(["bg:#123abc", "Quote"])
+    assert colors == [(18, 58, 188)]
+    assert text == "Quote"
+    assert gradient is False
+
+
 def test_color_parser_keeps_named_bubbles_solid():
     colors, rounded, text, gradient = _color_args(["red", "Hello"])
     assert colors == [COLORS["red"]]
