@@ -372,7 +372,7 @@ async def q_command(update, context):
         include_reply_preview = False
     try:
         data = await _make_quote_sticker(
-            context, replied, include_reply_preview=include_reply,
+            context, replied, include_reply_preview=include_reply_preview,
             bubble_color=bubble_color,
         )
     except ValueError as exc:
