@@ -1026,6 +1026,10 @@ async def number_guess(update, ctx):
             winner = deleted.rowcount == 1
             stale_round = not winner
             if winner:
+                c.execute(
+                    "INSERT INTO users(id,name) VALUES(?,?) ON CONFLICT(id) DO NOTHING",
+                    (player.id, player.first_name or "User"),
+                )
                 c.execute("UPDATE users SET coins=coins+2400 WHERE id=?", (player.id,))
         else:
             low, high = game["low"], game["high"]
