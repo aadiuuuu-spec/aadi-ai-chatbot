@@ -435,10 +435,11 @@ async def remember_group_user(update, ctx):
     chat=update.effective_chat
     if not msg or not chat or chat.type not in ("group","supergroup") or (user_obj and user_obj.is_bot):
         return
-    if not user_obj:
+    sender_chat=getattr(msg,"sender_chat",None)
+    if not user_obj and not sender_chat:
         return
-    username=(user_obj.username or "").lower() or None
-    sender_name=user_obj.full_name or user_obj.first_name or "Member"
+    username=(user_obj.username or "").lower() or None if user_obj else None
+    sender_name=(user_obj.full_name or user_obj.first_name or "Member") if user_obj else (sender_chat.title or "Channel")
     content=(msg.text or msg.caption or "").strip()
     if not content:
         if msg.photo: content="[Photo]"
@@ -453,20 +454,21 @@ async def remember_group_user(update, ctx):
     content=content[:1800]
     try:
         with conn() as c:
-            c.execute("""INSERT INTO group_members(chat_id,user_id,display_name,username)
-                VALUES(?,?,?,?) ON CONFLICT(chat_id,user_id) DO UPDATE SET
-                display_name=excluded.display_name,username=excluded.username""",
-                (chat.id,user_obj.id,user_obj.first_name or "Member",username))
-            if username:
-                c.execute("""INSERT INTO group_usernames(chat_id,username,user_id,display_name)
-                    VALUES(?,?,?,?) ON CONFLICT(chat_id,username) DO UPDATE SET
-                    user_id=excluded.user_id,display_name=excluded.display_name""",
-                    (chat.id,username,user_obj.id,user_obj.first_name or "Member"))
+            if user_obj:
+                c.execute("""INSERT INTO group_members(chat_id,user_id,display_name,username)
+                    VALUES(?,?,?,?) ON CONFLICT(chat_id,user_id) DO UPDATE SET
+                    display_name=excluded.display_name,username=excluded.username""",
+                    (chat.id,user_obj.id,user_obj.first_name or "Member",username))
+                if username:
+                    c.execute("""INSERT INTO group_usernames(chat_id,username,user_id,display_name)
+                        VALUES(?,?,?,?) ON CONFLICT(chat_id,username) DO UPDATE SET
+                        user_id=excluded.user_id,display_name=excluded.display_name""",
+                        (chat.id,username,user_obj.id,user_obj.first_name or "Member"))
             c.execute("""INSERT INTO quote_message_cache(chat_id,message_id,user_id,sender_name,content,created_at)
                 VALUES(?,?,?,?,?,?) ON CONFLICT(chat_id,message_id) DO UPDATE SET
                 user_id=excluded.user_id,sender_name=excluded.sender_name,
                 content=excluded.content,created_at=excluded.created_at""",
-                (chat.id,msg.message_id,user_obj.id,sender_name,content,time.time()))
+                (chat.id,msg.message_id,user_obj.id if user_obj else None,sender_name,content,time.time()))
             c.execute("""DELETE FROM quote_message_cache WHERE chat_id=? AND message_id NOT IN
                 (SELECT message_id FROM quote_message_cache WHERE chat_id=? ORDER BY message_id DESC LIMIT 300)""",
                 (chat.id,chat.id))
