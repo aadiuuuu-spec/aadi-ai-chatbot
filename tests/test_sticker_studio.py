@@ -60,6 +60,18 @@ def test_color_parser_supports_explicit_gradient():
     assert gradient is True
 
 
+def test_color_parser_supports_hex_and_mixed_hex_gradient():
+    colors, rounded, text, gradient = _color_args(["#ff0088", "Hello"])
+    assert colors == [(255, 0, 136)]
+    assert text == "Hello"
+    assert gradient is False
+
+    colors, rounded, text, gradient = _color_args(["gradient", "#ff0000,#00ff00", "Rainbow"])
+    assert colors == [(255, 0, 0), (0, 255, 0)]
+    assert text == "Rainbow"
+    assert gradient is True
+
+
 def test_color_parser_keeps_named_bubbles_solid():
     colors, rounded, text, gradient = _color_args(["red", "Hello"])
     assert colors == [COLORS["red"]]
