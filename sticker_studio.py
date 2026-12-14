@@ -203,7 +203,15 @@ def _parse_q_options(args):
     if len(output_flags) > 1 or len(colors) > 1 or any(color not in COLORS for color in colors):
         raise ValueError("Unsupported Q options")
 
-    bubble_color = tuple(COLORS[colors[0]]) + (255,) if colors else None
+    bubble_color = None
+    if colors:
+        color = colors[0]
+        if color in COLORS:
+            bubble_color = tuple(COLORS[color]) + (255,)
+        elif re.fullmatch(r"#[0-9a-f]{6}", color):
+            bubble_color = tuple(int(color[index:index + 2], 16) for index in (1, 3, 5)) + (255,)
+        else:
+            raise ValueError("Unsupported Q options")
     return {
         "include_reply_preview": "r" in tokens,
         "bubble_color": bubble_color,
