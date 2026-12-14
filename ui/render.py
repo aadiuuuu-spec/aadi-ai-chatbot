@@ -1,4 +1,4 @@
-"""Bundled-font Pillow renderer for Disha quote stickers.
+"""Bundled-font Pillow renderer for Sam quote stickers.
 
 Font files are expected in assets/fonts; rendering never searches host system fonts.
 """
@@ -23,7 +23,7 @@ from ui.theme import (
     MAX_QUOTE_FONT_SIZE, REPLY_BUBBLE, TEXT_MUTED, TEXT_PRIMARY, SOLID_COLORS,
 )
 
-log = logging.getLogger("disha.stickers.renderer")
+log = logging.getLogger("sam.stickers.renderer")
 FONT_DIR = Path(__file__).resolve().parents[1] / "assets" / "fonts"
 LATIN_FONT = FONT_DIR / "NotoSans-Regular.ttf"
 DEVANAGARI_FONT = FONT_DIR / "NotoSansDevanagari-Regular.ttf"
