@@ -35,6 +35,8 @@ from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from command_utils import is_admin_status, is_group_chat, parse_target_argument, telegram_error_message
+
 import httpx
 from telegram import BotCommand, BotCommandScopeDefault, BotCommandScopeAllPrivateChats, BotCommandScopeAllGroupChats, Update, InlineKeyboardButton, InlineKeyboardMarkup, MessageEntity, ReactionTypeEmoji
 from telegram.ext import ChatMemberHandler, Defaults
@@ -364,52 +366,73 @@ def mentioned_user(update):
     return None
 
 def username_from_args(args):
-    for arg in args or []:
-        value=arg.strip().lstrip("@").lower()
-        if value and re.fullmatch(r"[a-z0-9_]{5,32}",value):
-            return value
-    return None
+    kind, value, error = parse_target_argument(args)
+    return value if kind == "username" and not error else None
+
 
 async def resolve_moderation_target(update, ctx, args):
-    msg=update.effective_message
-    replied=replied_user(update) if "replied_user" in globals() else (msg.reply_to_message.from_user if msg and msg.reply_to_message else None)
+    """Resolve a moderation target without treating a reason as an identifier."""
+    msg = update.effective_message
+    replied = replied_user(update)
     if replied:
         return replied, None
-    mentioned=mentioned_user(update)
+
+    mentioned = mentioned_user(update)
     if mentioned:
         return mentioned, None
+
+    chat = update.effective_chat
     for entity in (msg.entities or [] if msg else []):
-        if entity.type == MessageEntity.MENTION:
-            username=(msg.parse_entity(entity) or "").lstrip("@").lower()
-            if username:
-                with conn() as c:
-                    row=c.execute("SELECT user_id,display_name FROM group_usernames WHERE chat_id=? AND username=?",(update.effective_chat.id,username)).fetchone()
-                if row:
-                    try:
-                        user_obj=await ctx.bot.get_chat(row["user_id"])
-                        return user_obj, None
-                    except Exception:
-                        return None, "Username record mil gaya, lekin Telegram user details abhi fetch nahi kar paaya."
-                return None, f"@{username} ki user ID abhi known nahi hai. Uske message par reply karke /ban use karo."
-    if args:
-        raw=args[0].strip()
-        if raw.isdigit():
-            try:
-                user_obj=await ctx.bot.get_chat(int(raw))
-                return user_obj, None
-            except Exception:
-                return None, "Is user ID ko Telegram se verify nahi kar paaya."
-        username=username_from_args(args)
-        if username:
-            with conn() as c:
-                row=c.execute("SELECT user_id FROM group_usernames WHERE chat_id=? AND username=?",(update.effective_chat.id,username)).fetchone()
-            if row:
-                try:
-                    return await ctx.bot.get_chat(row["user_id"]), None
-                except Exception:
-                    return None, f"@{username} ki details fetch nahi ho paayi. User ke message par reply karke try karo."
-            return None, f"@{username} abhi group ke known users mein nahi hai. Uske message par reply karke /ban use karo."
-    return None, "Kisi member ke message par reply karo, clickable mention select karo, ya known @username / user ID do."
+        if entity.type != MessageEntity.MENTION:
+            continue
+        username = (msg.parse_entity(entity) or "").lstrip("@").lower()
+        if not username:
+            continue
+        if not chat or not is_group_chat(chat):
+            return None, "Usernames can only be resolved from a group message."
+        with conn() as c:
+            row = c.execute(
+                "SELECT user_id FROM group_usernames WHERE chat_id=? AND username=?",
+                (chat.id, username),
+            ).fetchone()
+        if not row:
+            return None, f"@{username} is not in the group's known-user list. Reply to that member's message instead."
+        try:
+            return await ctx.bot.get_chat(row["user_id"]), None
+        except Exception as exc:
+            log.warning("Could not resolve cached group username @%s: %s", username, type(exc).__name__)
+            return None, telegram_error_message(exc, "retrieve that member's Telegram profile")
+
+    kind, value, error = parse_target_argument(args)
+    if error == "missing":
+        return None, "Reply to a member, select a clickable mention, or provide a known @username or Telegram user ID."
+    if error == "invalid":
+        return None, "The target is invalid. Provide a valid @username or positive Telegram user ID."
+
+    if kind == "id":
+        try:
+            return await ctx.bot.get_chat(value), None
+        except Exception as exc:
+            log.warning("Could not resolve moderation target ID %s: %s", value, type(exc).__name__)
+            return None, telegram_error_message(exc, "verify that Telegram user ID")
+
+    if kind == "username":
+        if not chat or not is_group_chat(chat):
+            return None, "Username lookup is available only in groups. Reply to the member's message instead."
+        with conn() as c:
+            row = c.execute(
+                "SELECT user_id FROM group_usernames WHERE chat_id=? AND username=?",
+                (chat.id, value),
+            ).fetchone()
+        if not row:
+            return None, f"@{value} is not in the group's known-user list. Reply to that member's message instead."
+        try:
+            return await ctx.bot.get_chat(row["user_id"]), None
+        except Exception as exc:
+            log.warning("Could not resolve known username @%s: %s", value, type(exc).__name__)
+            return None, telegram_error_message(exc, "retrieve that member's Telegram profile")
+
+    return None, "The target could not be resolved. Reply to the member's message or provide a valid target."
 
 async def remember_group_user(update, ctx):
     msg=update.effective_message
@@ -516,10 +539,10 @@ async def auto_reaction(bot,kind,cid,reply_id):
 async def add_sticker(update,ctx):
     if update.effective_user.id not in OWNER_IDS: return await update.message.reply_text(small_caps_html("⛔ Owner only."))
     cmd=update.message.text.split()[0].lstrip("/").split("@")[0].lower(); reply=update.message.reply_to_message
-    if not reply or not reply.sticker: return await update.message.reply_text(small_caps_html(f"Sticker par reply karke /{cmd} likho."))
+    if not reply or not reply.sticker: return await update.message.reply_text(small_caps_html(f"Reply to a sticker and use /{cmd}."))
     st=reply.sticker
     with conn() as c: c.execute("INSERT INTO custom_stickers(action_name,file_id,unique_id) VALUES(?,?,?) ON CONFLICT(file_id) DO NOTHING",(cmd[3:],st.file_id,st.file_unique_id))
-    await update.message.reply_text(small_caps_html(f"✅ Sticker /{cmd[3:]} ke liye save ho gaya!"))
+    await update.message.reply_text(small_caps_html(f"✅ The sticker was saved for /{cmd[3:]}."))
 
 async def remove_sticker(update,ctx):
     if update.effective_user.id not in OWNER_IDS: return await update.message.reply_text(small_caps_html("⛔ Owner only."))
@@ -529,7 +552,7 @@ async def remove_sticker(update,ctx):
         elif update.message.reply_to_message and update.message.reply_to_message.sticker:
             st=update.message.reply_to_message.sticker
             n=c.execute("DELETE FROM custom_stickers WHERE action_name=? AND (file_id=? OR unique_id=?)",(action,st.file_id,st.file_unique_id)).rowcount
-        else: return await update.message.reply_text(small_caps_html(f"Sticker par reply karo ya /{cmd} all likho."))
+        else: return await update.message.reply_text(small_caps_html(f"Reply to a sticker or use /{cmd} all."))
     await update.message.reply_text(small_caps_html(f"🗑️ /{action} se {n} sticker remove hue."))
 
 def menu():
@@ -587,21 +610,22 @@ async def buttons(update,ctx):
     await q.edit_message_text(small_caps_html(pages.get(d,"Disha is here!")),parse_mode=ParseMode.HTML,
         reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("BACK TO MENU",callback_data="back",style="primary")]]))
 
-async def help_cmd(update,ctx):
+async def help_cmd(update, ctx):
     touch(update.effective_user)
-    await update.message.reply_text(small_caps_html(
-        "🔷 <b>DISHA — QUICK HELP</b>\n\n"
-        "<b>Start:</b> /start  ·  /about  ·  /profile\n"
-        "<b>Progress:</b> /bal  ·  /level  ·  /xp  ·  /rank  ·  /streak  ·  /leaderboard\n"
-        "<b>Economy:</b> /daily  ·  /work  ·  /give  ·  /rob  ·  /protect  ·  /top\n"
-        "<b>Games:</b> /puzzle  ·  /tictactoe  ·  /kill  ·  /revive  ·  /couple\n"
-        "<b>Friends:</b> /addf  ·  /tag  ·  /t  ·  /ctag  ·  /delf  ·  /allf  ·  /friend  ·  /friends  ·  /setemoji\n"
-        "<b>Group:</b> /admin  ·  /admins  ·  /report\n"
-        "<b>Image:</b> /waifu\n"
-        "<b>Actions:</b> "+" ".join("/"+x for x in ACTIONS)+"\n\n"
-        "<blockquote>Private chat: send a normal message to talk with Disha. Groups: mention Disha or reply to her message.</blockquote>\n"
-        "Use /friends for detailed friend-management instructions."),
-        parse_mode=ParseMode.HTML)
+    message = (
+        "<b>DISHA — COMMAND GUIDE</b>\n\n"
+        "<b>General:</b> /start · /help · /about · /info · /developer · /ping · /commands\n"
+        "<b>Profile and progress:</b> /profile · /bal · /level · /xp · /rank · /streak · /leaderboard\n"
+        "<b>Economy:</b> /daily · /work · /give · /rob · /protect · /top\n"
+        "<b>Games and engagement:</b> /g · /couple · /puzzle · /tictactoe · /kill · /revive · /truth · /dare · /tr · /game · /join · /endgame\n"
+        "<b>Friends:</b> /addf · /tag · /t · /ctag · /delf · /allf · /friend · /friends · /setemoji\n"
+        "<b>Group administration:</b> /admin · /admins · /report · /kick · /ban · /unban · /mute · /unmute · /warn · /warnings · /resetwarns · /promote · /demote · /pin · /unpin · /purge · /rules · /setrules · /filters · /delfilters · /filterlist · /addblacklist · /removeblock · /blocklist · /approve · /unapprove · /setwelcome · /delsetwelcome\n"
+        "<b>Utilities and media:</b> /waifu · /url · /google · /d\n"
+        "<b>Sticker Studio:</b> /q · /sticker · /own · /pack · /delsticker · /stickerhelp\n"
+        "<b>Custom reactions:</b> " + " · ".join("/" + name for name in ACTIONS) + "\n\n"
+        "<b>Usage:</b> In private chat, send a message to chat with Disha. In groups, mention Disha or reply to one of her messages. Some group commands require administrator permissions. Use /stickerhelp for sticker examples."
+    )
+    await update.effective_message.reply_text(message, parse_mode=ParseMode.HTML)
 
 async def about(update,ctx):
     await update.message.reply_text(small_caps_html(
@@ -631,7 +655,7 @@ async def number_guess(update, ctx):
         if not game:
             return await msg.reply_text("No active number game in this group. Please wait for the next event announcement.")
         if guess < game["low"] or guess > game["high"]:
-            return await msg.reply_text(f"Guess current range {game['low']}–{game['high']} ke andar karo.")
+            return await msg.reply_text(f"Choose a number between {game['low']} and {game['high']}.")
         left=game["guesses_left"]-1
         if guess == game["secret"]:
             c.execute("DELETE FROM number_games WHERE chat_id=?",(chat.id,))
@@ -804,7 +828,7 @@ async def top(update,ctx):
 
 async def daily(update,ctx):
     r=touch(update.effective_user); now=time.time()
-    if now-(r["daily_at"] or 0)<86400: return await update.message.reply_text(small_caps_html("⏳ Daily reward 24-hour cooldown par hai."))
+    if now-(r["daily_at"] or 0)<86400: return await update.message.reply_text(small_caps_html("⏳ Your daily reward is available once every 24 hours."))
     n=random.randint(250,500)
     with conn() as c: c.execute("UPDATE users SET coins=coins+?,daily_at=? WHERE id=?",(n,now,r["id"]))
     await update.message.reply_text(small_caps_html(f"🎁 +{n} coins!")); await sticker(ctx.bot,"happy",update.effective_chat.id)
@@ -818,10 +842,10 @@ async def work(update,ctx):
 
 async def give(update,ctx):
     touch(update.effective_user); t=target(update)
-    if not t or not ctx.args: return await update.message.reply_text(small_caps_html("Kisi user ke message par reply karke /give 100 likho."))
+    if not t or not ctx.args: return await update.message.reply_text(small_caps_html("Reply to a user’s message and use /give 100."))
     try: n=int(ctx.args[0]); assert n>0
     except Exception: return await update.message.reply_text(small_caps_html("Usage: /give 100"))
-    if t.is_bot or t.id==update.effective_user.id: return await update.message.reply_text(small_caps_html("Khud ko ya bot ko coins nahi de sakte."))
+    if t.is_bot or t.id==update.effective_user.id: return await update.message.reply_text(small_caps_html("You cannot transfer coins to yourself or a bot."))
     me,them=user(update.effective_user),user(t)
     if me["coins"]<n: return await update.message.reply_text(small_caps_html("❌ Not enough coins."))
     with conn() as c:
@@ -831,11 +855,11 @@ async def give(update,ctx):
 
 async def rob(update,ctx):
     touch(update.effective_user); t=target(update)
-    if not t or t.is_bot or t.id==update.effective_user.id: return await update.message.reply_text(small_caps_html("Kisi doosre user ke message par reply karke /rob likho."))
+    if not t or t.is_bot or t.id==update.effective_user.id: return await update.message.reply_text(small_caps_html("Reply to another member’s message and use /rob."))
     me,them=user(update.effective_user),user(t); now=time.time()
-    if not me["alive"]: return await update.message.reply_text(small_caps_html("💀 Tum game se out ho. /revive ke liye kisi se kaho."))
-    if not them["alive"]: return await update.message.reply_text(small_caps_html("Woh player already game se out hai."))
-    if now-(me["rob_at"] or 0)<600: return await update.message.reply_text(small_caps_html("⏳ Rob cooldown 10 minutes hai."))
+    if not me["alive"]: return await update.message.reply_text(small_caps_html("💀 You have been eliminated. Ask another player to use /revive on you."))
+    if not them["alive"]: return await update.message.reply_text(small_caps_html("That player has already been eliminated."))
+    if now-(me["rob_at"] or 0)<600: return await update.message.reply_text(small_caps_html("⏳ The /rob cooldown is 10 minutes."))
     if (them["protection_until"] or 0)>now: return await update.message.reply_text(small_caps_html("🛡️ Protection ne game robbery block kar di!"))
     n=min(them["coins"],random.randint(50,250))
     with conn() as c:
@@ -846,10 +870,10 @@ async def rob(update,ctx):
 
 async def kill(update,ctx):
     touch(update.effective_user); t=target(update)
-    if not t or t.is_bot or t.id==update.effective_user.id: return await update.message.reply_text(small_caps_html("Kisi doosre user ke message par reply karke /kill likho (fictional game)."))
+    if not t or t.is_bot or t.id==update.effective_user.id: return await update.message.reply_text(small_caps_html("Reply to another member’s message and use /kill (fictional game)."))
     me,them=user(update.effective_user),user(t)
-    if not me["alive"]: return await update.message.reply_text(small_caps_html("💀 Tum game se out ho."))
-    if not them["alive"]: return await update.message.reply_text(small_caps_html("Player already game se out hai."))
+    if not me["alive"]: return await update.message.reply_text(small_caps_html("💀 You have been eliminated."))
+    if not them["alive"]: return await update.message.reply_text(small_caps_html("That player has already been eliminated."))
     if (them["protection_until"] or 0)>time.time(): return await update.message.reply_text(small_caps_html("🛡️ Protection ne game move block kar di."))
     with conn() as c:
         c.execute("UPDATE users SET alive=0,deaths=deaths+1 WHERE id=?",(t.id,))
@@ -859,10 +883,10 @@ async def kill(update,ctx):
 
 async def revive(update,ctx):
     touch(update.effective_user); t=target(update)
-    if not t or t.is_bot: return await update.message.reply_text(small_caps_html("Kisi eliminated player ke message par reply karke /revive likho."))
+    if not t or t.is_bot: return await update.message.reply_text(small_caps_html("Reply to an eliminated player’s message and use /revive."))
     me,them=user(update.effective_user),user(t)
-    if them["alive"]: return await update.message.reply_text(small_caps_html("Woh player already active hai."))
-    if me["coins"]<300: return await update.message.reply_text(small_caps_html("❌ Revive ke liye 300 coins chahiye."))
+    if them["alive"]: return await update.message.reply_text(small_caps_html("That player is already active."))
+    if me["coins"]<300: return await update.message.reply_text(small_caps_html("❌ You need 300 coins to use /revive."))
     with conn() as c:
         c.execute("UPDATE users SET coins=coins-300 WHERE id=?",(me["id"],))
         c.execute("UPDATE users SET alive=1 WHERE id=?",(t.id,))
@@ -880,7 +904,7 @@ async def protect(update,ctx):
 
 async def puzzle(update,ctx):
     touch(update.effective_user); q,a=random.choice(PUZZLES); ctx.user_data["puzzle_answer"]=a
-    await update.message.reply_text(small_caps_html(f"🧩 <b>Puzzle:</b>\n{html.escape(q)}\n\nAnswer bhejo!"),parse_mode="HTML")
+    await update.message.reply_text(small_caps_html(f"🧩 <b>Puzzle:</b>\n{html.escape(q)}\n\nSend your answer in the chat."),parse_mode="HTML")
 
 WINS=[(0,1,2),(3,4,5),(6,7,8),(0,3,6),(1,4,7),(2,5,8),(0,4,8),(2,4,6)]
 def ttt_kb(b):
@@ -888,18 +912,18 @@ def ttt_kb(b):
 
 async def tictactoe(update,ctx):
     touch(update.effective_user); t=target(update); me=update.effective_user
-    if not t or t.is_bot or t.id==me.id: return await update.message.reply_text(small_caps_html("Kisi doosre user ke message par reply karke /tictactoe likho."))
+    if not t or t.is_bot or t.id==me.id: return await update.message.reply_text(small_caps_html("Reply to another member’s message and use /tictactoe."))
     st={"b":[" "]*9,"p":[me,t],"turn":0}
     msg=await update.message.reply_text(small_caps_html(f"🎮 Tic-Tac-Toe\n❌ {mention(me)} vs ⭕ {mention(t)}\n\nTurn: {mention(me)}"),parse_mode="HTML",reply_markup=ttt_kb(st["b"]))
     GAMES[(msg.chat_id,msg.message_id)]=st
 
 async def ttt_move(update,ctx):
     q=update.callback_query; key=(q.message.chat_id,q.message.message_id); st=GAMES.get(key)
-    if not st: return await q.answer("Game khatam ho chuka hai.",show_alert=True)
+    if not st: return await q.answer("This game has ended.",show_alert=True)
     cur=st["p"][st["turn"]]
-    if q.from_user.id!=cur.id: return await q.answer("Abhi tumhari turn nahi hai!",show_alert=True)
+    if q.from_user.id!=cur.id: return await q.answer("It is not your turn yet.",show_alert=True)
     i=int(q.data.split(":")[1])
-    if st["b"][i]!=" ": return await q.answer("Yeh jagah bhari hui hai.",show_alert=True)
+    if st["b"][i]!=" ": return await q.answer("That space is already occupied.",show_alert=True)
     await q.answer(); st["b"][i]="❌" if st["turn"]==0 else "⭕"
     head=f"🎮 Tic-Tac-Toe\n❌ {mention(st['p'][0])} vs ⭕ {mention(st['p'][1])}\n\n"
     if any(st["b"][a]==st["b"][b]==st["b"][c]!=" " for a,b,c in WINS):
@@ -929,16 +953,16 @@ async def delete_replied_message(update,ctx):
     msg=update.effective_message
     chat=update.effective_chat
     if not msg or not chat or chat.type not in ("group","supergroup"):
-        if msg: await msg.reply_text(small_caps_html("⛔ <b>GROUP ONLY</b>\\nUse this command in a group."))
+        if msg: await msg.reply_text(small_caps_html("⛔ <b>GROUP ONLY</b>\nUse this command in a group."))
         return
     if not msg.reply_to_message:
-        return await msg.reply_text(small_caps_html("⚠️ <b>MESSAGE REQUIRED</b>\\nReply to the message you want to delete, then use /d or .d."),parse_mode="HTML")
+        return await msg.reply_text(small_caps_html("⚠️ <b>MESSAGE REQUIRED</b>\nReply to the message you want to delete, then use /d or .d."),parse_mode="HTML")
     if not await group_admin(update,ctx,require_bot_admin=True):
         return
     try:
         bot_member=await ctx.bot.get_chat_member(chat.id,ctx.bot.id)
         if not getattr(bot_member,"can_delete_messages",False):
-            return await msg.reply_text(small_caps_html("⚠️ <b>DELETE PERMISSION REQUIRED</b>\\nGive Disha the Delete Messages admin permission."),parse_mode="HTML")
+            return await msg.reply_text(small_caps_html("⚠️ <b>DELETE PERMISSION REQUIRED</b>\nGive Disha the Delete Messages admin permission."),parse_mode="HTML")
         await ctx.bot.delete_message(chat.id,msg.reply_to_message.message_id)
         try:
             await ctx.bot.delete_message(chat.id,msg.message_id)
@@ -946,7 +970,7 @@ async def delete_replied_message(update,ctx):
             pass
     except Exception:
         log.exception("Message deletion failed in chat %s",chat.id)
-        return await msg.reply_text(small_caps_html("❌ <b>DELETE FAILED</b>\\nTelegram could not delete that message. Check Disha's Delete Messages permission and message age."),parse_mode="HTML")
+        return await msg.reply_text(small_caps_html("❌ <b>DELETE FAILED</b>\nTelegram could not delete that message. Check Disha's Delete Messages permission and message age."),parse_mode="HTML")
 
 
 async def safe_delete_shortcut(update,ctx):
@@ -956,7 +980,7 @@ async def safe_delete_shortcut(update,ctx):
         log.exception("Dot delete shortcut failed")
         msg=update.effective_message
         if msg:
-            await msg.reply_text(small_caps_html("❌ <b>DELETE FAILED</b>\\nCould not delete the selected message."),parse_mode="HTML")
+            await msg.reply_text(small_caps_html("❌ <b>DELETE FAILED</b>\nCould not delete the selected message."),parse_mode="HTML")
 
 
 async def ban_one(update,ctx):
@@ -1202,9 +1226,9 @@ async def ai_reply(history,name):
             return "Reply banate waqt response format issue aa gaya. Ek baar phir message bhejna. 😅"
         except Exception:
             log.exception("Unexpected Groq response failure")
-            return "Mera reply system abhi temporary issue de raha hai. Thodi der baad phir try karna. 😅"
+            return "The response service is temporarily unavailable. Please try again shortly. 😅"
 
-    return "Mera reply system abhi temporary issue de raha hai. Thodi der baad phir try karna. 😅"
+    return "The response service is temporarily unavailable. Please try again shortly. 😅"
 
 def load_chat_history(chat_id,user_id,limit=20):
     with conn() as c:
@@ -1243,7 +1267,7 @@ async def chat_reply(update,ctx):
         if msg.text.strip().lower().startswith("/"):
             pass
         else:
-            return await msg.reply_text("Not quite—ek aur try karo, ya /puzzle se naya sawaal lo.",parse_mode=None)
+            return await msg.reply_text("That is not correct. Try again, or use /puzzle for a new question.",parse_mode=None)
     # Font/name formatting is a local utility and should work in groups
     # without requiring a Disha mention or reply.
     is_style_request = bool(re.search(
@@ -1263,7 +1287,7 @@ async def chat_reply(update,ctx):
             with conn() as c: c.execute("UPDATE users SET coins=coins+50 WHERE id=?",(update.effective_user.id,))
             return await msg.reply_text("🎉 Correct answer! +50 coins added to your balance.",parse_mode=None)
         ctx.user_data["puzzle_answer"]=answer
-        return await msg.reply_text("Not quite—ek aur try karo, ya /puzzle se naya sawaal lo.")
+        return await msg.reply_text("That is not correct. Try again, or use /puzzle for a new question.")
     history=load_chat_history(update.effective_chat.id,update.effective_user.id)
     history.append({"role":"user","content":msg.text[:3000]})
 
@@ -1376,7 +1400,7 @@ async def chat_reply(update,ctx):
             local_answer = "\n".join(variants)
             save_chat_turns(update.effective_chat.id,update.effective_user.id,msg.text,local_answer)
             return await msg.reply_text(local_answer,parse_mode=None)
-        return await msg.reply_text("Kis naam ka font chahiye? Naam bhejo, main 4 stylish designs de dungi. 😄",parse_mode=None)
+        return await msg.reply_text("Which name would you like styled? Send it to receive four design options.",parse_mode=None)
 
     quick=quick_answer(msg.text,name)
     if quick:
@@ -1389,7 +1413,7 @@ async def chat_reply(update,ctx):
         answer=await ai_reply(history,name)
     except Exception:
         log.exception("Disha chat handler failed while generating or sending a reply")
-        return await msg.reply_text("Mera reply system abhi temporary issue de raha hai. Thodi der baad phir try karna.",parse_mode=None)
+        return await msg.reply_text("The response service is temporarily unavailable. Please try again shortly.",parse_mode=None)
     save_chat_turns(update.effective_chat.id,update.effective_user.id,msg.text,answer)
     await msg.reply_text(answer[:4000],parse_mode=None)
     await auto_reaction(ctx.bot,detect_mood(msg.text),update.effective_chat.id,msg.message_id)
@@ -1409,7 +1433,7 @@ async def voice_chat_reply(update,ctx):
         if not (replied_to_bot or mentions_disha or username_mention):
             return
     if voice.file_size and voice.file_size > 20 * 1024 * 1024:
-        return await msg.reply_text("Voice note thodi lambi hai—20 MB se chhoti bhejo na. 😅")
+        return await msg.reply_text("The voice message is too large. Please send a file smaller than 20 MB.")
     try:
         tg_file=await ctx.bot.get_file(voice.file_id)
         audio_bytes=bytes(await tg_file.download_as_bytearray())
@@ -1423,10 +1447,10 @@ async def voice_chat_reply(update,ctx):
             response.raise_for_status()
             transcript=(response.json().get("text") or "").strip()
         if not transcript:
-            return await msg.reply_text("Voice note clear nahi sun paayi—ek baar phir bhejo na. 😅")
+            return await msg.reply_text("The voice message could not be transcribed clearly. Please try sending it again.")
     except Exception:
         log.exception("Voice transcription failed")
-        return await msg.reply_text("Abhi voice samajhne mein dikkat aa rahi hai. Thodi der baad try karna.")
+        return await msg.reply_text("Voice processing is temporarily unavailable. Please try again shortly.")
     touch(update.effective_user)
     name=display_name(update.effective_user)
     history=load_chat_history(update.effective_chat.id,update.effective_user.id)
@@ -1436,7 +1460,7 @@ async def voice_chat_reply(update,ctx):
         answer=await ai_reply(history,name)
     except Exception:
         log.exception("Voice chat reply failed")
-        return await msg.reply_text("Tumhari voice samajh aa gayi, par reply generate nahi ho paaya. 😅")
+        return await msg.reply_text("Your voice message was transcribed, but a response could not be generated. Please try again.")
     save_chat_turns(update.effective_chat.id,update.effective_user.id,transcript,answer)
     await msg.reply_text(f"🎧 <b>Maine suna:</b> {html.escape(transcript[:1200])}\n\n{html.escape(answer[:2500])}",parse_mode="HTML")
 
@@ -1625,8 +1649,8 @@ async def waifu(update,ctx):
     touch(update.effective_user); msg=update.message
     found=pick_image(msg) or pick_image(msg.reply_to_message)
     target_msg=msg if pick_image(msg) else (msg.reply_to_message or msg)
-    if not found: return await msg.reply_text(small_caps_html("Image/sticker bhejo ya us par reply karke /waifu likho."))
-    wait=await msg.reply_text(small_caps_html("Image check kar rahi hoon... 👀"))
+    if not found: return await msg.reply_text(small_caps_html("Send an image or sticker, or reply to one and use /waifu."))
+    wait=await msg.reply_text(small_caps_html("Analyzing the image…"))
     try:
         f=await ctx.bot.get_file(found[0]); raw=bytes(await f.download_as_bytearray()); mime=found[1]
         try:
@@ -1639,7 +1663,7 @@ async def waifu(update,ctx):
         log.exception("Image analysis failed")
         try: await wait.delete()
         except Exception: pass
-        return await msg.reply_text(small_caps_html("Image analysis abhi fail hua. Dobara try karo."))
+        return await msg.reply_text(small_caps_html("Image analysis failed. Please try again."))
     try: await wait.delete()
     except Exception: pass
     match = re.fullmatch(r"\s*NAME:\s*(.+?)\s*\nANIME:\s*(.+?)\s*", answer, flags=re.IGNORECASE | re.DOTALL)
@@ -1680,12 +1704,12 @@ async def url_command(update, ctx):
             small_caps_html("Kisi image par reply karke /url bhejo, ya image ke caption mein /url likho.")
         )
     if not image_file:
-        return await msg.reply_text(small_caps_html("Reply kiya gaya message image hona chahiye."))
+        return await msg.reply_text(small_caps_html("The replied-to message must contain an image."))
     api_key = os.getenv("FREEIMAGE_API_KEY", "").strip()
     if not api_key:
         log.error("FREEIMAGE_API_KEY is not configured")
-        return await msg.reply_text(small_caps_html("Image hosting abhi configure nahi hai."))
-    status = await msg.reply_text(small_caps_html("Image upload kar rahi hoon..."))
+        return await msg.reply_text(small_caps_html("Image hosting is not configured."))
+    status = await msg.reply_text(small_caps_html("Uploading the image…"))
     try:
         telegram_file = await ctx.bot.get_file(image_file.file_id)
         image_bytes = bytes(await telegram_file.download_as_bytearray())
@@ -1714,11 +1738,11 @@ async def url_command(update, ctx):
 async def add_friend(update, ctx):
     msg=update.message; target_user=target(update)
     if not target_user or target_user.is_bot or target_user.id==update.effective_user.id:
-        return await msg.reply_text(small_caps_html("Jis user ko friend banana hai, uske message par reply karke /addf tag_name likho."))
-    if not ctx.args: return await msg.reply_text(small_caps_html("Usage: kisi user ke message par reply karke /addf jinu"))
+        return await msg.reply_text(small_caps_html("Reply to the user you want to add and use /addf tag_name."))
+    if not ctx.args: return await msg.reply_text(small_caps_html("Usage: reply to a user’s message and use /addf jinu."))
     tag=" ".join(ctx.args).strip().lower()
     if len(tag)>32 or not re.fullmatch(r"[\w-]+",tag,re.UNICODE):
-        return await msg.reply_text(small_caps_html("Tag 1-32 characters ka simple naam hona chahiye."))
+        return await msg.reply_text(small_caps_html("The tag must be a simple name between 1 and 32 characters."))
     owner=update.effective_user.id
     try:
         with conn() as c:
@@ -1727,18 +1751,18 @@ async def add_friend(update, ctx):
                 tag=excluded.tag,friend_name=excluded.friend_name,username=excluded.username""",
                 (owner,target_user.id,tag,target_user.first_name or "Friend",target_user.username or ""))
     except Exception:
-        return await msg.reply_text(small_caps_html("Yeh tag pehle se kisi aur friend ko diya hua hai. Dusra tag try karo."))
-    await msg.reply_text(small_caps_html(f"✅ {mention(target_user)} ko friend list mein **{html.escape(tag)}** tag ke saath add kar diya."),parse_mode="HTML")
+        return await msg.reply_text(small_caps_html("That tag is already assigned to another friend. Please choose a different tag."))
+    await msg.reply_text(small_caps_html(f"✅ Added {mention(target_user)} to your friend list with the tag <b>{html.escape(tag)}</b>."),parse_mode="HTML")
 
 async def tag_friends(update, ctx):
-    if not ctx.args: return await update.message.reply_text(small_caps_html("Usage: /tag jinu archi  ya  /tag all"))
+    if not ctx.args: return await update.message.reply_text(small_caps_html("Usage: /tag jinu archi or /tag all."))
     owner=update.effective_user.id
     with conn() as c:
         rows=c.execute("SELECT * FROM friends WHERE owner_id=? ORDER BY tag",(owner,)).fetchall()
-    if not rows: return await update.message.reply_text(small_caps_html("Friend list khaali hai. Kisi ke message par /addf tag_name karo."))
+    if not rows: return await update.message.reply_text(small_caps_html("Your friend list is empty. Reply to a member’s message and use /addf tag_name to add a friend."))
     wanted=[x.lower() for x in ctx.args]
     selected=rows if wanted==["all"] else [r for r in rows if r["tag"].lower() in wanted]
-    if not selected: return await update.message.reply_text(small_caps_html("Diye gaye tag ka friend nahi mila."))
+    if not selected: return await update.message.reply_text(small_caps_html("No friend was found with that tag."))
     if len(selected)>10: selected=selected[:10]
     parts=[]
     for r in selected:
@@ -1749,16 +1773,16 @@ async def tag_friends(update, ctx):
 
 async def change_friend_tag(update, ctx):
     t=target(update)
-    if not t or not ctx.args: return await update.message.reply_text(small_caps_html("Friend ke message par reply karke /ctag new_tag likho."))
+    if not t or not ctx.args: return await update.message.reply_text(small_caps_html("Reply to your friend’s message and use /ctag new_tag."))
     tag=" ".join(ctx.args).strip().lower()
-    if len(tag)>32 or not re.fullmatch(r"[\w-]+",tag,re.UNICODE): return await update.message.reply_text(small_caps_html("Tag 1-32 characters ka simple naam hona chahiye."))
+    if len(tag)>32 or not re.fullmatch(r"[\w-]+",tag,re.UNICODE): return await update.message.reply_text(small_caps_html("The tag must be a simple name between 1 and 32 characters."))
     try:
         with conn() as c:
             cur=c.execute("UPDATE friends SET tag=?,friend_name=?,username=? WHERE owner_id=? AND friend_id=?",
                 (tag,t.first_name or "Friend",t.username or "",update.effective_user.id,t.id))
-            if cur.rowcount==0: return await update.message.reply_text(small_caps_html("Yeh user tumhari friend list mein nahi hai."))
-    except Exception: return await update.message.reply_text(small_caps_html("Yeh tag kisi aur friend ke paas hai."))
-    await update.message.reply_text(small_caps_html(f"✅ Friend ka tag ab **{html.escape(tag)}** hai."),parse_mode="HTML")
+            if cur.rowcount==0: return await update.message.reply_text(small_caps_html("This user is not in your friend list."))
+    except Exception: return await update.message.reply_text(small_caps_html("That tag is already assigned to another friend."))
+    await update.message.reply_text(small_caps_html(f"✅ The friend’s tag is now <b>{html.escape(tag)}</b>."),parse_mode="HTML")
 
 async def delete_friend(update, ctx):
     t=target(update)
@@ -1766,55 +1790,55 @@ async def delete_friend(update, ctx):
         with conn() as c: cur=c.execute("DELETE FROM friends WHERE owner_id=? AND friend_id=?",(update.effective_user.id,t.id))
     elif ctx.args:
         with conn() as c: cur=c.execute("DELETE FROM friends WHERE owner_id=? AND tag=?",(update.effective_user.id," ".join(ctx.args).lower()))
-    else: return await update.message.reply_text(small_caps_html("Friend ke message par reply karke /delf likho, ya /delf tag_name."))
-    await update.message.reply_text(small_caps_html("🗑️ Friend list se remove kar diya." if cur.rowcount else "Friend nahi mila."))
+    else: return await update.message.reply_text(small_caps_html("Reply to your friend’s message and use /delf, or use /delf tag_name."))
+    await update.message.reply_text(small_caps_html("🗑️ The friend was removed from your list." if cur.rowcount else "No matching friend was found."))
 
 async def all_friends(update, ctx):
     with conn() as c: rows=c.execute("SELECT tag,friend_name,username FROM friends WHERE owner_id=? ORDER BY tag",(update.effective_user.id,)).fetchall()
-    if not rows: return await update.message.reply_text(small_caps_html("Abhi tumhari friend list khaali hai."))
+    if not rows: return await update.message.reply_text(small_caps_html("Your friend list is currently empty."))
     lines=[f"• <b>{html.escape(r['tag'])}</b> — {html.escape(r['friend_name'] or 'Friend')}"+(f" (@{html.escape(r['username'])})" if r['username'] else "") for r in rows[:50]]
     await update.message.reply_text(small_caps_html("👥 <b>Your friends</b> ("+str(len(rows))+")\n"+"\n".join(lines)),parse_mode="HTML")
 
 async def friend_count(update, ctx):
     with conn() as c: n=c.execute("SELECT COUNT(*) AS n FROM friends WHERE owner_id=?",(update.effective_user.id,)).fetchone()["n"]
-    await update.message.reply_text(small_caps_html(f"👥 Tumhare {n} friend(s) saved hain."))
+    await update.message.reply_text(small_caps_html(f"👥 You have {n} saved friend(s)."))
 
 async def friends_help(update, ctx):
     await update.message.reply_text(small_caps_html(
         "👥 FRIEND COMMANDS\n"
-        "• Reply to user: /addf tag_name — friend save\n"
-        "• /tag jinu archi — selected friends tag\n"
-        "• /tag all or /t all — saved friends tag (max 10)\n"
-        "• Reply + /ctag new_tag — tag change\n"
-        "• Reply + /delf or /delf tag_name — remove friend\n"
-        "• /allf — list, /friend — count\n"
-        "• Reply to friend + /setemoji — save a custom premium emoji from the command message"
+        "• Reply to a user and use /addf tag_name to add a friend.\n"
+        "• /tag jinu archi — mention selected saved friends.\n"
+        "• /tag all or /t all — mention saved friends (maximum 10).\n"
+        "• Reply and use /ctag new_tag to change a friend’s tag.\n"
+        "• Reply and use /delf, or use /delf tag_name, to remove a friend.\n"
+        "• /allf — list saved friends; /friend — show the friend count.\n"
+        "• Reply to a friend and use /setemoji with a premium custom emoji to save it with their tag."
     ))
 
 async def set_friend_emoji(update, ctx):
     t=target(update)
-    if not t: return await update.message.reply_text(small_caps_html("Friend ke message par reply karo, aur /setemoji ke saath ek premium custom emoji bhejo."))
+    if not t: return await update.message.reply_text(small_caps_html("Reply to your friend’s message and include a premium custom emoji with /setemoji."))
     entities=update.message.entities or []
     eid=next((e.custom_emoji_id for e in entities if e.type==MessageEntity.CUSTOM_EMOJI and e.custom_emoji_id),None)
-    if not eid: return await update.message.reply_text(small_caps_html("Command ke text mein Telegram premium custom emoji add karke bhejo: /setemoji ⭐"))
+    if not eid: return await update.message.reply_text(small_caps_html("Include a Telegram Premium custom emoji in the command text, for example: /setemoji ⭐."))
     with conn() as c:
         cur=c.execute("UPDATE friends SET emoji_id=? WHERE owner_id=? AND friend_id=?",(eid,update.effective_user.id,t.id))
-    if not cur.rowcount: return await update.message.reply_text(small_caps_html("Pehle is user ko /addf se friend list mein add karo."))
-    await update.message.reply_text(small_caps_html("✅ Is friend ke tag ke saath premium emoji save ho gaya."))
+    if not cur.rowcount: return await update.message.reply_text(small_caps_html("Add this user to your friend list with /addf first."))
+    await update.message.reply_text(small_caps_html("✅ The premium emoji was saved with this friend’s tag."))
 
 async def admin_list(update, ctx):
     if update.effective_chat.type not in ("group","supergroup"):
-        return await update.message.reply_text(small_caps_html("Yeh command group mein use karo."))
+        return await update.message.reply_text(small_caps_html("Use this command in a group."))
     try: admins=await ctx.bot.get_chat_administrators(update.effective_chat.id)
-    except Exception: return await update.message.reply_text(small_caps_html("Unable to retrieve the administrator list."))
+    except Exception: return await update.message.reply_text(small_caps_html("Unable to retrieve the group administrator list. Please try again shortly."))
     lines=[f"• {mention(a.user)}"+(" 👑" if a.status=="creator" else "") for a in admins]
-    await update.message.reply_text(small_caps_html("🛡️ <b>Group admins</b>\n"+"\n".join(lines)),parse_mode="HTML")
+    await update.message.reply_text(small_caps_html("🛡️ <b>Group administrators</b>\n"+"\n".join(lines)),parse_mode="HTML")
 
 async def report_admins(update, ctx):
     msg=update.message; reported=target(update)
     if update.effective_chat.type not in ("group","supergroup"):
-        return await msg.reply_text(small_caps_html("Report command group mein use karo."))
-    if not reported: return await msg.reply_text(small_caps_html("Jis user ko report karna hai, uske message par reply karke /report likho."))
+        return await msg.reply_text(small_caps_html("Use this command in a group."))
+    if not reported: return await msg.reply_text(small_caps_html("Reply to the member you want to report, then use /report."))
     try: admins=await ctx.bot.get_chat_administrators(update.effective_chat.id)
     except Exception: return await msg.reply_text(small_caps_html("Unable to retrieve the administrator list."))
     reporter=mention(update.effective_user); subject=mention(reported)
@@ -1827,7 +1851,7 @@ async def report_admins(update, ctx):
                 parse_mode="HTML",disable_notification=True)
             sent+=1
         except Exception: pass
-    await msg.reply_text(small_caps_html("✅ Report admins ko privately forward kar diya." if sent else "Admins ko private message nahi pahunch saka. Unhe pehle bot ko start karna pad sakta hai."))
+    await msg.reply_text(small_caps_html("The report was sent privately to the group administrators." if sent else "The report could not be delivered privately. Administrators may need to start Disha in a private chat first."))
 
 
 
@@ -1844,19 +1868,19 @@ def group_state(chat_id, key, value=None, write=False):
 
 async def group_admin(update, ctx, require_bot_admin=False):
     chat=update.effective_chat; msg=update.effective_message
-    if not chat or chat.type not in ("group","supergroup"):
+    if not is_group_chat(chat):
         if msg: await msg.reply_text(small_caps_html("⛔ <b>GROUP ONLY</b>\nThis command can only be used in groups."))
         return False
     try:
         is_bot_owner=update.effective_user.id in OWNER_IDS
         if not is_bot_owner:
             member=await ctx.bot.get_chat_member(chat.id,update.effective_user.id)
-            if member.status not in ("administrator","creator"):
+            if not is_admin_status(member.status):
                 await msg.reply_text(small_caps_html("⛔ <b>ACCESS DENIED</b>\nThis command is restricted to group administrators."),parse_mode="HTML")
                 return False
         if require_bot_admin:
             bot_member=await ctx.bot.get_chat_member(chat.id,ctx.bot.id)
-            if bot_member.status!="administrator":
+            if not is_admin_status(bot_member.status):
                 await msg.reply_text(small_caps_html("⛔ <b>BOT PERMISSION REQUIRED</b>\nDisha must be a group administrator."),parse_mode="HTML")
                 return False
     except Exception:
@@ -1869,12 +1893,12 @@ def replied_user(update):
     return m.reply_to_message.from_user if m and m.reply_to_message else None
 
 PROTECTED_MODERATION_REPLIES = {
-    "ban": "𝐏𝐀𝐏𝐀 𝐊𝐎 𝐁𝐀𝐍 𝐊𝐀𝐑𝐄𝐆𝐀? 𝐂𝐇𝐀𝐋 𝐇𝐀𝐓𝐓!",
-    "kick": "𝐊𝐈𝐂𝐊 𝐊𝐀𝐑𝐄𝐆𝐀? 𝐀𝐁 𝐈𝐓𝐍𝐀 𝐁𝐀𝐃𝐀 𝐇𝐎 𝐆𝐀𝐘𝐀 𝐓𝐔 𝐁𝐄𝐓𝐀?",
-    "unban": "𝐁𝐀𝐁𝐘 𝐘𝐎𝐔’𝐑𝐄 𝐂𝐔𝐓𝐄 👀",
-    "mute": "𝐏𝐀𝐏𝐀 𝐊𝐎 𝐌𝐔𝐓𝐄 𝐊𝐀𝐑𝐄𝐆𝐀? 𝐂𝐇𝐀𝐋 𝐇𝐀𝐓𝐓!",
+    "ban": "This account is protected and cannot be banned.",
+    "kick": "This account is protected and cannot be removed.",
+    "unban": "This account is protected from moderation actions.",
+    "mute": "This account is protected and cannot be muted.",
     "unmute": "𝐁𝐀𝐁𝐘 𝐘𝐎𝐔’𝐑𝐄 𝐂𝐔𝐓𝐄 👀",
-    "warn": "𝐖𝐀𝐑𝐍 𝐃𝐄𝐆𝐀? 𝐊𝐇𝐀𝐈𝐑, 𝐆 𝐁𝐇𝐈 𝐃𝐄 𝐃𝐄!",
+    "warn": "This account is protected and cannot receive warnings.",
 }
 
 def protected_moderation_reply(command):
@@ -2299,9 +2323,16 @@ async def group_tools(update,ctx):
         return await msg.reply_text(small_caps_html("👨‍💻 Developer: @II_YUTA_II"))
     if cmd=="info":
         return await msg.reply_text(small_caps_html("✨ Disha AI — group assistant, moderation and fun commands."))
-    if cmd=="commands":
-        return await msg.reply_text(small_caps_html("🛡️ ADMIN: /kick /ban /unban /mute /unmute /warn /warnings /resetwarns /promote /demote /pin /unpin /purge /setrules /rules /filters /delfilters /filterlist /addblacklist /removeblock /blocklist /approve /unapprove /setwelcome /delsetwelcome /endgame\n🎉 FUN: /truth /dare /tr hi /google /game /join\nℹ️ OTHER: /info /developer /ping"))
-    return await msg.reply_text(small_caps_html("Command abhi available nahi hai."))
+    if cmd == "commands":
+        return await msg.reply_text(
+            "<b>DISHA — AVAILABLE GROUP COMMANDS</b>\n\n"
+            "<b>Moderation:</b> /kick · /ban · /unban · /mute · /unmute · /warn · /warnings · /resetwarns · /promote · /demote\n"
+            "<b>Message and group tools:</b> /pin · /unpin · /purge · /d · /rules · /setrules · /filters · /delfilters · /filterlist · /addblacklist · /removeblock · /blocklist · /approve · /unapprove · /setwelcome · /delsetwelcome\n"
+            "<b>Games and fun:</b> /truth · /dare · /tr · /game · /join · /endgame · /couple · /g · /puzzle · /tictactoe\n"
+            "<b>Information:</b> /info · /developer · /ping · /admin · /admins · /report\n\n"
+            "Some actions require administrator permissions and the bot's required group permissions.",
+            parse_mode="HTML")
+    return await msg.reply_text(small_caps_html("This command is currently unavailable."))
 
 async def group_text_tools(update,ctx):
     msg=update.effective_message; chat=update.effective_chat
@@ -2340,6 +2371,7 @@ async def disha_error_handler(update, ctx):
 
 
 async def set_disha_commands(application):
+    # Retain curated descriptions and include every registered command where possible.
     commands = [
         ("start", "sᴛᴀʀᴛ ᴅɪsʜᴀ ᴀɴᴅ ᴏᴘᴇɴ ᴛʜᴇ ᴍᴀɪɴ ᴍᴇɴᴜ"),
         ("g", "ɢᴜᴇss ᴛʜᴇ ᴀᴜᴛᴏ ᴇᴠᴇɴᴛ ɴᴜᴍʙᴇʀ 100–999"),
@@ -2423,9 +2455,36 @@ async def set_disha_commands(application):
         ("pack", "ᴏᴘᴇɴ ʏᴏᴜʀ ᴘᴇʀsᴏɴᴀʟ sᴛɪᴄᴋᴇʀ ᴘᴀᴄᴋ"),
         ("stickerhelp", "ᴏᴘᴇɴ ᴛʜᴇ sᴛɪᴄᴋᴇʀ sᴛᴜᴅɪᴏ ɢᴜɪᴅᴇ"),
     ]
-    telegram_commands = [BotCommand(name, description) for name, description in commands]
+    small_caps = str.maketrans(
+        "ᴀʙᴄᴅᴇғɢʜɪᴊᴋʟᴍɴᴏᴘǫʀᴛᴜᴠᴡʏᴢ",
+        "abcdefghijklmnopqrtuvwyz",
+    )
+    descriptions = {
+        name: description.translate(small_caps).capitalize()
+        for name, description in commands
+    }
+    registered = set()
+    for handlers in application.handlers.values():
+        for handler in handlers:
+            for name in getattr(handler, "commands", ()):
+                registered.add(str(name).lower())
+
+    ordered_names = list(dict.fromkeys(name for name, _ in commands))
+    for name in sorted(registered):
+        if name not in descriptions:
+            descriptions[name] = "Use /help for command instructions."
+            ordered_names.append(name)
+
+    # Telegram enforces a 100-command limit for each scope.
+    telegram_commands = [
+        BotCommand(name, descriptions[name][:256])
+        for name in ordered_names[:100]
+    ]
     for scope in (BotCommandScopeDefault(), BotCommandScopeAllPrivateChats(), BotCommandScopeAllGroupChats()):
-        await application.bot.set_my_commands(telegram_commands, scope=scope)
+        try:
+            await application.bot.set_my_commands(telegram_commands, scope=scope)
+        except Exception:
+            log.exception("Could not synchronize the Telegram command menu for %s", type(scope).__name__)
 
 
 def build_application():
