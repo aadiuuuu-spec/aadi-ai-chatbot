@@ -1,6 +1,15 @@
 {
   "functions": {
-    "api/index.py": { "maxDuration": 60 },
-    "api/cron.py": { "maxDuration": 60 }
+    "api/index.py": {
+      "maxDuration": 60
+    },
+    "api/cron.py": {
+      "maxDuration": 60
+    }
+  },
+  "git": {
+    "deploymentEnabled": {
+      "q-module-refactor-verified": false
+    }
   }
 }

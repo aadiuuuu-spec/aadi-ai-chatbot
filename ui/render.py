@@ -8,7 +8,7 @@ import re
 import unicodedata
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFont, ImageOps
+from PIL import Image, ImageDraw, ImageFont, ImageOps, features
 
 from ui.theme import (
     AVATAR_FALLBACK, CARD_BOX, CARD_RADIUS, DARK_BUBBLE, DEFAULT_GRADIENT,
@@ -22,6 +22,7 @@ LATIN_FONT = FONT_DIR / "NotoSans-Regular.ttf"
 DEVANAGARI_FONT = FONT_DIR / "NotoSansDevanagari-Regular.ttf"
 EMOJI_DIR = Path(__file__).resolve().parents[1] / "assets" / "emoji"
 _EMOJI_CACHE = {}
+_RAQM_WARNING_EMITTED = False
 
 
 class MissingGlyphError(ValueError):
@@ -40,8 +41,21 @@ def _load_font(path, size, *, embedded_color=False):
             return ImageFont.load_default(size=size)
         raise RuntimeError(f"Bundled font asset is missing: {path.name}")
     try:
-        return ImageFont.truetype(str(path), size,
-                                  layout_engine=ImageFont.Layout.RAQM)
+        # RAQM is optional in Pillow wheels; never request it when the runtime lacks it.
+        try:
+            raqm_available = bool(features.check_feature("raqm"))
+        except (AttributeError, ValueError, OSError):
+            raqm_available = False
+        if not raqm_available:
+            global _RAQM_WARNING_EMITTED
+            if not _RAQM_WARNING_EMITTED:
+                log.warning(
+                    "Pillow RAQM is unavailable; using BASIC layout. "
+                    "Complex-script shaping may be limited in this runtime."
+                )
+                _RAQM_WARNING_EMITTED = True
+        layout = ImageFont.Layout.RAQM if raqm_available else ImageFont.Layout.BASIC
+        return ImageFont.truetype(str(path), size, layout_engine=layout)
     except (OSError, ValueError) as exc:
         if path == LATIN_FONT:
             log.warning("Could not load bundled Latin font; using Pillow's embedded fallback")
@@ -86,16 +100,23 @@ def _clusters(text):
 
 
 def _script_font(cluster, size, cache):
-    """Choose a bundled font by Unicode script; never assume Latin covers all text."""
+    """Choose the best available bundled script font for this grapheme cluster."""
     codepoints = [ord(ch) for ch in cluster if ch not in ("\u200d", "\ufe0e", "\ufe0f")]
-    if any(0x0900 <= cp <= 0x097F or 0xA8E0 <= cp <= 0xA8FF for cp in codepoints):
-        path, family = DEVANAGARI_FONT, "devanagari"
-    else:
-        path, family = LATIN_FONT, "latin"
-    key = (family, size)
-    if key not in cache:
-        cache[key] = _load_font(path, size)
-    return cache[key]
+    devanagari = any(0x0900 <= cp <= 0x097F or 0xA8E0 <= cp <= 0xA8FF
+                     for cp in codepoints)
+    preferred = ("devanagari", DEVANAGARI_FONT) if devanagari else ("latin", LATIN_FONT)
+    alternate = ("latin", LATIN_FONT) if devanagari else ("devanagari", DEVANAGARI_FONT)
+    for family, path in (preferred, alternate):
+        key = (family, size)
+        if key not in cache:
+            try:
+                cache[key] = _load_font(path, size)
+            except (OSError, RuntimeError, ValueError):
+                cache[key] = None
+        font = cache[key]
+        if font is not None and _font_has_glyph(font, cluster):
+            return font
+    return cache.get((preferred[0], size)) or ImageFont.load_default(size=size)
 
 
 def _emoji_png(cluster):
@@ -108,18 +129,13 @@ def _emoji_png(cluster):
         path = EMOJI_DIR / f"{key}.png"
         if not path.is_file():
             # A new Unicode emoji may not be in the curated offline Twemoji set.
-            # Keep the quote usable instead of failing the whole sticker.
-            log.warning("Emoji asset is not bundled: %s; using placeholder", key)
+            # Keep the quote usable with a neutral tile instead of a tofu glyph.
+            log.warning("Emoji asset is not bundled: %s; using neutral fallback", key)
             tile = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
             placeholder = Image.new("RGBA", (56, 56), (92, 101, 116, 255))
             ImageDraw.Draw(placeholder).rounded_rectangle((0, 0, 55, 55), radius=14, fill=(92, 101, 116, 255))
-            label_font = ImageFont.load_default(size=34)
-            label = "?"
-            box = ImageDraw.Draw(placeholder).textbbox((0, 0), label, font=label_font)
-            ImageDraw.Draw(placeholder).text(
-                ((56 - (box[2] - box[0])) / 2 - box[0],
-                 (56 - (box[3] - box[1])) / 2 - box[1]),
-                label, font=label_font, fill=(255, 255, 255, 255),
+            ImageDraw.Draw(placeholder).ellipse(
+                (18, 18, 38, 38), outline=(235, 239, 245, 230), width=3,
             )
             tile.alpha_composite(placeholder, (4, 4))
             _EMOJI_CACHE[key] = tile
@@ -135,8 +151,9 @@ def _emoji_png(cluster):
                 tile = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
                 placeholder = Image.new("RGBA", (56, 56), (92, 101, 116, 255))
                 ImageDraw.Draw(placeholder).rounded_rectangle((0, 0, 55, 55), radius=14, fill=(92, 101, 116, 255))
-                ImageDraw.Draw(placeholder).text((20, 13), "?", font=ImageFont.load_default(size=34),
-                                                 fill=(255, 255, 255, 255))
+                ImageDraw.Draw(placeholder).ellipse(
+                    (18, 18, 38, 38), outline=(235, 239, 245, 230), width=3,
+                )
                 tile.alpha_composite(placeholder, (4, 4))
                 _EMOJI_CACHE[key] = tile
     return _EMOJI_CACHE[key]
@@ -155,7 +172,7 @@ def _font_has_glyph(font, text):
 
 
 def _font_family(cluster):
-    codepoints = [ord(ch) for ch in cluster if ch not in ("\\u200d", "\\ufe0e", "\\ufe0f")]
+    codepoints = [ord(ch) for ch in cluster if ch not in ("\u200d", "\ufe0e", "\ufe0f")]
     if any(0x0900 <= cp <= 0x097F or 0xA8E0 <= cp <= 0xA8FF for cp in codepoints):
         return "devanagari"
     return "latin"
@@ -176,28 +193,25 @@ def _measure_cluster(cluster, size, cache):
 
 
 def _line_width(clusters, size, cache):
-    """Measure shaped text runs together so Indic ligatures are not measured as isolated glyphs."""
+    """Measure consecutive runs using the best bundled font for each script."""
     width = 0.0
-    run, family = [], None
+    run, active_font = [], None
     for cluster in clusters:
         if _is_emoji_cluster(cluster):
             if run:
-                font = _load_cached_family_font(family, size, cache)
-                width += float(font.getlength("".join(run)))
-                run, family = [], None
+                width += float(active_font.getlength("".join(run)))
+                run, active_font = [], None
             tile = _emoji_png(cluster)
             width += size * tile.width / max(1, tile.height) + 2
             continue
-        next_family = _font_family(cluster)
-        if run and next_family != family:
-            font = _load_cached_family_font(family, size, cache)
-            width += float(font.getlength("".join(run)))
+        font = _script_font(cluster, size, cache)
+        if run and font is not active_font:
+            width += float(active_font.getlength("".join(run)))
             run = []
-        family = next_family
+        active_font = font
         run.append(cluster)
     if run:
-        font = _load_cached_family_font(family, size, cache)
-        width += float(font.getlength("".join(run)))
+        width += float(active_font.getlength("".join(run)))
     return width
 
 
@@ -226,30 +240,27 @@ def _wrap_rich(text, size, max_width, cache):
 
 def _draw_rich_line(draw, xy, text, size, fill, cache, emoji_layer):
     x, y = xy
-    run, family = [], None
+    run, active_font = [], None
 
     def flush():
-        nonlocal x, run, family
+        nonlocal x, run, active_font
         if not run:
             return
-        font = _load_cached_family_font(family, size, cache)
         value = "".join(run)
-        if not _font_has_glyph(font, value):
-            # A missing glyph must never abort the entire quote. Preserve supported
-            # shaped runs and replace only unsupported grapheme clusters with a box.
-            safe_clusters = []
+        if not _font_has_glyph(active_font, value):
+            safe = []
             for cluster in _clusters(value):
-                if _font_has_glyph(font, cluster):
-                    safe_clusters.append(cluster)
+                if _font_has_glyph(active_font, cluster):
+                    safe.append(cluster)
                 else:
-                    log.warning("Replacing unsupported quote glyph cluster: %s",
+                    log.warning("No bundled font covers quote glyph cluster: %s",
                                 " ".join(f"U+{ord(ch):04X}" for ch in cluster))
-                    safe_clusters.append("?")
-            value = "".join(safe_clusters)
-        # Pillow's RAQM layout engine shapes the entire script run (e.g. Hindi matras/ligatures).
-        draw.text((x, y), value, font=font, fill=fill)
-        x += float(font.getlength(value))
-        run, family = [], None
+                    safe.append("")
+            value = "".join(safe)
+        if value:
+            draw.text((x, y), value, font=active_font, fill=fill)
+            x += float(active_font.getlength(value))
+        run, active_font = [], None
 
     for cluster in _clusters(text):
         if _is_emoji_cluster(cluster):
@@ -261,19 +272,19 @@ def _draw_rich_line(draw, xy, text, size, fill, cache, emoji_layer):
             emoji_layer.alpha_composite(tile, (int(x), int(y + 2)))
             x += target_w + 2
         else:
-            next_family = _font_family(cluster)
-            if run and next_family != family:
+            font = _script_font(cluster, size, cache)
+            if run and font is not active_font:
                 flush()
-            family = next_family
+            active_font = font
             run.append(cluster)
     flush()
     return x
 
 
-def _clean_quote_text(value):
-    """Normalize compatibility-styled Latin without deleting message content."""
+def normalize_and_shape_text(value):
+    """Normalize display names and previews, including compatibility-styled Latin."""
     value = unicodedata.normalize(
-        "NFKC", (value or "").replace("\\r", "").replace("\\x00", "")
+        "NFKC", (value or "").replace("\r", "").replace("\x00", "")
     )
     normalized = []
     for char in value:
@@ -287,6 +298,47 @@ def _clean_quote_text(value):
     value = re.sub(r"[ \t]+", " ", value)
     value = re.sub(r"\n[ \t]*\n(?:[ \t]*\n)+", "\n\n", value)
     return value.strip(" \n\t")
+
+
+def normalize_body_text(value):
+    """Preserve body typography and whitespace while removing unsafe controls."""
+    value = unicodedata.normalize(
+        "NFC", (value or "").replace("\r\n", "\n").replace("\r", "\n")
+    )
+    value = "".join(
+        char for char in value
+        if char in "\n\t" or unicodedata.category(char) not in {"Cc", "Cs"}
+    )
+    return value.strip("\n")
+
+
+def _normalize_preview_text(value):
+    """Normalize sender-like preview labels without altering the quote body."""
+    return normalize_and_shape_text(value)
+
+
+_clean_quote_text = normalize_and_shape_text
+
+
+def _preview_dimensions(lines, size, cache):
+    """Return metric-based line height and padded preview height."""
+    if not lines:
+        return 0, 0
+    font = _script_font("Ag", size, cache)
+    try:
+        box = font.getbbox("Ag")
+        glyph_height = max(1, box[3] - box[1])
+    except (AttributeError, OSError, ValueError):
+        glyph_height = size
+    line_height = max(size + 3, glyph_height + 5)
+    return line_height, 12 + len(lines) * line_height
+
+
+def _ellipsize_rich(text, size, max_width, cache):
+    clusters = _clusters(text)
+    while clusters and _line_width(clusters + ["…"], size, cache) > max_width:
+        clusters.pop()
+    return "".join(clusters).rstrip() + "…"
 
 
 def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
@@ -323,36 +375,56 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
         return data
 
     cache = {}
-    body = _clean_quote_text(text)[:MAX_QUOTE_CHARS] or " "
-    sender_name = _clean_quote_text(sender_name or "Telegram User")[:48] or "Telegram User"
-    preview = _clean_quote_text(reply_preview or "")[:180]
+    body = normalize_body_text(text)[:MAX_QUOTE_CHARS] or " "
+    sender_name = normalize_and_shape_text(sender_name or "Telegram User")[:48] or "Telegram User"
+    preview = _normalize_preview_text(reply_preview or "")[:180]
 
-    # Fit text to the actual card width; short messages use larger type and a compact card.
-    body_size = 32 if len(body) <= 18 else 28 if len(body) <= 55 else 24
-    body_size = max(MIN_QUOTE_FONT_SIZE, min(MAX_QUOTE_FONT_SIZE, body_size))
+    body_size = max(
+        MIN_QUOTE_FONT_SIZE,
+        min(MAX_QUOTE_FONT_SIZE, 32 if len(body) <= 18 else 28 if len(body) <= 55 else 24),
+    )
     body_lines = _wrap_rich(body, body_size, 390, cache)
-    while body_size > 20 and (len(body_lines) > MAX_QUOTE_LINES or
-                              max((_line_width(_clusters(line), body_size, cache)
-                                   for line in body_lines), default=0) > 390):
+    while body_size > MIN_QUOTE_FONT_SIZE and len(body_lines) > MAX_QUOTE_LINES:
         body_size -= 1
         body_lines = _wrap_rich(body, body_size, 390, cache)
     if len(body_lines) > MAX_QUOTE_LINES:
         body_lines = body_lines[:MAX_QUOTE_LINES]
-        tail = _clusters(body_lines[-1])
-        while tail and _line_width(tail + ["…"], body_size, cache) > 390:
-            tail.pop()
-        body_lines[-1] = "".join(tail).rstrip() + "…"
-    body_line_height = body_size + 9
-    body_height = len(body_lines) * body_line_height
+        body_lines[-1] = _ellipsize_rich(body_lines[-1], body_size, 390, cache)
 
-    preview_lines = _wrap_rich(preview, 17, 390, cache)[:2] if preview else []
-    preview_height = 48 if preview_lines else 0
-    subtitle_text = _clean_quote_text(sender_subtitle or "")[:40]
-    header_height = 76 if subtitle_text else 62
+    preview_lines = _wrap_rich(preview, 16, 390, cache)[:2] if preview else []
+    preview_line_height, preview_height = _preview_dimensions(preview_lines, 16, cache)
+    subtitle_text = normalize_and_shape_text(sender_subtitle or "")[:40]
+    name_size = 25
+    sender_lines = _wrap_rich(sender_name, name_size, 322, cache)[:2]
+    while len(sender_lines) > 1 and name_size > 17:
+        name_size -= 1
+        sender_lines = _wrap_rich(sender_name, name_size, 322, cache)[:2]
+    sender_width = max((_line_width(_clusters(line), name_size, cache) for line in sender_lines), default=0)
+    preview_width = max((_line_width(_clusters(line), 16, cache) for line in preview_lines), default=0)
+    body_width = max((_line_width(_clusters(line), body_size, cache) for line in body_lines), default=0)
+    card_width = int(max(256, min(448, max(
+        sender_width + 126, preview_width + 52, body_width + 48,
+    ))))
+
+    body_inner_width = card_width - 48
+    body_lines = _wrap_rich(body, body_size, body_inner_width, cache)
+    preview_lines = _wrap_rich(preview, 16, card_width - 52, cache)[:2] if preview else []
+    preview_line_height, preview_height = _preview_dimensions(preview_lines, 16, cache)
+    sender_lines = _wrap_rich(sender_name, name_size, card_width - 126, cache)[:2]
+    if len(_wrap_rich(sender_name, name_size, card_width - 126, cache)) > 2 and sender_lines:
+        sender_lines[-1] = _ellipsize_rich(sender_lines[-1], name_size, card_width - 126, cache)
+
+    body_line_height = body_size + 9
+    header_height = max(62, 24 + len(sender_lines) * (name_size + 3) + (14 if subtitle_text else 0))
     gap = 14 if preview_lines else 0
+    max_body_height = max(body_line_height, 448 - header_height - gap - preview_height - 18 - 20)
+    max_body_lines = max(1, max_body_height // body_line_height)
+    if len(body_lines) > max_body_lines:
+        body_lines = body_lines[:max_body_lines]
+        body_lines[-1] = _ellipsize_rich(body_lines[-1], body_size, body_inner_width, cache)
+    body_height = len(body_lines) * body_line_height
     content_height = header_height + gap + preview_height + 18 + body_height + 20
-    card_width = 448
-    card_height = max(142, min(480, content_height))
+    card_height = max(142, min(448, content_height))
     left = (512-card_width)//2
     top = (512-card_height)//2
     box = (left, top, left+card_width, top+card_height)
@@ -391,7 +463,7 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
             log.warning("Quote avatar decode failed; using initials", exc_info=True)
     if avatar is None:
         avatar = Image.new("RGBA", (avatar_size, avatar_size), AVATAR_FALLBACK)
-        initial = _clean_quote_text(sender_name[:1].upper()) or "?"
+        initial = normalize_and_shape_text(sender_name[:1].upper()) or "?"
         initial_font = _script_font(initial, 28, cache)
         ad = ImageDraw.Draw(avatar)
         bb = ad.textbbox((0,0), initial, font=initial_font)
@@ -404,15 +476,13 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
     canvas.alpha_composite(avatar, (left+20, top+16))
 
     draw = ImageDraw.Draw(canvas)
-    name_size = 25
-    name_lines = _wrap_rich(sender_name, name_size, 340, cache)
-    while len(name_lines) > 1 and name_size > 17:
-        name_size -= 1
-        name_lines = _wrap_rich(sender_name, name_size, 340, cache)
-    _draw_rich_line(draw, (left+88, top+22), name_lines[0], name_size,
-                    TEXT_PRIMARY, cache, canvas)
+    name_y = top + 18
+    for idx, line in enumerate(sender_lines):
+        _draw_rich_line(draw, (left+88, name_y + idx*(name_size+3)), line, name_size,
+                        TEXT_PRIMARY, cache, canvas)
     if subtitle_text:
-        draw.text((left+89, top+49), subtitle_text, fill=TEXT_MUTED,
+        subtitle_y = top + header_height - 19
+        draw.text((left+89, subtitle_y), subtitle_text, fill=TEXT_MUTED,
                   font=_script_font("A", 14, cache))
 
     y = top + header_height
@@ -422,14 +492,14 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
         draw.rounded_rectangle((left+18,y,left+22,y+preview_height),
                                radius=2, fill=(129,145,170,255))
         for idx,line in enumerate(preview_lines):
-            _draw_rich_line(draw, (left+34,y+6+idx*19), line, 16,
+            _draw_rich_line(draw, (left+34,y+6+idx*preview_line_height), line, 16,
                             (190,198,211,255), cache, canvas)
         y += preview_height + 14
 
     y += 18
     for line in body_lines:
         width = _line_width(_clusters(line), body_size, cache)
-        x = max(left+24, (512-width)/2)
+        x = left + max(24, (card_width-width)/2)
         _draw_rich_line(draw, (x,y), line, body_size,
                         text_color or TEXT_PRIMARY, cache, canvas)
         y += body_line_height

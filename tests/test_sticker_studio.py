@@ -82,7 +82,7 @@ def test_quote_sticker_is_compact_and_centered():
     bbox = alpha.getbbox()
     assert bbox is not None
     left, top, right, bottom = bbox
-    assert 420 <= right - left <= 470
+    assert 280 <= right - left <= 400
     assert 130 <= bottom - top <= 230
     assert abs((left + right) / 2 - 256) <= 1
     assert abs((top + bottom) / 2 - 256) <= 1
@@ -155,7 +155,7 @@ def test_q_r_without_parent_falls_back_to_normal_quote(monkeypatch):
     )
     context = SimpleNamespace(args=["r"])
     asyncio.run(sticker_studio.q_command(update, context))
-    assert captured["include_reply_preview"] is True
+    assert captured["include_reply_preview"] is False
     assert msg.sent == b"sticker"
 
 
@@ -225,7 +225,7 @@ def test_quote_card_is_content_sized_and_short_text_is_readable():
     bbox = image.getchannel("A").getbbox()
     assert bbox is not None
     assert 130 <= bbox[3] - bbox[1] <= 230
-    assert 420 <= bbox[2] - bbox[0] <= 470
+    assert 250 <= bbox[2] - bbox[0] <= 360
 
 
 def test_normal_quote_has_no_default_telegram_subtitle():
@@ -249,6 +249,216 @@ def test_q_reply_preview_is_compact_and_optional():
     with_parent = render_q_card("Current message", "A", reply_preview="Parent message")
     assert len(with_parent) > 0 and len(plain) > 0
 
+
+
+@pytest.mark.parametrize("args", [
+    ["pink"], ["blue", "r"], ["r", "pink"], ["red"], ["r", "blue", "extra"],
+])
+def test_q_parser_rejects_every_unsupported_combination(args):
+    with pytest.raises(ValueError, match="Unsupported Q options"):
+        _parse_q_args(args)
+
+
+def test_q_parser_accepts_whitespace_only_string_and_case():
+    assert _parse_q_args("   R    BLUE   ") == (
+        True, tuple(COLORS["blue"]) + (255,)
+    )
+
+
+def test_q_requires_a_replied_message():
+    class Message:
+        reply_to_message = None
+        async def reply_text(self, text, **kwargs):
+            self.sent_text = text
+    msg = Message()
+    update = SimpleNamespace(
+        effective_message=msg, effective_user=SimpleNamespace(id=7)
+    )
+    asyncio.run(sticker_studio.q_command(update, SimpleNamespace(args=[])))
+    assert "Reply to a text" in msg.sent_text
+
+
+def test_q_r_without_parent_explicitly_disables_preview(monkeypatch):
+    captured = {}
+    async def fake_make(context, replied, **kwargs):
+        captured.update(kwargs)
+        return b"sticker"
+    monkeypatch.setattr(sticker_studio, "_make_quote_sticker", fake_make)
+
+    class Message:
+        reply_to_message = SimpleNamespace(text="Current message", reply_to_message=None)
+        async def reply_text(self, text, **kwargs): self.error = text
+        async def reply_sticker(self, data, **kwargs): self.sent = data
+    msg = Message()
+    update = SimpleNamespace(
+        effective_message=msg, effective_user=SimpleNamespace(id=1)
+    )
+    asyncio.run(sticker_studio.q_command(update, SimpleNamespace(args=["r"])))
+    assert captured["include_reply_preview"] is False
+    assert msg.sent == b"sticker"
+
+
+def test_gif_first_frame_is_extracted_without_ffmpeg():
+    frames = [Image.new("RGB", (32, 24), (255, 0, 0)),
+              Image.new("RGB", (32, 24), (0, 0, 255))]
+    source = BytesIO()
+    frames[0].save(source, format="GIF", save_all=True, append_images=frames[1:])
+    frame = sticker_studio._gif_first_frame(source.getvalue())
+    assert frame.startswith(b"\x89PNG\r\n\x1a\n")
+    with Image.open(BytesIO(frame)) as decoded:
+        assert decoded.size == (32, 24)
+
+
+def test_video_requires_verified_ffmpeg_when_not_a_gif(monkeypatch):
+    monkeypatch.setattr(sticker_studio.shutil, "which", lambda name: None)
+    with pytest.raises(ValueError, match="decode: FFmpeg is unavailable"):
+        asyncio.run(sticker_studio._extract_video_frame(b"not-a-gif-video"))
+
+
+def test_raqm_fallback_uses_basic_layout_when_unavailable(monkeypatch, tmp_path):
+    font_path = tmp_path / "NotoSans-Regular.ttf"
+    font_path.write_bytes(b"test")
+    monkeypatch.setattr(renderer, "LATIN_FONT", font_path)
+    monkeypatch.setattr(renderer.features, "check_feature", lambda name: False)
+    calls = {}
+    def fake_truetype(path, size, layout_engine=None):
+        calls["layout"] = layout_engine
+        return object()
+    monkeypatch.setattr(renderer.ImageFont, "truetype", fake_truetype)
+    renderer._load_font(font_path, 18)
+    assert calls["layout"] == ImageFont.Layout.BASIC
+
+
+def test_q_photo_download_failure_has_download_stage(monkeypatch):
+    async def fail_download(*args, **kwargs):
+        raise OSError("network unavailable")
+    monkeypatch.setattr(sticker_studio, "_telegram_file_bytes", fail_download)
+    target = SimpleNamespace(
+        photo=[SimpleNamespace(file_id="bad-photo")],
+        animation=None, video=None, video_note=None,
+    )
+    with pytest.raises(ValueError, match="download:"):
+        asyncio.run(sticker_studio._make_quote_sticker(
+            SimpleNamespace(bot=SimpleNamespace(), bot_data={}), target
+        ))
+
+
+
+def test_video_payload_downloads_original_file_and_renders_static_frame(monkeypatch):
+    captured = {}
+    async def fake_download(context, file_id, **kwargs):
+        captured["file_id"] = file_id
+        return b"original-video"
+    async def fake_extract(raw):
+        assert raw == b"original-video"
+        return b"png-frame"
+    def fake_render(*args, **kwargs):
+        captured["render"] = {"args": args, "kwargs": kwargs}
+        return b"static-webp"
+    monkeypatch.setattr(sticker_studio, "_telegram_file_bytes", fake_download)
+    monkeypatch.setattr(sticker_studio, "_extract_video_frame", fake_extract)
+    monkeypatch.setattr(sticker_studio, "render_quote_card", fake_render)
+    target = SimpleNamespace(
+        animation=SimpleNamespace(file_id="original-animation-id"),
+        video=None, video_note=None, thumbnail=SimpleNamespace(file_id="thumb-id"),
+        caption="must not be rendered",
+    )
+    context = SimpleNamespace(bot=SimpleNamespace(), bot_data={})
+    result = asyncio.run(sticker_studio._make_quote_sticker(context, target))
+    assert result == b"static-webp"
+    assert captured["file_id"] == "original-animation-id"
+    assert captured["render"]["kwargs"]["image_only"] is True
+    assert captured["render"]["kwargs"]["photo_bytes"] == b"png-frame"
+
+
+def test_avatar_failure_does_not_stop_text_quote(monkeypatch):
+    async def fail_avatar(**kwargs):
+        raise OSError("private profile")
+    captured = {}
+    def fake_render(*args, **kwargs):
+        captured["args"] = args
+        captured.update(kwargs)
+        return b"quote"
+    monkeypatch.setattr(sticker_studio, "render_quote_card", fake_render)
+    target = SimpleNamespace(
+        from_user=SimpleNamespace(id=4, full_name="Member"),
+        text="Hello", photo=None, animation=None, video=None, video_note=None,
+        reply_to_message=None,
+    )
+    bot = SimpleNamespace(get_user_profile_photos=fail_avatar)
+    result = asyncio.run(sticker_studio._make_quote_sticker(
+        SimpleNamespace(bot=bot, bot_data={}), target
+    ))
+    assert result == b"quote"
+    assert captured["args"][1] == "Member"
+    assert captured["args"][2] is None
+
+
+def test_extract_quote_payload_keeps_sender_and_body_separate():
+    target = SimpleNamespace(
+        from_user=SimpleNamespace(id=3, full_name="𝐀ᴅɪᴛʏᴀ"),
+        text="Hello #Disha!!!", photo=None, animation=None, video=None,
+        video_note=None, reply_to_message=None,
+    )
+    payload = sticker_studio.extract_quote_payload(target)
+    assert payload["sender_name"] == "𝐀ᴅɪᴛʏᴀ"
+    assert payload["message_text"] == "Hello #Disha!!!"
+    assert payload["reply_preview"] == ""
+
+# Additional regression coverage for content-driven quote layout and stage attribution.
+def test_quote_card_adaptive_width_compact_vs_long():
+    compact = open_webp(render_q_card("Hello", "Aditya"))
+    long = open_webp(render_q_card("This is a longer quoted message that should wrap cleanly. " * 5, "Aditya"))
+    compact_box = compact.getchannel("A").getbbox()
+    long_box = long.getchannel("A").getbbox()
+    compact_width = compact_box[2] - compact_box[0]
+    long_width = long_box[2] - long_box[0]
+    assert 250 <= compact_width < 360
+    assert long_width > compact_width
+    assert long_width <= 448
+    assert abs((compact_box[0] + compact_box[2]) / 2 - 256) <= 1
+
+
+def test_body_normalization_preserves_spacing_line_breaks_and_punctuation():
+    value = "  First  line! #KeepThis\n\n  Second...  "
+    assert renderer.normalize_body_text(value) == value
+
+
+def test_sender_normalization_does_not_change_body_text():
+    assert renderer.normalize_and_shape_text("𝐀ᴅɪᴛʏᴀ") == "Aditya"
+    body = "𝐀ᴅɪᴛʏᴀ  #tag!!\n  next"
+    assert renderer.normalize_body_text(body) == body
+
+
+def test_reply_preview_height_tracks_one_or_two_lines():
+    cache = {}
+    one_line_height = renderer._preview_dimensions(["one line"], 16, cache)[1]
+    two_line_height = renderer._preview_dimensions(["first line", "second line"], 16, cache)[1]
+    assert two_line_height > one_line_height
+    assert two_line_height - one_line_height < 40
+
+
+def test_render_stage_is_reported_for_frame_render_failure(monkeypatch):
+    async def fake_extract(raw):
+        return b"decoded-frame"
+    def fail_render(*args, **kwargs):
+        raise RuntimeError("pillow render exploded")
+    monkeypatch.setattr(sticker_studio, "_extract_video_frame", fake_extract)
+    monkeypatch.setattr(sticker_studio, "render_quote_card", fail_render)
+    with pytest.raises(ValueError, match="^render:"):
+        asyncio.run(sticker_studio.render_quote_output(
+            {"kind": "video"}, {"media_bytes": b"video"}
+        ))
+
+
+def test_webp_encode_stage_is_preserved_for_media(monkeypatch):
+    def fail_encode(*args, **kwargs):
+        raise ValueError("webp_encode: encoder unavailable")
+    monkeypatch.setattr(sticker_studio, "render_quote_card", fail_encode)
+    with pytest.raises(ValueError, match="^webp_encode:"):
+        asyncio.run(sticker_studio.render_quote_output(
+            {"kind": "photo"}, {"media_bytes": b"photo"}
+        ))
 
 def test_only_confirmed_missing_sticker_set_errors_allow_pack_creation():
     from telegram.error import BadRequest
