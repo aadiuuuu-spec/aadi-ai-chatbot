@@ -8,7 +8,7 @@ import re
 import unicodedata
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFont, ImageOps
+from PIL import Image, ImageDraw, ImageFont, ImageOps, features
 
 from ui.theme import (
     AVATAR_FALLBACK, CARD_BOX, CARD_RADIUS, DARK_BUBBLE, DEFAULT_GRADIENT,
@@ -40,8 +40,10 @@ def _load_font(path, size, *, embedded_color=False):
             return ImageFont.load_default(size=size)
         raise RuntimeError(f"Bundled font asset is missing: {path.name}")
     try:
-        return ImageFont.truetype(str(path), size,
-                                  layout_engine=ImageFont.Layout.RAQM)
+        # RAQM is optional in Pillow wheels; never request it when the runtime lacks it.
+        layout = (ImageFont.Layout.RAQM if features.check_feature("raqm")
+                  else ImageFont.Layout.BASIC)
+        return ImageFont.truetype(str(path), size, layout_engine=layout)
     except (OSError, ValueError) as exc:
         if path == LATIN_FONT:
             log.warning("Could not load bundled Latin font; using Pillow's embedded fallback")
@@ -155,7 +157,7 @@ def _font_has_glyph(font, text):
 
 
 def _font_family(cluster):
-    codepoints = [ord(ch) for ch in cluster if ch not in ("\\u200d", "\\ufe0e", "\\ufe0f")]
+    codepoints = [ord(ch) for ch in cluster if ch not in ("\u200d", "\ufe0e", "\ufe0f")]
     if any(0x0900 <= cp <= 0x097F or 0xA8E0 <= cp <= 0xA8FF for cp in codepoints):
         return "devanagari"
     return "latin"
@@ -236,7 +238,7 @@ def _draw_rich_line(draw, xy, text, size, fill, cache, emoji_layer):
         value = "".join(run)
         if not _font_has_glyph(font, value):
             # A missing glyph must never abort the entire quote. Preserve supported
-            # shaped runs and replace only unsupported grapheme clusters with a box.
+            # shaped runs and replace only unsupported grapheme clusters with a visible question mark.
             safe_clusters = []
             for cluster in _clusters(value):
                 if _font_has_glyph(font, cluster):
@@ -246,7 +248,7 @@ def _draw_rich_line(draw, xy, text, size, fill, cache, emoji_layer):
                                 " ".join(f"U+{ord(ch):04X}" for ch in cluster))
                     safe_clusters.append("?")
             value = "".join(safe_clusters)
-        # Pillow's RAQM layout engine shapes the entire script run (e.g. Hindi matras/ligatures).
+        # RAQM is used when available; BASIC remains a safe Latin fallback.
         draw.text((x, y), value, font=font, fill=fill)
         x += float(font.getlength(value))
         run, family = [], None
@@ -273,7 +275,7 @@ def _draw_rich_line(draw, xy, text, size, fill, cache, emoji_layer):
 def _clean_quote_text(value):
     """Normalize compatibility-styled Latin without deleting message content."""
     value = unicodedata.normalize(
-        "NFKC", (value or "").replace("\\r", "").replace("\\x00", "")
+        "NFKC", (value or "").replace("\r", "").replace("\x00", "")
     )
     normalized = []
     for char in value:
