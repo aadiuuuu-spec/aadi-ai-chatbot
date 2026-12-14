@@ -372,22 +372,22 @@ def test_video_payload_downloads_original_file_and_renders_static_frame(monkeypa
 
 
 def test_avatar_failure_does_not_stop_text_quote(monkeypatch):
-    async def fail_avatar(*args, **kwargs):
+    async def fail_avatar(**kwargs):
         raise OSError("private profile")
     captured = {}
     def fake_render(*args, **kwargs):
         captured["args"] = args
         captured.update(kwargs)
         return b"quote"
-    monkeypatch.setattr(sticker_studio, "_quote_avatar_bytes", fail_avatar)
     monkeypatch.setattr(sticker_studio, "render_quote_card", fake_render)
     target = SimpleNamespace(
         from_user=SimpleNamespace(id=4, full_name="Member"),
         text="Hello", photo=None, animation=None, video=None, video_note=None,
         reply_to_message=None,
     )
+    bot = SimpleNamespace(get_user_profile_photos=fail_avatar)
     result = asyncio.run(sticker_studio._make_quote_sticker(
-        SimpleNamespace(bot=SimpleNamespace(), bot_data={}), target
+        SimpleNamespace(bot=bot, bot_data={}), target
     ))
     assert result == b"quote"
     assert captured["args"][1] == "Member"
