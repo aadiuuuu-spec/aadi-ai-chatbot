@@ -173,3 +173,30 @@ def test_help_guide_matches_verified_command_syntax(monkeypatch):
     assert "/join" in guide and "inactive" in guide
     assert "/report" in guide and "Reply to a member" in guide
     assert "/broadcast" in guide and "Owner-only" in guide
+
+
+
+def test_telegram_command_menu_keeps_core_and_sticker_commands(monkeypatch):
+    class FakeBot:
+        def __init__(self):
+            self.menus = []
+        async def get_me(self):
+            return SimpleNamespace(username="sam_test_bot")
+        async def set_my_commands(self, commands, scope=None):
+            self.menus.append((scope, commands))
+
+    class FakeApplication:
+        def __init__(self):
+            self.bot = FakeBot()
+            self.handlers = {}
+
+    app = FakeApplication()
+    asyncio.run(bot.set_sam_commands(app))
+
+    assert len(app.bot.menus) == 3
+    for _, commands in app.bot.menus:
+        names = {command.command for command in commands}
+        assert len(commands) <= 100
+        assert {"start", "help", "myid", "groupinfo", "afk", "back",
+                "save", "get", "notes", "unban", "q", "sticker",
+                "own", "pack", "stickerhelp"} <= names
