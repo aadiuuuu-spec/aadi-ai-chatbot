@@ -186,8 +186,8 @@ async def _quote_avatar_bytes(context, sender):
         return None
 
 
-def _parse_q_args(args):
-    """Accept /q, /q r, or either with one named colour (in either order)."""
+def _parse_q_options(args):
+    """Parse safe, explicit quote options without ambiguous positional arguments."""
     if isinstance(args, str):
         tokens = args.strip().lower().split()
     else:
@@ -195,14 +195,40 @@ def _parse_q_args(args):
         for value in (args or []):
             tokens.extend(str(value).strip().lower().split())
 
-    if tokens.count("r") > 1:
+    flags = {"r", "p", "i", "c", "anon"}
+    if any(tokens.count(flag) > 1 for flag in flags):
         raise ValueError("Unsupported Q options")
-    include_reply = "r" in tokens
-    colors = [token for token in tokens if token != "r"]
-    if len(colors) > 1 or any(color not in COLORS for color in colors):
+    output_flags = [flag for flag in ("p", "i") if flag in tokens]
+    colors = [token for token in tokens if token not in flags]
+    if len(output_flags) > 1 or len(colors) > 1 or any(color not in COLORS for color in colors):
         raise ValueError("Unsupported Q options")
+
     bubble_color = tuple(COLORS[colors[0]]) + (255,) if colors else None
-    return include_reply, bubble_color
+    return {
+        "include_reply_preview": "r" in tokens,
+        "bubble_color": bubble_color,
+        "output": "photo" if "p" in tokens else "document" if "i" in tokens else "sticker",
+        "crop_media": "c" in tokens,
+        "anonymize": "anon" in tokens,
+    }
+
+
+def _parse_q_args(args):
+    """Backward-compatible parser for reply context and one named bubble colour."""
+    options = _parse_q_options(args)
+    return options["include_reply_preview"], options["bubble_color"]
+
+
+def _quote_png_bytes(webp_data):
+    """Convert a generated WEBP quote into a PNG for photo/document output."""
+    try:
+        with Image.open(io.BytesIO(webp_data)) as source:
+            source.load()
+            output = io.BytesIO()
+            source.convert("RGBA").save(output, format="PNG", optimize=True)
+            return output.getvalue()
+    except (OSError, ValueError) as exc:
+        raise ValueError("png_encode: quote image conversion failed") from exc
 
 
 def _gif_first_frame(raw):
@@ -253,7 +279,7 @@ async def _extract_video_frame(raw):
     return stdout
 
 
-def extract_quote_payload(replied, include_reply_preview=False):
+def extract_quote_payload(replied, include_reply_preview=False, anonymize=False):
     """Convert a Telegram message into a small, renderer-independent payload."""
     photo = getattr(replied, "photo", None)
     animation = getattr(replied, "animation", None)
@@ -333,7 +359,7 @@ def _stage_from_render_error(exc, default="render"):
     return default
 
 
-async def render_quote_output(payload, assets, bubble_color=None):
+async def render_quote_output(payload, assets, bubble_color=None, crop_media=False):
     """Render normalized Q payloads into a static 512px WEBP sticker."""
     kind = payload["kind"]
     if kind in {"photo", "video"}:
@@ -348,7 +374,7 @@ async def render_quote_output(payload, assets, bubble_color=None):
         else:
             frame = assets["media_bytes"]
         try:
-            data = render_quote_card("", "", None, photo_bytes=frame, image_only=True)
+            data = render_quote_card("", "", None, photo_bytes=frame, image_only=True, crop_media=crop_media)
         except Exception as exc:
             stage_name = _stage_from_render_error(exc)
             log.exception("Q stage=%s %s image rendering failed", stage_name, kind)
@@ -368,65 +394,76 @@ async def render_quote_output(payload, assets, bubble_color=None):
     log.info("Q stage=render complete kind=text bytes=%d", len(data))
     return data
 
-async def _make_quote_sticker(context, replied, include_reply_preview=False, bubble_color=None):
+async def _make_quote_sticker(context, replied, include_reply_preview=False, bubble_color=None, crop_media=False, anonymize=False):
     """Run the Q payload -> assets -> renderer pipeline."""
-    payload = extract_quote_payload(replied, include_reply_preview=include_reply_preview)
+    payload = extract_quote_payload(replied, include_reply_preview=include_reply_preview, anonymize=anonymize)
     log.info("Q stage=payload normalized kind=%s", payload["kind"])
     assets = await fetch_media_assets(context, payload)
-    return await render_quote_output(payload, assets, bubble_color)
+    return await render_quote_output(payload, assets, bubble_color, crop_media=crop_media)
 
 
 async def q_command(update, context):
-    """Generate and send a quote sticker; this command never saves to a pack."""
+    """Generate a quote as a sticker, photo or PNG document; never auto-save it."""
     msg, user = update.effective_message, update.effective_user
     if not msg or not user:
         return
     log.info("Q stage=command received")
     try:
-        include_reply_preview, bubble_color = _parse_q_args(getattr(context, "args", None))
+        options = _parse_q_options(getattr(context, "args", None))
     except ValueError:
         return await msg.reply_text(
-            "Use /q, /q r, or add one colour: /q pink or /q r pink.\n"
+            "Use /q [r] [colour] [p|i] [c] [anon].\n"
+            "Examples: /q pink, /q r pink, /q p, /q i, /q c, /q anon.\n"
             "Colours: " + ", ".join(sorted(set(COLORS))) + "."
         )
     replied = getattr(msg, "reply_to_message", None)
     if not replied:
         return await msg.reply_text(
             "Reply to a text, photo, video or GIF with /q.\n"
-            "Options: /q [colour], /q r, /q r [colour]."
+            "Options: r = parent preview, p = PNG photo, i = PNG file, "
+            "c = crop media, anon = hide sender identity."
         )
-    # /q r without a parent is a normal quote, not a failed operation.
+    include_reply_preview = options["include_reply_preview"]
     if include_reply_preview and not getattr(replied, "reply_to_message", None):
         include_reply_preview = False
+    bubble_color = options["bubble_color"]
     log.info(
-        "Q stage=parser accepted reply_preview=%s theme=%s",
-        include_reply_preview, next((name for name, rgb in COLORS.items() if bubble_color and tuple(rgb) == tuple(bubble_color[:3])), "default"),
+        "Q stage=parser accepted reply_preview=%s output=%s crop=%s anonymize=%s",
+        include_reply_preview, options["output"], options["crop_media"], options["anonymize"],
     )
     try:
         data = await _make_quote_sticker(
             context, replied, include_reply_preview=include_reply_preview,
-            bubble_color=bubble_color,
+            bubble_color=bubble_color, crop_media=options["crop_media"],
+            anonymize=options["anonymize"],
         )
     except ValueError as exc:
         stage = str(exc).split(":", 1)[0]
         log.exception("Q stage=%s generation failed", stage)
         await msg.reply_text(
-            f"Quote sticker failed during {stage}. Please try another message."
+            f"Quote generation failed during {stage}. Check the replied media and try again."
         )
         return
     except Exception:
         log.exception("Q stage=render unexpected generation failure")
-        await msg.reply_text("Quote sticker could not be rendered. Please try again.")
+        await msg.reply_text("Quote could not be rendered. Please try again.")
         return
 
     try:
-        await msg.reply_sticker(data, emoji="💬")
-        log.info("Q stage=reply_sticker success bytes=%d", len(data))
+        if options["output"] == "sticker":
+            await msg.reply_sticker(data, emoji="💬")
+            log.info("Q stage=reply_sticker success bytes=%d", len(data))
+        else:
+            png = _quote_png_bytes(data)
+            if options["output"] == "photo":
+                await msg.reply_photo(png)
+                log.info("Q stage=reply_photo success bytes=%d", len(png))
+            else:
+                await msg.reply_document(png, filename="quote.png")
+                log.info("Q stage=reply_document success bytes=%d", len(png))
     except Exception:
-        log.exception("Q stage=reply_sticker failed; rendered sticker was not sent")
-        await msg.reply_text(
-            "Sticker rendered, but Telegram could not send it. Please try again."
-        )
+        log.exception("Q stage=delivery failed; generated quote was not sent")
+        await msg.reply_text("Quote was created, but Telegram could not send that format. Try /q for a sticker.")
 
 
 async def _source_sticker(msg):
@@ -610,9 +647,10 @@ async def sticker_help(update, context):
     message = (
         "<b>SAM STICKER STUDIO</b>\n\n"
         "<b>Quote stickers</b>\n"
-        "Reply to a text message and send /q to create a quote sticker. "
-        "Use /q r to include the parent-message preview. "
-        "Use /q blue or /q r blue to select a supported bubble color.\n\n"
+        "Reply to a message and send /q to create a quote sticker. "
+        "/q r adds the parent-message preview; /q pink changes the bubble colour. "
+        "/q p sends a PNG image, /q i sends a PNG file, /q c crops replied media, "
+        "and /q anon hides the sender identity. Options can be combined, for example /q r pink anon.\n\n"
         "<b>Photo stickers</b>\n"
         "Reply to a photo and send /q to create a photo-based quote sticker. "
         "/sticker creates a static sticker from a replied photo and attempts to save it to your personal pack automatically.\n\n"
