@@ -252,17 +252,63 @@ def test_q_reply_preview_is_compact_and_optional():
 
 
 @pytest.mark.parametrize("args", [
-    ["pink"], ["blue", "r"], ["r", "pink"], ["red"], ["r", "blue", "extra"],
+    ["red", "blue"], ["r", "pink", "blue"], ["r", "r"], ["gradient"],
 ])
-def test_q_parser_rejects_every_unsupported_combination(args):
+def test_q_parser_rejects_ambiguous_or_unknown_options(args):
     with pytest.raises(ValueError, match="Unsupported Q options"):
         _parse_q_args(args)
+
+
+@pytest.mark.parametrize("colour", sorted(COLORS))
+@pytest.mark.parametrize("prefix", [[], ["r"]])
+def test_q_parser_accepts_every_named_colour_with_optional_reply(prefix, colour):
+    include_reply, bubble = _parse_q_args(prefix + [colour])
+    assert include_reply is ("r" in prefix)
+    assert bubble == tuple(COLORS[colour]) + (255,)
+
+
+def test_q_parser_accepts_colour_before_or_after_reply_flag():
+    assert _parse_q_args(["pink", "r"]) == _parse_q_args(["r", "pink"])
+
+
+def test_q_command_error_lists_supported_colours():
+    class Message:
+        reply_to_message = SimpleNamespace(text="quoted")
+        async def reply_text(self, text, **kwargs):
+            self.sent_text = text
+    msg = Message()
+    update = SimpleNamespace(effective_message=msg, effective_user=SimpleNamespace(id=9))
+    asyncio.run(sticker_studio.q_command(update, SimpleNamespace(args=["pink", "blue"])))
+    assert "Colours:" in msg.sent_text
+    assert "/q pink" in msg.sent_text
 
 
 def test_q_parser_accepts_whitespace_only_string_and_case():
     assert _parse_q_args("   R    BLUE   ") == (
         True, tuple(COLORS["blue"]) + (255,)
     )
+
+
+def test_arabic_sender_name_uses_a_glyph_capable_font_and_is_drawn():
+    shaped = renderer._shape_arabic_run("مرحبا")
+    assert shaped != "مرحبا"
+    cache = {}
+    font = renderer._script_font("م", 28, cache)
+    assert renderer._font_has_glyph(font, shaped)
+    canvas = Image.new("RGBA", (300, 80), (0, 0, 0, 0))
+    emoji_layer = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
+    renderer._draw_rich_line(
+        ImageDraw.Draw(canvas), (10, 10), "مرحبا", 28,
+        (255, 255, 255, 255), cache, emoji_layer,
+    )
+    canvas.alpha_composite(emoji_layer)
+    assert canvas.getchannel("A").getbbox() is not None
+
+
+def test_arabic_and_special_characters_render_in_sender_name():
+    data = render_q_card("Hello!", "مرحبا · Zoë ✨")
+    image = open_webp(data)
+    assert image.getchannel("A").getbbox() is not None
 
 
 def test_q_requires_a_replied_message():
