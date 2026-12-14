@@ -62,7 +62,7 @@ def test_round_variant_is_recognized():
 
 def test_pack_name_obeys_bot_suffix_convention():
     name = _pack_name(123456789, "Disha_chat_bot")
-    assert name.startswith("Disha_123456789_by_")
+    assert name.startswith("Sam_123456789_by_")
     assert name.endswith("_by_Disha_chat_bot")
     assert len(name) <= 64
 
