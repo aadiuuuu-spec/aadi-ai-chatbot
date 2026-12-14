@@ -284,9 +284,9 @@ def _clean_quote_text(value):
                 char = letter.lower()
         normalized.append(char)
     value = "".join(normalized)
-    value = re.sub(r"[ \\t]+", " ", value)
-    value = re.sub(r"\\n[ \\t]*\\n(?:[ \\t]*\\n)+", "\\n\\n", value)
-    return value.strip(" \\n\\t")
+    value = re.sub(r"[ \t]+", " ", value)
+    value = re.sub(r"\n[ \t]*\n(?:[ \t]*\n)+", "\n\n", value)
+    return value.strip(" \n\t")
 
 
 def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
@@ -336,6 +336,12 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
                                    for line in body_lines), default=0) > 390):
         body_size -= 1
         body_lines = _wrap_rich(body, body_size, 390, cache)
+    if len(body_lines) > MAX_QUOTE_LINES:
+        body_lines = body_lines[:MAX_QUOTE_LINES]
+        tail = _clusters(body_lines[-1])
+        while tail and _line_width(tail + ["…"], body_size, cache) > 390:
+            tail.pop()
+        body_lines[-1] = "".join(tail).rstrip() + "…"
     body_line_height = body_size + 9
     body_height = len(body_lines) * body_line_height
 
@@ -346,7 +352,7 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
     gap = 14 if preview_lines else 0
     content_height = header_height + gap + preview_height + 18 + body_height + 20
     card_width = 448
-    card_height = max(142, min(440, content_height))
+    card_height = max(142, min(480, content_height))
     left = (512-card_width)//2
     top = (512-card_height)//2
     box = (left, top, left+card_width, top+card_height)
