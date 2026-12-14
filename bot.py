@@ -2604,7 +2604,7 @@ async def group_tools(update,ctx):
         from urllib.parse import quote_plus
         return await msg.reply_text(small_caps_html("🔎 Search: https://www.google.com/search?q="+quote_plus(" ".join(args))),disable_web_page_preview=True)
     if cmd=="game":
-        return await msg.reply_text(small_caps_html("🎮 Quick game: /truth or /dare. /join to join the current group game."))
+        return await msg.reply_text(small_caps_html("🎮 Quick prompt: use /tr for a random truth-or-dare prompt, or /puzzle for a puzzle."))
     if cmd=="join":
         return await msg.reply_text(small_caps_html("ℹ️ There is no active joinable game session right now. Try /tr or /puzzle."))
     if cmd=="ping":
@@ -2617,7 +2617,8 @@ async def group_tools(update,ctx):
         return await msg.reply_text(
             "<b>SAM — AVAILABLE GROUP COMMANDS</b>\n\n"
             "<b>Moderation:</b> /kick · /ban · /unban · /mute · /unmute · /warn · /warnings · /resetwarns · /promote · /demote\n"
-            "<b>Message and group tools:</b> /pin · /unpin · /purge · /d · /rules · /setrules · /filters · /delfilters · /filterlist · /addblacklist · /removeblock · /blocklist · /approve · /unapprove · /setwelcome · /delsetwelcome\n"
+            "<b>Message and group tools:</b> /pin · /unpin · /purge · /d · /rules · /setrules · /filters · /delfilters · /filterlist · /addblacklist · /removeblock · /blocklist · /approve · /unapprove · /setwelcome · /delsetwelcome · /save · /get · /notes\n"
+            "<b>Community:</b> /afk · /back · /groupinfo · /myid\n"
             "<b>Games and fun:</b> /truth · /dare · /tr · /game · /join · /endgame · /couple · /g · /puzzle · /tictactoe\n"
             "<b>Information:</b> /info · /developer · /ping · /admin · /admins · /report\n\n"
             "Some actions require administrator permissions and the bot's required group permissions.",
@@ -2754,8 +2755,8 @@ async def set_sam_commands(application):
         ("unapprove", "ᴅᴇᴄʟɪɴᴇ ᴀ ᴊᴏɪɴ ʀᴇǫᴜᴇsᴛ"), ("setwelcome", "sᴇᴛ ᴡᴇʟᴄᴏᴍᴇ ᴛᴇxᴛ"),
         ("delsetwelcome", "ʀᴇᴍᴏᴠᴇ ᴡᴇʟᴄᴏᴍᴇ ᴛᴇxᴛ"), ("endgame", "ᴇɴᴅ ᴛʜᴇ ɢʀᴏᴜᴘ ɢᴀᴍᴇ"),
         ("truth", "ᴛʀᴜᴛʜ ǫᴜᴇsᴛɪᴏɴ"), ("dare", "sᴀғᴇ ғᴜɴ ᴅᴀʀᴇ"),
-        ("tr", "ᴛʀᴜᴛʜ ᴏʀ ᴅᴀʀᴇ ʟᴀɴɢᴜᴀɢᴇ"), ("google", "sᴇᴀʀᴄʜ ᴛʜᴇ ᴡᴇʙ"),
-        ("game", "sᴛᴀʀᴛ ᴀ ǫᴜɪᴄᴋ ɢᴀᴍᴇ"), ("join", "ᴊᴏɪɴ ᴛʜᴇ ɢᴀᴍᴇ"),
+        ("tr", "ɢᴇᴛ ᴀ ʀᴀɴᴅᴏᴍ ᴛʀᴜᴛʜ ᴏʀ ᴅᴀʀᴇ"), ("google", "sᴇᴀʀᴄʜ ᴛʜᴇ ᴡᴇʙ"),
+        ("game", "ɢᴇᴛ ᴀ ǫᴜɪᴄᴋ ɢᴀᴍᴇ ᴘʀᴏᴍᴘᴛ"), ("join", "ᴄʜᴇᴄᴋ ғᴏʀ ᴀᴄᴛɪᴠᴇ ɢᴀᴍᴇs"),
         ("info", "ᴀʙᴏᴜᴛ sᴀᴍ"), ("developer", "sᴀᴍ ᴅᴇᴠᴇʟᴏᴘᴇʀ"), ("ping", "ᴄʜᴇᴄᴋ ʙᴏᴛ ʀᴇsᴘᴏɴsᴇ"), ("d", "ᴅᴇʟᴇᴛᴇ ᴛʜᴇ ʀᴇᴘʟɪᴇᴅ ᴍᴇssᴀɢᴇ"),
         ("love", "sᴇɴᴅ ᴀ ғʀɪᴇɴᴅʟʏ ʟᴏᴠᴇ ʀᴇᴀᴄᴛɪᴏɴ"),
         ("hug", "sᴇɴᴅ ᴀ ғʀɪᴇɴᴅʟʏ ʜᴜɢ ʀᴇᴀᴄᴛɪᴏɴ"),
