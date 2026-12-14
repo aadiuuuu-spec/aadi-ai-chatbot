@@ -2749,7 +2749,7 @@ async def set_sam_commands(application):
         ("report", "ᴄᴏɴᴛᴀᴄᴛ ɢʀᴏᴜᴘ ᴀᴅᴍɪɴs"),
         ("commands", "ᴠɪᴇᴡ ᴀʟʟ ɢʀᴏᴜᴘ ᴄᴏᴍᴍᴀɴᴅs"),
         ("kick", "ʀᴇᴍᴏᴠᴇ ᴀ ᴍᴇᴍʙᴇʀ"), ("mute", "ᴍᴜᴛᴇ ᴀ ᴍᴇᴍʙᴇʀ"),
-        ("unmute", "ᴜɴᴍᴜᴛᴇ ᴀ ᴍᴇᴍʙᴇʀ"), ("warn", "ᴡᴀʀɴ ᴀ ᴍᴇᴍʙᴇʀ"),
+        ("unmute", "ᴜɴᴍᴜᴛᴇ ᴀ ᴍᴇᴍʙᴇʀ"), ("unban", "ᴜɴʙᴀɴ ᴀ ᴍᴇᴍʙᴇʀ"), ("warn", "ᴡᴀʀɴ ᴀ ᴍᴇᴍʙᴇʀ"),
         ("warnings", "ᴄʜᴇᴄᴋ ᴡᴀʀɴɪɴɢs"), ("resetwarns", "ʀᴇsᴇᴛ ᴡᴀʀɴɪɴɢs"),
         ("promote", "ᴘʀᴏᴍᴏᴛᴇ ᴀ ᴍᴇᴍʙᴇʀ"), ("demote", "ᴅᴇᴍᴏᴛᴇ ᴀɴ ᴀᴅᴍɪɴ"),
         ("pin", "ᴘɪɴ ᴀ ᴍᴇssᴀɢᴇ"), ("unpin", "ᴜɴᴘɪɴ ᴀ ᴍᴇssᴀɢᴇ"),
@@ -2764,6 +2764,11 @@ async def set_sam_commands(application):
         ("tr", "ɢᴇᴛ ᴀ ʀᴀɴᴅᴏᴍ ᴛʀᴜᴛʜ ᴏʀ ᴅᴀʀᴇ"), ("google", "sᴇᴀʀᴄʜ ᴛʜᴇ ᴡᴇʙ"),
         ("game", "ɢᴇᴛ ᴀ ǫᴜɪᴄᴋ ɢᴀᴍᴇ ᴘʀᴏᴍᴘᴛ"), ("join", "ᴄʜᴇᴄᴋ ғᴏʀ ᴀᴄᴛɪᴠᴇ ɢᴀᴍᴇs"),
         ("info", "ᴀʙᴏᴜᴛ sᴀᴍ"), ("developer", "sᴀᴍ ᴅᴇᴠᴇʟᴏᴘᴇʀ"), ("ping", "ᴄʜᴇᴄᴋ ʙᴏᴛ ʀᴇsᴘᴏɴsᴇ"), ("d", "ᴅᴇʟᴇᴛᴇ ᴛʜᴇ ʀᴇᴘʟɪᴇᴅ ᴍᴇssᴀɢᴇ"),
+        ("q", "ᴄʀᴇᴀᴛᴇ ᴀ ǫᴜᴏᴛᴇ ᴏʀ ᴛᴇxᴛ sᴛɪᴄᴋᴇʀ"),
+        ("sticker", "ᴄᴏɴᴠᴇʀᴛ ᴀ ʀᴇᴘʟɪᴇᴅ ᴘʜᴏᴛᴏ ᴛᴏ ᴀ sᴛɪᴄᴋᴇʀ"),
+        ("own", "sᴀᴠᴇ ᴀ ʀᴇᴘʟɪᴇᴅ sᴛɪᴄᴋᴇʀ ᴛᴏ ʏᴏᴜʀ ᴘᴀᴄᴋ"),
+        ("pack", "ᴏᴘᴇɴ ʏᴏᴜʀ ᴘᴇʀsᴏɴᴀʟ sᴛɪᴄᴋᴇʀ ᴘᴀᴄᴋ"),
+        ("stickerhelp", "ᴏᴘᴇɴ ᴛʜᴇ sᴛɪᴄᴋᴇʀ sᴛᴜᴅɪᴏ ɢᴜɪᴅᴇ"),
         ("love", "sᴇɴᴅ ᴀ ғʀɪᴇɴᴅʟʏ ʟᴏᴠᴇ ʀᴇᴀᴄᴛɪᴏɴ"),
         ("hug", "sᴇɴᴅ ᴀ ғʀɪᴇɴᴅʟʏ ʜᴜɢ ʀᴇᴀᴄᴛɪᴏɴ"),
         ("miss", "sᴇɴᴅ ᴀ ᴍɪss-ʏᴏᴜ ʀᴇᴀᴄᴛɪᴏɴ"),
@@ -2789,11 +2794,6 @@ async def set_sam_commands(application):
         ("bye", "sᴀʏ ɢᴏᴏᴅʙʏᴇ"),
         ("sorry", "sᴇɴᴅ ᴀɴ ᴀᴘᴏʟᴏɢʏ ʀᴇᴀᴄᴛɪᴏɴ"),
         ("slap", "ᴘʟᴀʏғᴜʟ ɢᴀᴍᴇ ʀᴇᴀᴄᴛɪᴏɴ"),
-        ("q", "ᴄʀᴇᴀᴛᴇ ᴀ ǫᴜᴏᴛᴇ ᴏʀ ᴛᴇxᴛ sᴛɪᴄᴋᴇʀ"),
-        ("sticker", "ᴄᴏɴᴠᴇʀᴛ ᴀ ʀᴇᴘʟɪᴇᴅ ᴘʜᴏᴛᴏ ᴛᴏ ᴀ sᴛɪᴄᴋᴇʀ"),
-        ("own", "sᴀᴠᴇ ᴀ ʀᴇᴘʟɪᴇᴅ sᴛɪᴄᴋᴇʀ ᴛᴏ ʏᴏᴜʀ ᴘᴀᴄᴋ"),
-        ("pack", "ᴏᴘᴇɴ ʏᴏᴜʀ ᴘᴇʀsᴏɴᴀʟ sᴛɪᴄᴋᴇʀ ᴘᴀᴄᴋ"),
-        ("stickerhelp", "ᴏᴘᴇɴ ᴛʜᴇ sᴛɪᴄᴋᴇʀ sᴛᴜᴅɪᴏ ɢᴜɪᴅᴇ"),
     ]
     small_caps = str.maketrans(
         "ᴀʙᴄᴅᴇғɢʜɪᴊᴋʟᴍɴᴏᴘǫʀᴛᴜᴠᴡʏᴢ",
@@ -2809,7 +2809,10 @@ async def set_sam_commands(application):
             for name in getattr(handler, "commands", ()):
                 registered.add(str(name).lower())
 
-    ordered_names = list(dict.fromkeys(name for name, _ in commands))
+    # Telegram permits at most 100 commands per scope. Keep all core, admin,
+    # and Sticker Studio entries visible; secondary aliases/reactions stay in /help.
+    menu_hidden = {"commands", "slap", "sad", "cry", "mad", "scared", "excited"}
+    ordered_names = list(dict.fromkeys(name for name, _ in commands if name not in menu_hidden))
     for name in sorted(registered):
         if name not in descriptions:
             descriptions[name] = "Use /help for command instructions."
