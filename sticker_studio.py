@@ -81,6 +81,10 @@ def _color_args(args):
     tokens = list(args or [])
     rounded = bool(tokens and tokens[0].lower() in {"r", "round"})
     if rounded: tokens.pop(0)
+    if tokens and tokens[0].lower().startswith("bg:"):
+        background = _color_value(tokens[0][3:])
+        if background:
+            return [background], rounded, " ".join(tokens[1:]).strip(" ,"), False
     gradient = bool(tokens and tokens[0].lower() == "gradient")
     if gradient:
         tokens.pop(0)
