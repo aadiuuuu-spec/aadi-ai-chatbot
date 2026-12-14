@@ -610,7 +610,7 @@ MENU_PAGES = {
         "👥 <b>FRIENDS & TAGS</b>\n\n"
         "/addf tag — Save the replied-to member under a tag.\n"
         "/tag tag or /t tag — Mention friends saved under that tag.\n"
-        "/ctag old new — Rename a saved friend tag.\n"
+        "Reply to the member and use /ctag new_tag — Rename their saved tag.\n"
         "/delf tag — Remove a saved friend entry.\n"
         "/allf — List your saved friends and tags.\n"
         "/friend — Count your saved friends.\n"
@@ -651,8 +651,8 @@ MENU_PAGES = {
         "/dare [en|hi] — Get a safe, chat-only prompt.\n"
         "/tr [en|hi] — Get a truth-or-dare style prompt.\n"
         "/game — Show the quick group-game prompt.\n"
-        "/join — Join the current quick group game.\n"
-        "/endgame — End the active group game (admin use).\n"
+        "/join — Currently inactive; no joinable game session is running.\n"
+        "/endgame — Admins clear active in-memory group games, including Tic-Tac-Toe.\n"
         "/kill and /revive — Legacy fictional game-stat commands; they do not describe or cause real-world harm."
     ),
     "menu_admin": (
@@ -779,10 +779,10 @@ async def help_cmd(update, ctx):
         "<b>🎮 Games</b>\n"
         "/g 456 — Guess in the active group event. /couple — Random group pair. /puzzle — Get a puzzle.\n"
         "/tictactoe — Reply to a member to start. /truth en or /dare hi — Safe prompts. /tr — Random truth or dare.\n"
-        "/game — Show a quick prompt. /join — Check for a joinable game (none may be active). /endgame — Clear legacy game state. /kill and /revive — Legacy fictional game stats.\n\n"
+        "/game — Show a quick prompt. /join — Currently inactive; no joinable game session is implemented. /endgame — Admins clear active in-memory group games. /kill and /revive — Legacy fictional game stats.\n\n"
         "<b>👥 Friends</b>\n"
         "/addf tag — Reply to save a friend. /tag tag or /t tag — Mention saved friends.\n"
-        "/ctag old new — Reply to rename a tag. /delf tag — Remove. /allf — List. /friend — Count. /friends — Full instructions. /setemoji — Add a custom emoji.\n\n"
+        "Reply to the member and use /ctag new_tag — Rename their tag. /delf tag — Remove. /allf — List. /friend — Count. /friends — Full instructions. /setemoji — Add a custom emoji.\n\n"
         "<b>🛡️ Group tools</b>\n"
         "/groupinfo — Group details. /admin or /admins — List admins. /report — Contact admins. /afk [reason] — Mark yourself away. /back — Clear AFK status. /save name text — Admins save a group note. /get name — Read it. /notes — List notes.\n"
         "/kick, /ban, /unban, /mute, /unmute — Moderate members. /warn, /warnings, /resetwarns — Manage warnings.\n"
@@ -2587,7 +2587,12 @@ async def group_tools(update,ctx):
     if cmd=="delsetwelcome":
         group_state(chat.id,"welcome","",True); return await msg.reply_text(small_caps_html("✅ <b>WELCOME MESSAGE REMOVED</b>\nThe custom welcome message has been disabled."),parse_mode="HTML")
     if cmd=="endgame":
-        GAMES.pop(chat.id,None); return await msg.reply_text(small_caps_html("🎮 <b>GAME ENDED</b>\nThe active group game has been closed."),parse_mode="HTML")
+        removed=0
+        for game_key in list(GAMES):
+            if game_key==chat.id or (isinstance(game_key,tuple) and game_key and game_key[0]==chat.id):
+                GAMES.pop(game_key,None); removed+=1
+        message="🎮 <b>GAME ENDED</b>\\nActive in-memory group games were cleared." if removed else "ℹ️ No active in-memory group game was found."
+        return await msg.reply_text(small_caps_html(message),parse_mode="HTML")
     if cmd in {"truth","dare","tr"}:
         lang=(args[0].lower() if args else "en")
         truths={"en":["What is one skill you'd like to learn?","What is a small thing that makes your day better?","Which fictional world would you visit?"],
