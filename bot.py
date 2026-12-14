@@ -707,11 +707,16 @@ async def start(update,ctx):
     except Exception:
         log.debug("Could not add heart reaction to /start message",exc_info=True)
     r=touch(update.effective_user)
-    await update.message.reply_text(small_caps_html(
-        f"🌷 <b>SAM | AI COMPANION</b>\n\nʜᴇʏ, {html.escape(update.effective_user.first_name or 'there')}. ᴡᴇʟᴄᴏᴍᴇ ᴛᴏ sᴀᴍ.\n"
-        f"━━━━━━━━━━━━━━━━━━\n💰 <b>{r['coins']}</b> ᴄᴏɪɴs  ·  ⭐ <b>ʟᴇᴠᴇʟ {r['level']}</b>  ·  🔥 <b>{r['streak']}</b>-ᴅᴀʏ sᴛʀᴇᴀᴋ\n\n"
-        "<blockquote>ᴄʜᴀᴛ ᴡɪᴛʜ sᴀᴍ ᴅɪʀᴇᴄᴛʟʏ, ᴏʀ ᴄʜᴏᴏsᴇ ᴀ sᴇᴄᴛɪᴏɴ ʙᴇʟᴏᴡ ᴛᴏ ᴇxᴘʟᴏʀᴇ ᴛʜᴇ ғᴇᴀᴛᴜʀᴇs.</blockquote>\n"
-        "<i>ᴛᴀᴘ ᴀ ᴄᴀᴛᴇɢᴏʀʏ ᴛᴏ ᴏᴘᴇɴ ɪᴛs ᴄᴏᴍᴍᴀɴᴅ ɢᴜɪᴅᴇ.</i>",parse_mode=ParseMode.HTML,reply_markup=menu())
+    await update.message.reply_text(
+        small_caps_html(
+            f"🌷 <b>SAM | AI COMPANION</b>\n\nʜᴇʏ, {html.escape(update.effective_user.first_name or 'there')}. ᴡᴇʟᴄᴏᴍᴇ ᴛᴏ sᴀᴍ.\n"
+            f"━━━━━━━━━━━━━━━━━━\n💰 <b>{r['coins']}</b> ᴄᴏɪɴs  ·  ⭐ <b>ʟᴇᴠᴇʟ {r['level']}</b>  ·  🔥 <b>{r['streak']}</b>-ᴅᴀʏ sᴛʀᴇᴀᴋ\n\n"
+            "<blockquote>ᴄʜᴀᴛ ᴡɪᴛʜ sᴀᴍ ᴅɪʀᴇᴄᴛʟʏ, ᴏʀ ᴄʜᴏᴏsᴇ ᴀ sᴇᴄᴛɪᴏɴ ʙᴇʟᴏᴡ ᴛᴏ ᴇxᴘʟᴏʀᴇ ᴛʜᴇ ғᴇᴀᴛᴜʀᴇs.</blockquote>\n"
+            "<i>ᴛᴀᴘ ᴀ ᴄᴀᴛᴇɢᴏʀʏ ᴛᴏ ᴏᴘᴇɴ ɪᴛs ᴄᴏᴍᴍᴀɴᴅ ɢᴜɪᴅᴇ.</i>"
+        ),
+        parse_mode=ParseMode.HTML,
+        reply_markup=menu(),
+    )
 
 async def buttons(update,ctx):
     q=update.callback_query
