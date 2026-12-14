@@ -1073,7 +1073,7 @@ async def number_guess(update, ctx):
         report = professional_report(
             "NUMBER CHALLENGE — ROUND WON",
             [("Winner", [
-                ("Player", player.full_name or player.first_name or "Player"),
+                ("Player", getattr(player, "full_name", None) or getattr(player, "first_name", None) or "Player"),
                 ("Correct number", guess),
                 ("Reward credited", "2,400 coins"),
             ])],
