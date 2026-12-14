@@ -152,6 +152,17 @@ def _privacy_hidden(context, user_id):
     return bool(row and row["hidden"])
 
 
+async def _reply_sticker_with_retry(message, data, emoji):
+    for attempt in range(2):
+        try:
+            return await message.reply_sticker(data, emoji=emoji)
+        except (TimedOut, NetworkError, RetryAfter) as exc:
+            if attempt:
+                raise
+            delay = min(max(float(getattr(exc, "retry_after", 0.4)), 0.2), 2.0)
+            await asyncio.sleep(delay)
+
+
 async def _is_chat_admin(context, chat_id, user_id):
     if chat_id > 0:
         return True
