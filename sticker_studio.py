@@ -187,17 +187,21 @@ async def _quote_avatar_bytes(context, sender):
 
 
 def _parse_q_args(args):
-    """Accept exactly /q, /q blue, /q r and /q r blue."""
+    """Accept /q, /q r, or either with one named colour (in either order)."""
     if isinstance(args, str):
         tokens = args.strip().lower().split()
     else:
         tokens = []
         for value in (args or []):
             tokens.extend(str(value).strip().lower().split())
-    if tokens not in ([], ["blue"], ["r"], ["r", "blue"]):
+
+    if tokens.count("r") > 1:
         raise ValueError("Unsupported Q options")
-    include_reply = bool(tokens and tokens[0] == "r")
-    bubble_color = tuple(COLORS["blue"]) + (255,) if "blue" in tokens else None
+    include_reply = "r" in tokens
+    colors = [token for token in tokens if token != "r"]
+    if len(colors) > 1 or any(color not in COLORS for color in colors):
+        raise ValueError("Unsupported Q options")
+    bubble_color = tuple(COLORS[colors[0]]) + (255,) if colors else None
     return include_reply, bubble_color
 
 
@@ -381,19 +385,22 @@ async def q_command(update, context):
     try:
         include_reply_preview, bubble_color = _parse_q_args(getattr(context, "args", None))
     except ValueError:
-        return await msg.reply_text("Use only: /q, /q blue, /q r or /q r blue.")
+        return await msg.reply_text(
+            "Use /q, /q r, or add one colour: /q pink or /q r pink.\n"
+            "Colours: " + ", ".join(sorted(set(COLORS))) + "."
+        )
     replied = getattr(msg, "reply_to_message", None)
     if not replied:
         return await msg.reply_text(
             "Reply to a text, photo, video or GIF with /q.\n"
-            "Options: /q blue, /q r, /q r blue."
+            "Options: /q [colour], /q r, /q r [colour]."
         )
     # /q r without a parent is a normal quote, not a failed operation.
     if include_reply_preview and not getattr(replied, "reply_to_message", None):
         include_reply_preview = False
     log.info(
         "Q stage=parser accepted reply_preview=%s theme=%s",
-        include_reply_preview, "blue" if bubble_color else "default",
+        include_reply_preview, next((name for name, rgb in COLORS.items() if bubble_color and tuple(rgb) == tuple(bubble_color[:3])), "default"),
     )
     try:
         data = await _make_quote_sticker(
