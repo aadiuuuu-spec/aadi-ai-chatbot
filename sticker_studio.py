@@ -165,7 +165,7 @@ async def _quote_avatar_bytes(context, sender):
 
 
 def _parse_q_args(args):
-    """Accept /q, /q blue, /q r and /q r blue only."""
+    """Parse quote-card modifiers while preserving the existing tuple API."""
     if isinstance(args, str):
         tokens = args.strip().split()
     else:
@@ -174,10 +174,24 @@ def _parse_q_args(args):
     include_reply = "r" in tokens
     if include_reply:
         tokens.remove("r")
-    if len(tokens) > 1 or (tokens and tokens[0] != "blue"):
+    if len(tokens) > 1 or (tokens and tokens[0] not in COLORS):
         raise ValueError("Unsupported Q options")
-    color = tuple(COLORS["blue"]) + (255,) if tokens else None
+    color = tuple(COLORS[tokens[0]]) + (255,) if tokens else None
     return include_reply, color
+
+
+def _parse_q_text_args(args):
+    """Parse /q text-sticker arguments: optional color list followed by text."""
+    if isinstance(args, str):
+        tokens = args.strip().split()
+    else:
+        tokens = [part for value in (args or []) for part in str(value).strip().split()]
+    if not tokens:
+        return None
+    colors, rounded, text = _color_args(tokens)
+    if not text:
+        raise ValueError("Text is required after the color option")
+    return colors, rounded, text
 
 
 async def _make_quote_sticker(context, replied, include_reply_preview=False, bubble_color=None):
@@ -244,25 +258,39 @@ async def _make_quote_sticker(context, replied, include_reply_preview=False, bub
 
 
 async def q_command(update, context):
-    """Generate a quote sticker only; saving is exclusively handled by /own."""
+    """Create a text/quote sticker; never writes to a personal sticker pack."""
     msg, user = update.effective_message, update.effective_user
     if not msg or not user:
         return
     replied = getattr(msg, "reply_to_message", None)
-    if not replied:
-        return await msg.reply_text(
-            "Reply to a text, photo, video or GIF with /q.\n"
-            "Use /q blue, /q r or /q r blue for options."
-        )
+    args = getattr(context, "args", None) or []
+
     try:
-        include_reply, bubble_color = _parse_q_args(getattr(context, "args", None))
-        data = await _make_quote_sticker(context, replied,
-                                         include_reply_preview=include_reply,
-                                         bubble_color=bubble_color)
+        if replied:
+            include_reply, bubble_color = _parse_q_args(args)
+            data = await _make_quote_sticker(
+                context, replied, include_reply_preview=include_reply,
+                bubble_color=bubble_color,
+            )
+        else:
+            parsed = _parse_q_text_args(args)
+            if not parsed:
+                return await msg.reply_text(
+                    "Reply to a message with /q, or create a text sticker with /q Hello.\n"
+                    "Examples: /q red Hello, /q blue Hello, /q r (on a reply)."
+                )
+            colors, rounded, text = parsed
+            data = render_text_sticker(text, colors=colors, rounded=rounded)
     except ValueError as exc:
-        if str(exc) == "Unsupported Q options":
-            return await msg.reply_text("Use only /q, /q blue, /q r or /q r blue.")
-        stage = str(exc).split(":", 1)[0]
+        message = str(exc)
+        if message == "Unsupported Q options":
+            return await msg.reply_text(
+                "For quote cards use /q, /q blue, /q red or /q r. "
+                "For text stickers use /q [color] Your text."
+            )
+        if message == "Text is required after the color option":
+            return await msg.reply_text("Text sticker ke liye /q red Hello jaisa command use karo.")
+        stage = message.split(":", 1)[0]
         log.exception("Q generation failed at stage=%s", stage)
         await msg.reply_text(f"Quote sticker failed during {stage}. Please try another message.")
         return
@@ -462,7 +490,7 @@ async def install_sticker_studio(application):
         application.add_handler(CommandHandler(name, callback))
     try:
         additions = [
-            BotCommand("q", "make a quote sticker from a replied message"),
+            BotCommand("q", "create a text or reply quote sticker"),
             BotCommand("sticker", "convert a replied photo to a sticker"),
             BotCommand("own", "save a replied sticker to your personal pack"),
             BotCommand("pack", "open your personal sticker pack"),
