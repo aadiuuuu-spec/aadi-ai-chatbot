@@ -341,3 +341,65 @@ def test_q_photo_download_failure_has_download_stage(monkeypatch):
         asyncio.run(sticker_studio._make_quote_sticker(
             SimpleNamespace(bot=SimpleNamespace(), bot_data={}), target
         ))
+
+
+
+def test_video_payload_downloads_original_file_and_renders_static_frame(monkeypatch):
+    captured = {}
+    async def fake_download(context, file_id, **kwargs):
+        captured["file_id"] = file_id
+        return b"original-video"
+    async def fake_extract(raw):
+        assert raw == b"original-video"
+        return b"png-frame"
+    def fake_render(*args, **kwargs):
+        captured["render"] = kwargs
+        return b"static-webp"
+    monkeypatch.setattr(sticker_studio, "_telegram_file_bytes", fake_download)
+    monkeypatch.setattr(sticker_studio, "_extract_video_frame", fake_extract)
+    monkeypatch.setattr(sticker_studio, "render_quote_card", fake_render)
+    target = SimpleNamespace(
+        animation=SimpleNamespace(file_id="original-animation-id"),
+        video=None, video_note=None, thumbnail=SimpleNamespace(file_id="thumb-id"),
+        caption="must not be rendered",
+    )
+    context = SimpleNamespace(bot=SimpleNamespace(), bot_data={})
+    result = asyncio.run(sticker_studio._make_quote_sticker(context, target))
+    assert result == b"static-webp"
+    assert captured["file_id"] == "original-animation-id"
+    assert captured["render"]["image_only"] is True
+    assert captured["render"]["photo_bytes"] == b"png-frame"
+
+
+def test_avatar_failure_does_not_stop_text_quote(monkeypatch):
+    async def fail_avatar(*args, **kwargs):
+        raise OSError("private profile")
+    captured = {}
+    def fake_render(*args, **kwargs):
+        captured.update(kwargs)
+        return b"quote"
+    monkeypatch.setattr(sticker_studio, "_quote_avatar_bytes", fail_avatar)
+    monkeypatch.setattr(sticker_studio, "render_quote_card", fake_render)
+    target = SimpleNamespace(
+        from_user=SimpleNamespace(id=4, full_name="Member"),
+        text="Hello", photo=None, animation=None, video=None, video_note=None,
+        reply_to_message=None,
+    )
+    result = asyncio.run(sticker_studio._make_quote_sticker(
+        SimpleNamespace(bot=SimpleNamespace(), bot_data={}), target
+    ))
+    assert result == b"quote"
+    assert captured["sender_name"] == "Member"
+    assert captured[2] is None
+
+
+def test_extract_quote_payload_keeps_sender_and_body_separate():
+    target = SimpleNamespace(
+        from_user=SimpleNamespace(id=3, full_name="𝐀ᴅɪᴛʏᴀ"),
+        text="Hello #Disha!!!", photo=None, animation=None, video=None,
+        video_note=None, reply_to_message=None,
+    )
+    payload = sticker_studio.extract_quote_payload(target)
+    assert payload["sender_name"] == "𝐀ᴅɪᴛʏᴀ"
+    assert payload["message_text"] == "Hello #Disha!!!"
+    assert payload["reply_preview"] == ""
