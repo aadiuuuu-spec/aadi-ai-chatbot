@@ -245,46 +245,22 @@ async def _extract_video_frame(raw):
     return stdout
 
 
-async def _make_quote_sticker(context, replied, include_reply_preview=False, bubble_color=None):
-    """Normalize one replied Telegram message into a static WEBP sticker."""
-    sender = getattr(replied, "from_user", None)
-    sender_name = getattr(sender, "full_name", None) or "Telegram User"
-
+def extract_quote_payload(replied, include_reply_preview=False):
+    """Convert a Telegram message into a small, renderer-independent payload."""
     photo = getattr(replied, "photo", None)
     animation = getattr(replied, "animation", None)
     video = getattr(replied, "video", None)
     video_note = getattr(replied, "video_note", None)
-
-    # Photo quotes are image-only: caption and sender metadata are intentionally ignored.
     if photo:
-        try:
-            raw = await _telegram_file_bytes(context, photo[-1].file_id)
-        except Exception as exc:
-            log.exception("Q stage=download photo fetch failed")
-            raise ValueError("download: Telegram photo download failed") from exc
-        try:
-            return render_quote_card("", "", None, photo_bytes=raw, image_only=True)
-        except Exception as exc:
-            log.exception("Q stage=decode photo conversion failed")
-            raise ValueError("decode: Telegram photo could not be decoded or encoded") from exc
-
-    # Download the original animation/video, never substitute a thumbnail silently.
+        return {"kind": "photo", "photo_file_id": photo[-1].file_id, "image_only": True}
     if animation or video or video_note:
         media = animation or video or video_note
-        try:
-            raw = await _telegram_file_bytes(context, media.file_id)
-        except Exception as exc:
-            log.exception("Q stage=download video/GIF fetch failed")
-            raise ValueError("download: Telegram video/GIF download failed") from exc
-        try:
-            frame = await _extract_video_frame(raw)
-            return render_quote_card("", "", None, photo_bytes=frame, image_only=True)
-        except Exception as exc:
-            log.exception("Q stage=decode video/GIF frame extraction failed")
-            if isinstance(exc, ValueError) and str(exc).startswith("decode:"):
-                raise
-            raise ValueError("decode: video/GIF frame could not be extracted") from exc
+        return {
+            "kind": "video", "media_file_id": media.file_id,
+            "frame_only": True, "image_only": True,
+        }
 
+    sender = getattr(replied, "from_user", None)
     message_text = getattr(replied, "text", None) or ""
     if not message_text:
         if getattr(replied, "sticker", None):
@@ -304,7 +280,6 @@ async def _make_quote_sticker(context, replied, include_reply_preview=False, bub
         else:
             message_text = "Shared a message"
 
-    avatar = await _quote_avatar_bytes(context, sender)
     preview = ""
     parent = getattr(replied, "reply_to_message", None)
     if include_reply_preview and parent:
@@ -313,10 +288,89 @@ async def _make_quote_sticker(context, replied, include_reply_preview=False, bub
         parent_sender = getattr(getattr(parent, "from_user", None), "full_name", None)
         if parent_sender:
             preview = f"{parent_sender}: {preview}"
+    return {
+        "kind": "text",
+        "sender": sender,
+        "sender_name": getattr(sender, "full_name", None) or "Telegram User",
+        "message_text": message_text,
+        "reply_preview": preview,
+    }
+
+
+async def fetch_media_assets(context, payload):
+    """Fetch only the assets required by the normalized Q payload."""
+    kind = payload["kind"]
+    if kind in {"photo", "video"}:
+        file_id = payload.get("photo_file_id") or payload.get("media_file_id")
+        try:
+            raw = await _telegram_file_bytes(context, file_id)
+        except Exception as exc:
+            log.exception("Q stage=download %s asset fetch failed", kind)
+            raise ValueError(f"download: Telegram {kind} download failed") from exc
+        return {"media_bytes": raw}
+
+    # Avatar retrieval is deliberately best-effort.
+    return {"avatar_bytes": await _quote_avatar_bytes(context, payload.get("sender"))}
+
+
+def render_quote_output(payload, assets, bubble_color=None):
+    """Render normalized Q payloads into a static 512px WEBP sticker."""
+    kind = payload["kind"]
+    if kind == "photo":
+        try:
+            return render_quote_card(
+                "", "", None, photo_bytes=assets["media_bytes"], image_only=True
+            )
+        except Exception as exc:
+            log.exception("Q stage=decode photo conversion failed")
+            raise ValueError("decode: Telegram photo could not be decoded or encoded") from exc
+
+    if kind == "video":
+        try:
+            frame = asyncio.run(_extract_video_frame(assets["media_bytes"]))
+        except RuntimeError as exc:
+            # This path is used by sync callers only; q_command uses the async wrapper below.
+            raise ValueError("decode: video frame extraction failed") from exc
+        except Exception as exc:
+            log.exception("Q stage=decode video/GIF frame extraction failed")
+            if isinstance(exc, ValueError) and str(exc).startswith("decode:"):
+                raise
+            raise ValueError("decode: video/GIF frame could not be extracted") from exc
+        try:
+            return render_quote_card("", "", None, photo_bytes=frame, image_only=True)
+        except Exception as exc:
+            log.exception("Q stage=decode video frame image conversion failed")
+            raise ValueError("decode: extracted video frame could not be rendered") from exc
+
     return render_quote_card(
-        message_text, sender_name, avatar,
-        reply_preview=preview, bubble_color=bubble_color,
+        payload["message_text"], payload["sender_name"], assets.get("avatar_bytes"),
+        reply_preview=payload.get("reply_preview", ""), bubble_color=bubble_color,
     )
+
+
+async def _render_quote_output_async(payload, assets, bubble_color=None):
+    """Async media renderer so FFmpeg extraction never blocks the event loop."""
+    if payload["kind"] != "video":
+        return render_quote_output(payload, assets, bubble_color)
+    try:
+        frame = await _extract_video_frame(assets["media_bytes"])
+    except Exception as exc:
+        log.exception("Q stage=decode video/GIF frame extraction failed")
+        if isinstance(exc, ValueError) and str(exc).startswith("decode:"):
+            raise
+        raise ValueError("decode: video/GIF frame could not be extracted") from exc
+    try:
+        return render_quote_card("", "", None, photo_bytes=frame, image_only=True)
+    except Exception as exc:
+        log.exception("Q stage=decode video frame image conversion failed")
+        raise ValueError("decode: extracted video frame could not be rendered") from exc
+
+
+async def _make_quote_sticker(context, replied, include_reply_preview=False, bubble_color=None):
+    """Run the Q payload -> assets -> renderer pipeline."""
+    payload = extract_quote_payload(replied, include_reply_preview=include_reply_preview)
+    assets = await fetch_media_assets(context, payload)
+    return await _render_quote_output_async(payload, assets, bubble_color)
 
 
 async def q_command(update, context):
