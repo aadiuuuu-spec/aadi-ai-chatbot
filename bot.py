@@ -679,7 +679,7 @@ MENU_PAGES = {
         "<b>Games:</b> /g · /couple · /puzzle · /tictactoe · /kill · /revive · /truth · /dare · /tr · /game · /join · /endgame\n"
         "<b>Friends:</b> /addf · /tag · /t · /ctag · /delf · /allf · /friend · /friends · /setemoji\n"
         "<b>Group tools:</b> /admin · /admins · /report · /kick · /ban · /unban · /mute · /unmute · /warn · /warnings · /resetwarns · /promote · /demote · /pin · /unpin · /purge · /rules · /setrules · /filters · /delfilters · /filterlist · /addblacklist · /removeblock · /blocklist · /approve · /unapprove · /setwelcome · /delsetwelcome\n"
-        "<b>Stickers:</b> /q · /sticker · /own · /pack · /delsticker · /stickerhelp\n"
+        "<b>Stickers:</b> /q · /sticker · /own · /pack · /stickerhelp\n"
         "<b>Media:</b> /waifu · /url\n"
         "<b>Social:</b> " + " · ".join("/" + x for x in ACTIONS) +
         "\n\nUse the category buttons for explanations and examples. Commands may be limited by chat type, permissions or reply context."
