@@ -804,7 +804,8 @@ async def sticker_help(update, context):
         "• Reply + /q — make a quote sticker\n"
         "• Reply + /q r — include the parent reply\n"
         "• Reply + /q 3 — combine 3 recent group messages\n"
-        "• /q #ff6688 or /q gradient #ff6688,#3344ff — custom colours\n\n"
+        "• /q #ff6688 — text colour; /q bg:#ff6688 — card background\n"
+        "• /q gradient #ff6688,#3344ff — gradient background\n\n"
         "<b>Choose what you want to do.</b>",
         parse_mode="HTML",
         reply_markup=_sticker_menu_keyboard(),
