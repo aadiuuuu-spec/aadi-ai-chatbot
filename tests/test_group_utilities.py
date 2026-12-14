@@ -1,0 +1,129 @@
+import asyncio
+from types import SimpleNamespace
+
+import bot
+
+
+class FakeMessage:
+    def __init__(self, text="", reply_to_message=None):
+        self.text = text
+        self.reply_to_message = reply_to_message
+        self.entities = []
+        self.sent = []
+
+    async def reply_text(self, text, **kwargs):
+        self.sent.append((text, kwargs))
+
+
+class FakeConnection:
+    def __init__(self, select_rows=None, rowcount=1):
+        self.calls = []
+        self.select_rows = list(select_rows or [])
+        self.rowcount = rowcount
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+    def execute(self, sql, params=()):
+        self.calls.append((sql, params))
+        if "SELECT reason,last_notice_at FROM afk_status" in sql:
+            row = self.select_rows.pop(0) if self.select_rows else None
+            return SimpleNamespace(fetchone=lambda: row)
+        if sql.startswith("DELETE FROM afk_status"):
+            return SimpleNamespace(rowcount=self.rowcount)
+        return SimpleNamespace(rowcount=self.rowcount)
+
+
+def test_afk_saves_reason_for_group(monkeypatch):
+    db = FakeConnection()
+    monkeypatch.setattr(bot, "conn", lambda: db)
+    actor = SimpleNamespace(id=101, first_name="Member", full_name="Member")
+    chat = SimpleNamespace(id=-100123, type="supergroup")
+    msg = FakeMessage("/afk lunch")
+    update = SimpleNamespace(effective_message=msg, effective_chat=chat, effective_user=actor)
+    ctx = SimpleNamespace(args=["lunch"])
+
+    asyncio.run(bot.afk(update, ctx))
+
+    assert any("INSERT INTO afk_status" in sql for sql, _ in db.calls)
+    assert "lunch" in msg.sent[0][0]
+
+
+def test_afk_is_group_only():
+    msg = FakeMessage("/afk")
+    update = SimpleNamespace(
+        effective_message=msg,
+        effective_chat=SimpleNamespace(id=101, type="private"),
+        effective_user=SimpleNamespace(id=101, first_name="Member", full_name="Member"),
+    )
+    asyncio.run(bot.afk(update, SimpleNamespace(args=[])))
+    assert "group" in msg.sent[0][0].lower()
+
+
+def test_back_clears_saved_afk_status(monkeypatch):
+    db = FakeConnection(rowcount=1)
+    monkeypatch.setattr(bot, "conn", lambda: db)
+    actor = SimpleNamespace(id=101, first_name="Member")
+    msg = FakeMessage("/back")
+    update = SimpleNamespace(
+        effective_message=msg,
+        effective_chat=SimpleNamespace(id=-100123, type="supergroup"),
+        effective_user=actor,
+    )
+
+    asyncio.run(bot.back(update, SimpleNamespace(args=[])))
+
+    assert any("DELETE FROM afk_status" in sql for sql, _ in db.calls)
+    assert "cleared" in msg.sent[0][0].lower()
+
+
+def test_afk_notice_is_sent_for_replied_member_once_per_cooldown(monkeypatch):
+    db = FakeConnection(select_rows=[{"reason": "lunch", "last_notice_at": 0}])
+    monkeypatch.setattr(bot, "conn", lambda: db)
+    monkeypatch.setattr(bot, "group_state", lambda *args, **kwargs: "[]" if args[1] == "blacklist" else "{}")
+    actor = SimpleNamespace(id=1, first_name="Sender")
+    away = SimpleNamespace(id=2, first_name="Away", full_name="Away")
+    msg = FakeMessage("Where are you?", reply_to_message=SimpleNamespace(from_user=away))
+    update = SimpleNamespace(
+        effective_message=msg,
+        effective_chat=SimpleNamespace(id=-100123, type="supergroup"),
+        effective_user=actor,
+    )
+
+    asyncio.run(bot.group_text_tools(update, SimpleNamespace()))
+
+    assert any("is currently AFK" in text and "lunch" in text for text, _ in msg.sent)
+    assert any("UPDATE afk_status SET last_notice_at" in sql for sql, _ in db.calls)
+
+
+def test_group_notes_save_get_and_list(monkeypatch):
+    state = {}
+    def fake_group_state(chat_id, key, value=None, write=False):
+        if write:
+            state[key] = value
+        return state.get(key, "")
+    monkeypatch.setattr(bot, "group_state", fake_group_state)
+    async def admin_ok(*args, **kwargs):
+        return True
+    monkeypatch.setattr(bot, "group_admin", admin_ok)
+
+    actor = SimpleNamespace(id=1, first_name="Admin")
+    chat = SimpleNamespace(id=-100123, type="supergroup")
+
+    save_msg = FakeMessage("/save welcome Hello everyone")
+    save_update = SimpleNamespace(effective_message=save_msg, effective_chat=chat, effective_user=actor)
+    asyncio.run(bot.group_tools(save_update, SimpleNamespace(args=["welcome", "Hello", "everyone"])))
+    assert "welcome" in state["notes"]
+
+    get_msg = FakeMessage("/get welcome")
+    get_update = SimpleNamespace(effective_message=get_msg, effective_chat=chat, effective_user=actor)
+    asyncio.run(bot.group_tools(get_update, SimpleNamespace(args=["welcome"])))
+    assert "Hello everyone" in get_msg.sent[0][0]
+
+    list_msg = FakeMessage("/notes")
+    list_update = SimpleNamespace(effective_message=list_msg, effective_chat=chat, effective_user=actor)
+    asyncio.run(bot.group_tools(list_update, SimpleNamespace(args=[])))
+    assert "welcome" in list_msg.sent[0][0]
