@@ -233,6 +233,8 @@ async def _extract_video_frame(raw):
         )
         stdout, stderr = await asyncio.wait_for(process.communicate(raw), timeout=15)
     except asyncio.TimeoutError as exc:
+        process.kill()
+        await process.communicate()
         raise ValueError("decode: video frame extraction timed out") from exc
     except Exception as exc:
         raise ValueError("decode: video frame extraction could not start") from exc
