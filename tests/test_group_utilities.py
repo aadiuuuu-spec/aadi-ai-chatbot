@@ -327,3 +327,77 @@ def test_cron_endpoint_forwards_force_and_returns_delivery_metrics(monkeypatch):
     assert calls == [True]
     assert result["delivered"] == 2
     assert result["failed"] == 0
+
+
+def test_number_guess_wrong_attempt_updates_range_and_reports_remaining(monkeypatch):
+    db = FakeNumberGameConnection(number_game_row(secret=456, low=100, high=999, guesses_left=4))
+    monkeypatch.setattr(bot, "conn", lambda: db)
+    monkeypatch.setattr(bot, "remember_active_group", lambda chat: None)
+    monkeypatch.setattr(bot, "touch", lambda user: None)
+    player = SimpleNamespace(id=101, first_name="Player", full_name="Player")
+    msg = FakeMessage("/g 300")
+    update = SimpleNamespace(
+        effective_message=msg,
+        effective_chat=SimpleNamespace(id=-100123, type="supergroup"),
+        effective_user=player,
+    )
+
+    asyncio.run(bot.number_guess(update, SimpleNamespace(args=["300"])))
+
+    update_calls = [(sql, params) for sql, params in db.calls if sql.startswith("UPDATE number_games")]
+    assert update_calls
+    assert update_calls[0][1][:3] == (301, 999, 3)
+    assert "301–999" in msg.sent[0][0]
+    assert "3" in msg.sent[0][0]
+    assert "ʜɪɢʜᴇʀ" in msg.sent[0][0]
+
+
+def test_number_guess_rejects_outside_current_range_without_changing_round(monkeypatch):
+    db = FakeNumberGameConnection(number_game_row(secret=456, low=300, high=600, guesses_left=5))
+    monkeypatch.setattr(bot, "conn", lambda: db)
+    monkeypatch.setattr(bot, "remember_active_group", lambda chat: None)
+    msg = FakeMessage("/g 200")
+    update = SimpleNamespace(
+        effective_message=msg,
+        effective_chat=SimpleNamespace(id=-100123, type="supergroup"),
+        effective_user=SimpleNamespace(id=101, first_name="Player"),
+    )
+
+    asyncio.run(bot.number_guess(update, SimpleNamespace(args=["200"])))
+
+    assert "300–600" in msg.sent[0][0]
+    assert not any(sql.startswith("UPDATE number_games") or sql.startswith("DELETE FROM number_games") for sql, _ in db.calls)
+
+
+def test_number_guess_requires_exactly_one_argument(monkeypatch):
+    db = FakeNumberGameConnection(number_game_row())
+    monkeypatch.setattr(bot, "conn", lambda: db)
+    monkeypatch.setattr(bot, "remember_active_group", lambda chat: None)
+    msg = FakeMessage("/g 456 extra")
+    update = SimpleNamespace(
+        effective_message=msg,
+        effective_chat=SimpleNamespace(id=-100123, type="supergroup"),
+        effective_user=SimpleNamespace(id=101, first_name="Player"),
+    )
+
+    asyncio.run(bot.number_guess(update, SimpleNamespace(args=["456", "extra"])))
+
+    assert "Usage: /g 456" in msg.sent[0][0]
+    assert not any(sql.startswith("UPDATE number_games") or sql.startswith("DELETE FROM number_games") for sql, _ in db.calls)
+
+
+def test_professional_report_keeps_sections_and_escapes_each_value():
+    report = bot.professional_report(
+        "CHAT INTELLIGENCE REPORT",
+        [
+            ("Identity", [("Title", "A & B"), ("ID", -100123)]),
+            ("Security", [("Protection", "Disabled")]),
+        ],
+        "Telegram data only.",
+    )
+
+    assert "<b>Identity</b>" in report
+    assert "A &amp; B" in report
+    assert "-100123" in report
+    assert "<b>Security</b>" in report
+    assert "Telegram data only." in report
