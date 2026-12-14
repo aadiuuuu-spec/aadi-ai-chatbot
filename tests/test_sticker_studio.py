@@ -134,6 +134,26 @@ def test_q_options_support_png_crop_and_anonymity(args, output, crop, anonymize)
     assert options["anonymize"] is anonymize
 
 
+def test_q_parser_accepts_bounded_scale_option():
+    assert sticker_studio._parse_q_options(["s1.5"])["scale"] == 1.5
+    assert sticker_studio._parse_q_options(["s0.5"])["scale"] == 0.5
+    with pytest.raises(ValueError):
+        sticker_studio._parse_q_options(["s2.5"])
+
+
+def test_quote_scale_resizes_visible_content_and_keeps_canvas():
+    canvas = Image.new("RGBA", (512, 512), (0, 0, 0, 0))
+    ImageDraw.Draw(canvas).rounded_rectangle((236, 236, 276, 276), radius=8, fill=(255, 255, 255, 255))
+    source = BytesIO()
+    canvas.save(source, format="WEBP", lossless=True)
+    original = Image.open(BytesIO(source.getvalue())).getchannel("A").getbbox()
+    scaled = sticker_studio._scale_quote_webp(source.getvalue(), 1.5)
+    result = Image.open(BytesIO(scaled))
+    bounds = result.getchannel("A").getbbox()
+    assert result.size == (512, 512)
+    assert bounds[2] - bounds[0] > original[2] - original[0]
+
+
 def test_q_parser_accepts_custom_hex_colour():
     options = sticker_studio._parse_q_options(["#3366ff", "r"])
     assert options["bubble_color"] == (51, 102, 255, 255)
