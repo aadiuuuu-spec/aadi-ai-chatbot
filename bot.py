@@ -1117,14 +1117,15 @@ def render_number_game_thumbnail():
 async def send_auto_number_games(bot, force=False):
     now=time.time()
     bucket=int(now//1800)
-    stats = {\"registered_groups\": 0, \"delivered\": 0, \"skipped\": 0, \"failed\": 0}
+    stats = {"registered_groups": 0, "delivered": 0, "skipped": 0, "failed": 0}
     with conn() as c:
         groups=c.execute("SELECT chat_id FROM active_groups").fetchall()
+    stats["registered_groups"] = len(groups)
     for row in groups:
         chat_id=row["chat_id"]
         key="number_game_bucket"
         if not force and group_state(chat_id,key)==str(bucket):
-            stats[\"skipped\"] += 1
+            stats["skipped"] += 1
             continue
         secret=random.randint(100,999)
         with conn() as c:
@@ -1174,7 +1175,7 @@ async def send_auto_number_games(bot, force=False):
             continue
         # Save the cooldown only after Telegram confirms successful delivery.
         group_state(chat_id,key,str(bucket),True)
-        stats[\"delivered\"] += 1
+        stats["delivered"] += 1
     return stats
 
 async def profile(update,ctx):
