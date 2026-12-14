@@ -231,8 +231,8 @@ def test_q_command_combines_cached_messages_and_reply_context(monkeypatch):
     class Cursor:
         def fetchall(self):
             return [
-                {"user_id": 11, "sender_name": "Earlier", "content": "First cached line"},
                 {"user_id": 12, "sender_name": "Middle", "content": "Second cached line"},
+                {"user_id": 11, "sender_name": "Earlier", "content": "First cached line"},
             ]
 
     class Connection:
