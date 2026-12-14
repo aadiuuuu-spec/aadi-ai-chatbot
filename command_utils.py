@@ -57,6 +57,8 @@ def unique_command_names(names):
     seen = set()
     unique = []
     for raw_name in names:
+        if raw_name is None:
+            continue
         name = str(raw_name).strip().lower().lstrip("/")
         if name and name not in seen:
             seen.add(name)
