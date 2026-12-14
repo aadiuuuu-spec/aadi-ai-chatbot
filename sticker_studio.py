@@ -796,6 +796,11 @@ async def sticker_help(update, context):
     await update.effective_message.reply_text(
         "✦ <b>DISHA STICKER STUDIO</b> ✦\n"
         "A compact quote and personal sticker-pack toolkit.\n\n"
+        "<b>Quote shortcuts</b>\n"
+        "• Reply + /q — make a quote sticker\n"
+        "• Reply + /q r — include the parent reply\n"
+        "• Reply + /q 3 — combine 3 recent group messages\n"
+        "• /q #ff6688 or /q gradient #ff6688,#3344ff — custom colours\n\n"
         "<b>Choose what you want to do.</b>",
         parse_mode="HTML",
         reply_markup=_sticker_menu_keyboard(),
