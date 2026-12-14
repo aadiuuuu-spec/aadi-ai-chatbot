@@ -18,7 +18,7 @@ from sticker_studio import install_sticker_studio
 logging.getLogger("httpx").setLevel(logging.WARNING)
 
 log = logging.getLogger("disha.webhook")
-app = FastAPI(title="Disha Telegram Bot")
+app = FastAPI(title="Sam Telegram Bot")
 telegram_app = None
 init_lock = asyncio.Lock()
 update_semaphore = asyncio.Semaphore(10)
@@ -47,7 +47,7 @@ async def get_telegram_app():
             try:
                 await set_disha_commands(candidate)
             except Exception:
-                log.warning("Could not sync Disha command menu during startup", exc_info=True)
+                log.warning("Could not sync Sam command menu during startup", exc_info=True)
         except Exception:
             try:
                 await candidate.shutdown()
@@ -62,7 +62,7 @@ async def get_telegram_app():
 @app.get("/")
 @app.get("/api")
 async def health():
-    return {"ok": True, "service": "Disha Telegram webhook"}
+    return {"ok": True, "service": "Sam Telegram webhook"}
 
 
 @app.post("/")
