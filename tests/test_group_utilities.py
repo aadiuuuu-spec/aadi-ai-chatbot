@@ -155,3 +155,21 @@ def test_endgame_clears_all_in_memory_games_for_current_group(monkeypatch):
         bot.GAMES.pop((-100123, 555), None)
         bot.GAMES.pop(-100123, None)
         bot.GAMES.pop((-100999, 777), None)
+
+
+def test_help_guide_matches_verified_command_syntax(monkeypatch):
+    monkeypatch.setattr(bot, "touch", lambda _user: None)
+    msg = FakeMessage("/help")
+    update = SimpleNamespace(
+        effective_message=msg,
+        effective_user=SimpleNamespace(id=1, first_name="Member"),
+    )
+
+    asyncio.run(bot.help_cmd(update, SimpleNamespace()))
+
+    guide = msg.sent[0][0]
+    assert "/about or /info" in guide
+    assert "/ctag new_tag" in guide
+    assert "/join" in guide and "inactive" in guide
+    assert "/report" in guide and "Reply to a member" in guide
+    assert "/broadcast" in guide and "Owner-only" in guide
