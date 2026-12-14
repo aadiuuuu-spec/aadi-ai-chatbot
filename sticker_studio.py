@@ -373,7 +373,7 @@ async def _make_quote_sticker(context, replied, requester=None, plain_text=None,
             if photos.total_count and photos.photos:
                 avatar_file = await context.bot.get_file(photos.photos[0][-1].file_id)
                 avatar_bytes = bytes(await avatar_file.download_as_bytearray())
-        except (BadRequest, Forbidden):
+        except Exception:
             log.info("Quote profile photo unavailable; using initials fallback", exc_info=True)
 
     photo_bytes = None
@@ -446,7 +446,7 @@ async def q_command(update, context):
         try:
             with connection as c:
                 rows = c.execute(
-                    "SELECT sender_name,content FROM quote_message_cache "
+                    "SELECT user_id,sender_name,content FROM quote_message_cache "
                     "WHERE chat_id=? AND message_id<? ORDER BY message_id DESC LIMIT ?",
                     (chat.id, target.message_id, message_count - 1),
                 ).fetchall()
@@ -458,10 +458,17 @@ async def q_command(update, context):
                     "cache aage ke messages se build hoga. Purane messages Telegram Bot API se fetch nahi ho sakte."
                 )
             thread = list(reversed(rows))
+            group_hidden = _setting(context, chat.id, "hidden", "off") == "on"
+            for item in thread:
+                if group_hidden or (item["user_id"] and _privacy_hidden(context, item["user_id"])):
+                    item["sender_name"] = "Anonymous"
+            target_user_id = target.from_user.id if target.from_user else None
             target_name = (
                 target.from_user.full_name if target.from_user else
                 (target.sender_chat.title if target.sender_chat else "Member")
             )
+            if group_hidden or (target_user_id and _privacy_hidden(context, target_user_id)):
+                target_name = "Anonymous"
             target_text = target.text or target.caption or (
                 "[Photo]" if target.photo else "[Sticker]" if target.sticker else
                 "[Video]" if target.video or target.animation else "[Media message]"
