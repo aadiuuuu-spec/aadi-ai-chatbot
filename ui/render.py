@@ -22,6 +22,7 @@ LATIN_FONT = FONT_DIR / "NotoSans-Regular.ttf"
 DEVANAGARI_FONT = FONT_DIR / "NotoSansDevanagari-Regular.ttf"
 EMOJI_DIR = Path(__file__).resolve().parents[1] / "assets" / "emoji"
 _EMOJI_CACHE = {}
+_RAQM_WARNING_EMITTED = False
 
 
 class MissingGlyphError(ValueError):
@@ -41,8 +42,16 @@ def _load_font(path, size, *, embedded_color=False):
         raise RuntimeError(f"Bundled font asset is missing: {path.name}")
     try:
         # RAQM is optional in Pillow wheels; never request it when the runtime lacks it.
-        layout = (ImageFont.Layout.RAQM if features.check_feature("raqm")
-                  else ImageFont.Layout.BASIC)
+        raqm_available = bool(features.check_feature("raqm"))
+        if not raqm_available:
+            global _RAQM_WARNING_EMITTED
+            if not _RAQM_WARNING_EMITTED:
+                log.warning(
+                    "Pillow RAQM is unavailable; using BASIC layout. "
+                    "Complex-script shaping may be limited in this runtime."
+                )
+                _RAQM_WARNING_EMITTED = True
+        layout = ImageFont.Layout.RAQM if raqm_available else ImageFont.Layout.BASIC
         return ImageFont.truetype(str(path), size, layout_engine=layout)
     except (OSError, ValueError) as exc:
         if path == LATIN_FONT:
