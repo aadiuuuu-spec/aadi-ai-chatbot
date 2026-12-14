@@ -324,8 +324,8 @@ def extract_quote_payload(replied, include_reply_preview=False, anonymize=False)
             preview = f"{parent_sender}: {preview}"
     return {
         "kind": "text",
-        "sender": sender,
-        "sender_name": getattr(sender, "full_name", None) or "Telegram User",
+        "sender": None if anonymize else sender,
+        "sender_name": "Anonymous" if anonymize else (getattr(sender, "full_name", None) or "Telegram User"),
         "message_text": message_text,
         "reply_preview": preview,
     }
