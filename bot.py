@@ -732,6 +732,21 @@ async def buttons(update,ctx):
         disable_web_page_preview=True
     )
 
+async def sticker_help(update, ctx):
+    message = (
+        "🎨 <b>STICKER STUDIO GUIDE</b>\n\n"
+        "/q your text — Create a text quote sticker.\n"
+        "/q pink your text — Apply a colour preset.\n"
+        "Reply to a message with /q r — Create a quote using that sender and message.\n"
+        "Reply with /q r pink — Use the same quote layout with a colour preset.\n"
+        "Reply to a photo with /sticker — Convert it to a static sticker.\n"
+        "Reply to a sticker with /own — Manually save it to your personal pack.\n"
+        "/pack — Get the link to your personal pack.\n\n"
+        "<blockquote>Quote previews are not saved automatically. Use /own only when you want to save a sticker. Personal packs currently support static stickers.</blockquote>"
+    )
+    await update.effective_message.reply_text(message, parse_mode=ParseMode.HTML, disable_web_page_preview=True)
+
+
 async def help_cmd(update, ctx):
     touch(update.effective_user)
     message = (
@@ -759,7 +774,7 @@ async def help_cmd(update, ctx):
         "<b>Media & stickers</b>\n"
         "/waifu — Identify a fictional character from an image. /url — Get a direct URL for a replied-to image.\n"
         "/q text · /q pink text · /q r · /q r pink — Create text or replied-message quote stickers.\n"
-        "/sticker — Convert a replied photo. /own — Manually save a replied sticker. /pack — Open your pack. /delsticker — Remove a saved sticker. /stickerhelp — Examples.\n\n"
+        "/sticker — Convert a replied photo. /own — Manually save a replied sticker. /pack — Open your pack. /stickerhelp — Examples.\n\n"
         "<b>Social actions</b>\n" + " · ".join("/" + name for name in ACTIONS) +
         "\n\n<b>Action sticker shortcuts</b>\n"
         "Reply to a sticker with /addNAME to attach it to an action, or /removeNAME to remove it (example: /addhug, /removehug). These shortcuts are generated for each social action.\n\n"
@@ -2631,7 +2646,7 @@ def build_application():
     if not TOKEN: raise RuntimeError("BOT_TOKEN missing. Set it in Vercel environment variables.")
     init(); app=Application.builder().token(TOKEN).defaults(Defaults(parse_mode=ParseMode.HTML)).post_init(set_sam_commands).build()
     commands={
-        "start":start,"g":number_guess,"help":help_cmd,"about":about,"profile":profile,"bal":bal,"couple":couple,
+        "start":start,"g":number_guess,"help":help_cmd,"stickerhelp":sticker_help,"about":about,"profile":profile,"bal":bal,"couple":couple,
         "level":level_cmd,"xp":level_cmd,"rank":rank_cmd,"streak":streak_cmd,
         "leaderboard":leaderboard,"daily":daily,"work":work,"give":give,"rob":rob,
         "kill":kill,"revive":revive,"protect":protect,"top":top,"puzzle":puzzle,
