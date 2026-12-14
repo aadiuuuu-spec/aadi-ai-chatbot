@@ -2320,7 +2320,7 @@ async def group_tools(update,ctx):
     if cmd=="ping":
         return await msg.reply_text(small_caps_html("🏓 Pong!"))
     if cmd=="developer":
-        return await msg.reply_text(small_caps_html("👨‍💻 Developer: @II_YUTA_II"))
+        return await msg.reply_text(small_caps_html(f"👨‍💻 Developer: {OWNER_USERNAME}"))
     if cmd=="info":
         return await msg.reply_text(small_caps_html("✨ Sam AI — group assistant, moderation and fun commands."))
     if cmd == "commands":
