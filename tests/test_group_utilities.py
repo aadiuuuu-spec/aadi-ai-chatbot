@@ -127,3 +127,31 @@ def test_group_notes_save_get_and_list(monkeypatch):
     list_update = SimpleNamespace(effective_message=list_msg, effective_chat=chat, effective_user=actor)
     asyncio.run(bot.group_tools(list_update, SimpleNamespace(args=[])))
     assert "welcome" in list_msg.sent[0][0]
+
+
+def test_endgame_clears_all_in_memory_games_for_current_group(monkeypatch):
+    async def admin_ok(*args, **kwargs):
+        return True
+    monkeypatch.setattr(bot, "group_admin", admin_ok)
+    bot.GAMES[( -100123, 555)] = {"test": True}
+    bot.GAMES[-100123] = {"legacy": True}
+    bot.GAMES[(-100999, 777)] = {"other_group": True}
+
+    msg = FakeMessage("/endgame")
+    update = SimpleNamespace(
+        effective_message=msg,
+        effective_chat=SimpleNamespace(id=-100123, type="supergroup"),
+        effective_user=SimpleNamespace(id=1, first_name="Admin"),
+    )
+    ctx = SimpleNamespace(args=[], bot=SimpleNamespace(id=999))
+
+    try:
+        asyncio.run(bot.group_tools(update, ctx))
+        assert (-100123, 555) not in bot.GAMES
+        assert -100123 not in bot.GAMES
+        assert (-100999, 777) in bot.GAMES
+        assert "ɢᴀᴍᴇ" in msg.sent[0][0]
+    finally:
+        bot.GAMES.pop((-100123, 555), None)
+        bot.GAMES.pop(-100123, None)
+        bot.GAMES.pop((-100999, 777), None)
