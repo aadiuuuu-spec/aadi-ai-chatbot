@@ -420,7 +420,7 @@ async def q_command(update, context):
         options = _parse_q_options(getattr(context, "args", None))
     except ValueError:
         return await msg.reply_text(
-            "Use /q [r] [colour] [p|i] [c] [anon].\n"
+            "Use /q [r] [colour|#RRGGBB] [p|i] [c] [anon].\n"
             "Examples: /q pink, /q r pink, /q p, /q i, /q c, /q anon.\n"
             "Colours: " + ", ".join(sorted(set(COLORS))) + "."
         )
@@ -658,7 +658,7 @@ async def sticker_help(update, context):
         "Reply to a message and send /q to create a quote sticker. "
         "/q r adds the parent-message preview; /q pink changes the bubble colour. "
         "/q p sends a PNG image, /q i sends a PNG file, /q c crops replied media, "
-        "and /q anon hides the sender identity. Options can be combined, for example /q r pink anon.\n\n"
+        "and /q anon hides the sender identity. Options can be combined, for example /q r pink anon or /q #3366ff.\n\n"
         "<b>Photo stickers</b>\n"
         "Reply to a photo and send /q to create a photo-based quote sticker. "
         "/sticker creates a static sticker from a replied photo and attempts to save it to your personal pack automatically.\n\n"
