@@ -10,6 +10,13 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont, ImageOps, features
 
+try:
+    import arabic_reshaper
+    from bidi.algorithm import get_display as _bidi_get_display
+except ImportError:
+    arabic_reshaper = None
+    _bidi_get_display = None
+
 from ui.theme import (
     AVATAR_FALLBACK, CARD_BOX, CARD_RADIUS, DARK_BUBBLE, DEFAULT_GRADIENT,
     MAX_QUOTE_CHARS, MAX_QUOTE_LINES, MAX_STICKER_BYTES, MIN_QUOTE_FONT_SIZE,
@@ -20,6 +27,13 @@ log = logging.getLogger("disha.stickers.renderer")
 FONT_DIR = Path(__file__).resolve().parents[1] / "assets" / "fonts"
 LATIN_FONT = FONT_DIR / "NotoSans-Regular.ttf"
 DEVANAGARI_FONT = FONT_DIR / "NotoSansDevanagari-Regular.ttf"
+ARABIC_FONT_CANDIDATES = (
+    Path("/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf"),
+    Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"),
+    Path("/usr/share/fonts/truetype/dejavu/DejaVuSansCondensed.ttf"),
+    Path("/usr/share/fonts/truetype/freefont/FreeSans.ttf"),
+)
+UNICODE_FALLBACK_FONT = Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf")
 EMOJI_DIR = Path(__file__).resolve().parents[1] / "assets" / "emoji"
 _EMOJI_CACHE = {}
 _RAQM_WARNING_EMITTED = False
@@ -99,14 +113,44 @@ def _clusters(text):
     return result
 
 
+def _is_arabic_text(value):
+    return any(
+        0x0600 <= ord(ch) <= 0x06FF
+        or 0x0750 <= ord(ch) <= 0x077F
+        or 0x08A0 <= ord(ch) <= 0x08FF
+        or 0xFB50 <= ord(ch) <= 0xFDFF
+        or 0xFE70 <= ord(ch) <= 0xFEFF
+        for ch in value
+    )
+
+
+def _shape_arabic_run(value):
+    """Shape Arabic and reorder it for Pillow's BASIC layout engine."""
+    if not value or not _is_arabic_text(value):
+        return value
+    if arabic_reshaper is None or _bidi_get_display is None:
+        return value
+    try:
+        return _bidi_get_display(arabic_reshaper.reshape(value))
+    except (ValueError, TypeError):
+        log.warning("Arabic shaping failed; retaining original text", exc_info=True)
+        return value
+
+
 def _script_font(cluster, size, cache):
-    """Choose the best available bundled script font for this grapheme cluster."""
-    codepoints = [ord(ch) for ch in cluster if ch not in ("\u200d", "\ufe0e", "\ufe0f")]
+    """Choose a font with real glyph coverage for each grapheme cluster."""
+    codepoints = [ord(ch) for ch in cluster if ch not in ("\\u200d", "\\ufe0e", "\\ufe0f")]
     devanagari = any(0x0900 <= cp <= 0x097F or 0xA8E0 <= cp <= 0xA8FF
                      for cp in codepoints)
-    preferred = ("devanagari", DEVANAGARI_FONT) if devanagari else ("latin", LATIN_FONT)
-    alternate = ("latin", LATIN_FONT) if devanagari else ("devanagari", DEVANAGARI_FONT)
-    for family, path in (preferred, alternate):
+    arabic = _is_arabic_text(cluster)
+    if arabic:
+        candidates = [("arabic", path) for path in ARABIC_FONT_CANDIDATES]
+    elif devanagari:
+        candidates = [("devanagari", DEVANAGARI_FONT), ("latin", LATIN_FONT)]
+    else:
+        candidates = [("latin", LATIN_FONT), ("devanagari", DEVANAGARI_FONT)]
+    candidates.append(("unicode-fallback", UNICODE_FALLBACK_FONT))
+    for family, path in candidates:
         key = (family, size)
         if key not in cache:
             try:
@@ -116,7 +160,7 @@ def _script_font(cluster, size, cache):
         font = cache[key]
         if font is not None and _font_has_glyph(font, cluster):
             return font
-    return cache.get((preferred[0], size)) or ImageFont.load_default(size=size)
+    return cache.get((candidates[0][0], size)) or ImageFont.load_default(size=size)
 
 
 def _emoji_png(cluster):
@@ -193,25 +237,29 @@ def _measure_cluster(cluster, size, cache):
 
 
 def _line_width(clusters, size, cache):
-    """Measure consecutive runs using the best bundled font for each script."""
+    """Measure script runs after applying the same Arabic shaping as drawing."""
     width = 0.0
     run, active_font = [], None
+
+    def flush():
+        nonlocal width, run, active_font
+        if run:
+            value = _shape_arabic_run("".join(run))
+            width += float(active_font.getlength(value))
+        run, active_font = [], None
+
     for cluster in clusters:
         if _is_emoji_cluster(cluster):
-            if run:
-                width += float(active_font.getlength("".join(run)))
-                run, active_font = [], None
+            flush()
             tile = _emoji_png(cluster)
             width += size * tile.width / max(1, tile.height) + 2
             continue
         font = _script_font(cluster, size, cache)
         if run and font is not active_font:
-            width += float(active_font.getlength("".join(run)))
-            run = []
+            flush()
         active_font = font
         run.append(cluster)
-    if run:
-        width += float(active_font.getlength("".join(run)))
+    flush()
     return width
 
 
@@ -246,17 +294,11 @@ def _draw_rich_line(draw, xy, text, size, fill, cache, emoji_layer):
         nonlocal x, run, active_font
         if not run:
             return
-        value = "".join(run)
+        value = _shape_arabic_run("".join(run))
         if not _font_has_glyph(active_font, value):
-            safe = []
-            for cluster in _clusters(value):
-                if _font_has_glyph(active_font, cluster):
-                    safe.append(cluster)
-                else:
-                    log.warning("No bundled font covers quote glyph cluster: %s",
-                                " ".join(f"U+{ord(ch):04X}" for ch in cluster))
-                    safe.append("")
-            value = "".join(safe)
+            log.warning("Font fallback required for quote glyph run: %s",
+                        " ".join(f"U+{ord(ch):04X}" for ch in value))
+            value = "".join(ch if _font_has_glyph(active_font, ch) else "?" for ch in value)
         if value:
             draw.text((x, y), value, font=active_font, fill=fill)
             x += float(active_font.getlength(value))
