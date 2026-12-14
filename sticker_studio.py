@@ -221,7 +221,8 @@ def _parse_q_options(args):
         "bubble_color": bubble_color,
         "output": "photo" if "p" in tokens else "document" if "i" in tokens else "sticker",
         "crop_media": "c" in tokens,
-        "anonymize": "anon" in tokens,\n        "scale": scale,
+        "anonymize": "anon" in tokens,
+        "scale": scale,
     }
 
 
