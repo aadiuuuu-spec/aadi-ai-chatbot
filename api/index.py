@@ -10,7 +10,7 @@ from telegram import Update
 from bot import (
     build_application,
     remember_active_group,
-    set_disha_commands,
+    set_sam_commands,
 )
 from sticker_studio import install_sticker_studio
 
@@ -45,7 +45,7 @@ async def get_telegram_app():
             # Command-menu synchronization is non-critical. A temporary Telegram
             # API failure here must not prevent an initialized bot from handling updates.
             try:
-                await set_disha_commands(candidate)
+                await set_sam_commands(candidate)
             except Exception:
                 log.warning("Could not sync Sam command menu during startup", exc_info=True)
         except Exception:
