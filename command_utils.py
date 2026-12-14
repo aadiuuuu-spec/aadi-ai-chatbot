@@ -50,3 +50,17 @@ def telegram_error_message(error, action="complete this request"):
     if "timeout" in error_name or "timedout" in error_name or "network" in error_name:
         return "Telegram is temporarily unavailable. Please try again shortly."
     return f"Telegram could not {action}. Check the bot's permissions and try again."
+
+
+def unique_command_names(names):
+    """Return valid command names once, preserving their declared order."""
+    seen = set()
+    unique = []
+    for raw_name in names:
+        if raw_name is None:
+            continue
+        name = str(raw_name).strip().lower().lstrip("/")
+        if name and name not in seen:
+            seen.add(name)
+            unique.append(name)
+    return tuple(unique)

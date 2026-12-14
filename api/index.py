@@ -10,15 +10,15 @@ from telegram import Update
 from bot import (
     build_application,
     remember_active_group,
-    set_disha_commands,
+    set_sam_commands,
 )
 from sticker_studio import install_sticker_studio
 
 # Avoid logging Telegram API request URLs, which contain the bot token.
 logging.getLogger("httpx").setLevel(logging.WARNING)
 
-log = logging.getLogger("disha.webhook")
-app = FastAPI(title="Disha Telegram Bot")
+log = logging.getLogger("sam.webhook")
+app = FastAPI(title="Sam Telegram Bot")
 telegram_app = None
 init_lock = asyncio.Lock()
 update_semaphore = asyncio.Semaphore(10)
@@ -45,9 +45,9 @@ async def get_telegram_app():
             # Command-menu synchronization is non-critical. A temporary Telegram
             # API failure here must not prevent an initialized bot from handling updates.
             try:
-                await set_disha_commands(candidate)
+                await set_sam_commands(candidate)
             except Exception:
-                log.warning("Could not sync Disha command menu during startup", exc_info=True)
+                log.warning("Could not sync Sam command menu during startup", exc_info=True)
         except Exception:
             try:
                 await candidate.shutdown()
@@ -62,7 +62,7 @@ async def get_telegram_app():
 @app.get("/")
 @app.get("/api")
 async def health():
-    return {"ok": True, "service": "Disha Telegram webhook"}
+    return {"ok": True, "service": "Sam Telegram webhook"}
 
 
 @app.post("/")

@@ -1,6 +1,6 @@
-# Disha AI Chatbot
+# Sam AI Chatbot
 
-Disha is a Telegram companion bot with AI chat, image understanding, stickers, group tools, virtual economy, games, and user progression.
+Sam is a Telegram companion bot with AI chat, image understanding, stickers, group tools, virtual economy, games, and user progression.
 
 ## Runtime
 
@@ -54,7 +54,7 @@ The webhook URL defaults to `https://aadi-ai-chatbot.vercel.app/api`. Set `WEBHO
 - `/pack` returns the personal pack link.
 - `/stickerhelp` explains the commands in Telegram.
 
-The first time a user saves to a personal pack, they must open Disha privately and send `/start`. Personal-pack operations currently support static stickers; animated and video stickers are not handled by this implementation.
+The first time a user saves to a personal pack, they must open Sam privately and send `/start`. Personal-pack operations currently support static stickers; animated and video stickers are not handled by this implementation.
 
 ## Tests
 

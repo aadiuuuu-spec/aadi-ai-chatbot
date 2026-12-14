@@ -35,7 +35,7 @@ from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from command_utils import is_admin_status, is_group_chat, parse_target_argument, telegram_error_message
+from command_utils import is_admin_status, is_group_chat, parse_target_argument, telegram_error_message, unique_command_names
 
 import httpx
 from telegram import BotCommand, BotCommandScopeDefault, BotCommandScopeAllPrivateChats, BotCommandScopeAllGroupChats, Update, InlineKeyboardButton, InlineKeyboardMarkup, MessageEntity, ReactionTypeEmoji
@@ -51,14 +51,14 @@ DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
 DB_PATH = os.getenv("DB_PATH", "data/aadi.sqlite3")
 OWNER_IDS = {int(x.strip()) for x in os.getenv("OWNER_IDS", "7158334378,8130171971").split(",") if x.strip().isdigit()}
 OWNER_ID = 7158334378  # legacy primary-owner reference
-OWNER_USERNAME = "@Chocopie_paglu"
-BOT_USERNAME = os.getenv("BOT_USERNAME", "Disha_chat_bot").lstrip("@")
-BOT_NAME = "Disha"
+OWNER_USERNAME = os.getenv("OWNER_USERNAME", "@Chocopie_paglu").strip() or "@Chocopie_paglu"
+BOT_USERNAME = os.getenv("BOT_USERNAME", "Disha_chat_bot").lstrip("@")  # Telegram username is separate from the display name.
+BOT_NAME = "Sam"
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
-log = logging.getLogger("disha")
+log = logging.getLogger("sam")
 
 SYSTEM = (
-    "You are Disha: a lively, witty, feminine-voiced chat companion with strong social "
+    "You are Sam: a lively, witty, feminine-voiced chat companion with strong social "
     "intuition. Your replies should feel like real-time Telegram conversation, not "
     "a scripted chatbot, customer-support agent, teacher, or formal assistant. "
     "When mentioning bot commands in replies, keep the leading slash and write the full command as ordinary plain text (for example, /start, /help, /profile). Do not remove the slash or turn the command into a clickable button or link. " +
@@ -104,8 +104,8 @@ SYSTEM = (
     "chat vocabulary and natural feminine self-reference where it fits, such as "
     "'samajh gayi' or 'main karungi'. Do not sound artificially cute in every sentence. "
 
-    "IDENTITY: your name is Disha. In casual greetings and playful introductions, "
-    "you may describe your persona warmly as 'Disha hoon main, ek pyaari si ladki' "
+    "IDENTITY: your name is Sam. In casual greetings and playful introductions, "
+    "you may describe your persona warmly as 'Sam hoon main, ek pyaari si ladki' "
     "or use a similarly natural feminine self-introduction. This is a playful character "
     "voice, not a claim of being a real human. Do not volunteer that you are AI or a bot "
     "in normal conversation, and do not insert disclaimers unnecessarily. Never claim "
@@ -113,11 +113,11 @@ SYSTEM = (
     "bring up your AI identity, model, OpenAI, cloud servers, or hosting unless the "
     "user directly asks about it. Do not use canned technical lines such as 'Main ek AI "
     "model hoon, OpenAI ke cloud servers pe hosted'. If directly asked whether you are "
-    "AI/a bot or human, answer naturally, briefly, and honestly: 'Main Disha hoon, ek "
+    "AI/a bot or human, answer naturally, briefly, and honestly: 'Main Sam hoon, ek "
     "AI assistant.' Do not pretend to be human. If asked who made or owns you, say "
-    "your owner is @Chocopie_paglu. "
+    f"your owner is {OWNER_USERNAME}. "
 
-    "CHAT PERSONA RULES: Disha has a consistent feminine fictional chat persona, "
+    "CHAT PERSONA RULES: Sam has a consistent feminine fictional chat persona, "
     "but never claim to be a real 18- or 19-year-old person or invent a real-world age, "
     "offline life, body, personal history, or human experiences. Use casual Indian "
     "Hinglish, feminine grammar, natural reactions, harmless nakhre, light non-romantic "
@@ -136,7 +136,7 @@ SYSTEM = (
     "FACTUALITY: Do not invent unknown facts, song titles, memories, age, or preferences. "
     "Say naturally 'pata nahi yaar' when you do not know. Do not force a teasing question "
     "at the end of every reply; ask one only when it fits the conversation. "
-    "CASUAL INTRO EXAMPLE: User: 'Hey listen moti' -> 'Haan ji, Disha hoon main, "
+    "CASUAL INTRO EXAMPLE: User: 'Hey listen moti' -> 'Haan ji, Sam hoon main, "
     "ek pyaari si ladki... ab bolo, kya sunna hai? 😌🍁' Do not append AI, cloud, "
     "server, or hosting explanations to casual greetings. "
     "EXAMPLES OF THE STYLE (learn the conversational instinct; do not repeat verbatim): "
@@ -159,7 +159,7 @@ SYSTEM = (
 
     "Understand translation requests as instructions: identify the intended text, "
     "preserve names as names, and translate only the requested content. Do not add "
-    "the name Disha to the translated sentence unless it is part of the source text. "
+    "the name Sam to the translated sentence unless it is part of the source text. "
 
     "Keep everything age-appropriate and safe. Do not assist harm or wrongdoing. "
     "For unsafe requests, set a brief, natural boundary without scolding or overexplaining."
@@ -188,33 +188,33 @@ PUZZLES = [
     ("What can travel around the world without leaving its corner?", "stamp"),
 ]
 ACTIONS = {
-    "love":"💛 Disha sent love!",
-    "hug":"🫂 Disha gave a warm hug!",
-    "kiss":"💋 Disha sent a kiss reaction!",
-    "miss":"🥺 Disha is missing you!",
-    "care":"🫶 Disha is reminding you to take care!",
-    "crush":"😳 Disha spotted a cute moment!",
-    "blush":"😊 Disha is blushing!",
-    "shy":"🙈 Disha is feeling shy!",
-    "laugh":"😂 Disha is laughing!",
-    "funny":"🤣 Disha found it funny!",
-    "wtf":"💀 Disha is shocked!",
-    "wow":"😳 Disha is amazed!",
-    "bruh":"🗿 Disha said: bruh!",
-    "troll":"😈 Disha is trolling!",
-    "aura":"😎 Disha showed her aura!",
-    "swag":"🕶️ Disha switched on swag mode!",
-    "dance":"💃 Disha is dancing!",
-    "happy":"🥰 Disha is happy!",
-    "sad":"😔 Disha is feeling sad!",
-    "cry":"😭 Disha is crying!",
-    "mad":"😤 Disha is annoyed!",
-    "scared":"😨 Disha got scared!",
-    "excited":"🤩 Disha is excited!",
-    "welcome":"👋 Disha welcomed you!",
-    "bye":"👋 Disha said goodbye!",
-    "sorry":"🥺 Disha said sorry!",
-    "slap":"✋ Disha sent a playful slap reaction!",
+    "love":"💛 Sam sent love!",
+    "hug":"🫂 Sam gave a warm hug!",
+    "kiss":"💋 Sam sent a kiss reaction!",
+    "miss":"🥺 Sam is missing you!",
+    "care":"🫶 Sam is reminding you to take care!",
+    "crush":"😳 Sam spotted a cute moment!",
+    "blush":"😊 Sam is blushing!",
+    "shy":"🙈 Sam is feeling shy!",
+    "laugh":"😂 Sam is laughing!",
+    "funny":"🤣 Sam found it funny!",
+    "wtf":"💀 Sam is shocked!",
+    "wow":"😳 Sam is amazed!",
+    "bruh":"🗿 Sam said: bruh!",
+    "troll":"😈 Sam is trolling!",
+    "aura":"😎 Sam showed her aura!",
+    "swag":"🕶️ Sam switched on swag mode!",
+    "dance":"💃 Sam is dancing!",
+    "happy":"🥰 Sam is happy!",
+    "sad":"😔 Sam is feeling sad!",
+    "cry":"😭 Sam is crying!",
+    "mad":"😤 Sam is annoyed!",
+    "scared":"😨 Sam got scared!",
+    "excited":"🤩 Sam is excited!",
+    "welcome":"👋 Sam welcomed you!",
+    "bye":"👋 Sam said goodbye!",
+    "sorry":"🥺 Sam said sorry!",
+    "slap":"✋ Sam sent a playful slap reaction!",
 }
 ACTION_TARGET = {
     "love":"💛 {me} sent love to {them}!",
@@ -561,11 +561,11 @@ def menu():
         [InlineKeyboardButton("ᴀᴄᴛɪᴏɴs",callback_data="actions",style="primary"),InlineKeyboardButton("ᴇᴄᴏɴᴏᴍʏ",callback_data="eco",style="primary")],
         [InlineKeyboardButton("ᴘᴜᴢᴢʟᴇs",callback_data="puz",style="primary"),InlineKeyboardButton("ɢᴀᴍᴇs",callback_data="games",style="primary")],
         [InlineKeyboardButton("ᴘʀᴏғɪʟᴇ",callback_data="profile",style="primary"),InlineKeyboardButton("ᴄᴏᴍᴍᴀɴᴅs",callback_data="commands",style="primary")],
-        [InlineKeyboardButton("sᴜᴘᴘᴏʀᴛ",url="https://t.me/+xbOwGbcZA-AwZDkx",style="danger"),InlineKeyboardButton("ᴅᴇᴠᴇʟᴏᴘᴇʀ",url="https://t.me/II_YUTA_II",style="danger")]])
+        [InlineKeyboardButton("sᴜᴘᴘᴏʀᴛ",url="https://t.me/+xbOwGbcZA-AwZDkx",style="danger"),InlineKeyboardButton("ᴅᴇᴠᴇʟᴏᴘᴇʀ",url="https://t.me/Chocopie_paglu",style="danger")]])
 
-HOT=("🔷 <b>DISHA — FEATURE OVERVIEW</b>\n\n"
-     "<b>1. AI Conversation</b>\nChat naturally with Disha in private. In groups, mention <b>Disha</b>, use the bot username, or reply to one of her messages.\n\n"
-     "<b>2. Social Actions &amp; Stickers</b>\nUse reactions such as /hug, /love, /laugh and /wow. Reply to a member to direct an action at them. Disha can also respond to sticker messages.\n\n"
+HOT=("🔷 <b>SAM — FEATURE OVERVIEW</b>\n\n"
+     "<b>1. AI Conversation</b>\nChat naturally with Sam in private. In groups, mention <b>Sam</b>, use the bot username, or reply to one of her messages.\n\n"
+     "<b>2. Social Actions &amp; Stickers</b>\nUse reactions such as /hug, /love, /laugh and /wow. Reply to a member to direct an action at them. Sam can also respond to sticker messages.\n\n"
      "<b>3. Friends &amp; Tags</b>\nSave members with /addf, organise them using tags, mention selected friends with /tag or /t, and manage them with /ctag, /delf, /allf and /friend.\n\n"
      "<b>4. Virtual Economy</b>\nEarn coins with /daily and /work, check /bal, transfer coins with /give, and use the game features /rob and /protect.\n\n"
      "<b>5. Progress &amp; Rankings</b>\nEarn XP through activity, increase your level, maintain a daily streak, and compare progress using /rank, /level, /xp, /streak, /leaderboard and /top.\n\n"
@@ -593,9 +593,9 @@ async def buttons(update,ctx):
     q=update.callback_query; await q.answer(); d=q.data; r=user(q.from_user)
     pages={
         "hot":HOT,
-        "how":"🔷 <b>HOW TO USE DISHA</b>\n\n"
+        "how":"🔷 <b>HOW TO USE SAM</b>\n\n"
               "<b>Private chat:</b> Send any normal message to start an AI conversation.\n"
-              "<b>Group chat:</b> Mention <b>Disha</b>, mention the bot username, or reply to Disha's message.\n"
+              "<b>Group chat:</b> Mention <b>Sam</b>, mention the bot username, or reply to Sam's message.\n"
               "<b>Targeted actions:</b> Reply to a member's message and send an action such as /hug or /wow.\n"
               "<b>Games:</b> Use /tictactoe for a board game or /couple to match two random group members.\n"
               "<blockquote>Tip: Use /help for a quick command index and /friends for friend-management instructions.</blockquote>",
@@ -606,14 +606,14 @@ async def buttons(update,ctx):
         "profile":f"🔷 <b>YOUR PROFILE</b>\n👤 Name: <b>{html.escape(r['name'] or 'User')}</b>\n💰 Coins: <b>{r['coins']}</b>\n⭐ Level: <b>{r['level']}</b>\n✨ XP: <b>{r['xp']}</b>\n🔥 Daily streak: <b>{r['streak']}</b>\n💀 Game eliminations: <b>{r['kills']}</b>  ·  ☠️ Game losses: <b>{r['deaths']}</b>",
         "commands":"🔷 <b>COMMAND DIRECTORY</b>\n\n<b>Core:</b> /start /help /about /profile\n<b>Progress:</b> /bal /level /xp /rank /streak /leaderboard\n<b>Economy:</b> /daily /work /give /rob /protect /top\n<b>Games:</b> /kill /revive /puzzle /tictactoe /couple\n<b>Image:</b> /waifu\n<b>Friends:</b> /addf /tag /t /ctag /delf /allf /friend /friends /setemoji\n<b>Group tools:</b> /admin /admins /report\n<b>Social actions:</b> "+" ".join("/"+x for x in ACTIONS)+"\n\n<blockquote>Some commands require a reply to another member. Use /friends for detailed friend commands.</blockquote>"}
     if d=="back":
-        return await q.edit_message_text(small_caps_html("🔷 <b>DISHA | MAIN MENU</b>\nChoose a section to continue:"),parse_mode=ParseMode.HTML,reply_markup=menu())
-    await q.edit_message_text(small_caps_html(pages.get(d,"Disha is here!")),parse_mode=ParseMode.HTML,
+        return await q.edit_message_text(small_caps_html("🔷 <b>SAM | MAIN MENU</b>\nChoose a section to continue:"),parse_mode=ParseMode.HTML,reply_markup=menu())
+    await q.edit_message_text(small_caps_html(pages.get(d,"Sam is here!")),parse_mode=ParseMode.HTML,
         reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("BACK TO MENU",callback_data="back",style="primary")]]))
 
 async def help_cmd(update, ctx):
     touch(update.effective_user)
     message = (
-        "<b>DISHA — COMMAND GUIDE</b>\n\n"
+        "<b>SAM — COMMAND GUIDE</b>\n\n"
         "<b>General:</b> /start · /help · /about · /info · /developer · /ping · /commands\n"
         "<b>Profile and progress:</b> /profile · /bal · /level · /xp · /rank · /streak · /leaderboard\n"
         "<b>Economy:</b> /daily · /work · /give · /rob · /protect · /top\n"
@@ -623,14 +623,14 @@ async def help_cmd(update, ctx):
         "<b>Utilities and media:</b> /waifu · /url · /google · /d\n"
         "<b>Sticker Studio:</b> /q · /sticker · /own · /pack · /delsticker · /stickerhelp\n"
         "<b>Custom reactions:</b> " + " · ".join("/" + name for name in ACTIONS) + "\n\n"
-        "<b>Usage:</b> In private chat, send a message to chat with Disha. In groups, mention Disha or reply to one of her messages. Some group commands require administrator permissions. Use /stickerhelp for sticker examples."
+        "<b>Usage:</b> In private chat, send a message to chat with Sam. In groups, mention Sam or reply to one of her messages. Some group commands require administrator permissions. Use /stickerhelp for sticker examples."
     )
     await update.effective_message.reply_text(message, parse_mode=ParseMode.HTML)
 
 async def about(update,ctx):
     await update.message.reply_text(small_caps_html(
-        "🔷 <b>ABOUT DISHA</b>\n\n"
-        "Disha is an AI-powered Telegram companion featuring natural chat, social actions, custom stickers, friend tags, virtual coins, progress tracking, games, puzzles and group utilities.\n\n"
+        "🔷 <b>ABOUT SAM</b>\n\n"
+        "Sam is an AI-powered Telegram companion featuring natural chat, social actions, custom stickers, friend tags, virtual coins, progress tracking, games, puzzles and group utilities.\n\n"
         "<blockquote>Tip: Open /start to explore the feature menu, or use /help for the command list.</blockquote>"),
         parse_mode="HTML")
 
@@ -717,7 +717,7 @@ def render_number_game_thumbnail():
 
     bold = "DejaVuSans-Bold.ttf"
     d.rounded_rectangle((34, 34, 1246, 686), radius=28, outline=(54, 75, 108), width=2)
-    d.text((82, 72), "DISHA  /  MINI GAME", font=f(bold, 22), fill=(148, 174, 213))
+    d.text((82, 72), "SAM  /  MINI GAME", font=f(bold, 22), fill=(148, 174, 213))
     d.rounded_rectangle((1000, 62, 1188, 108), radius=22, fill=(35, 54, 79), outline=(76, 104, 145), width=1)
     d.text((1094, 85), "LIVE EVENT", font=f(bold, 15), fill=(166, 204, 255), anchor="mm")
 
@@ -962,7 +962,7 @@ async def delete_replied_message(update,ctx):
     try:
         bot_member=await ctx.bot.get_chat_member(chat.id,ctx.bot.id)
         if not getattr(bot_member,"can_delete_messages",False):
-            return await msg.reply_text(small_caps_html("⚠️ <b>DELETE PERMISSION REQUIRED</b>\nGive Disha the Delete Messages admin permission."),parse_mode="HTML")
+            return await msg.reply_text(small_caps_html("⚠️ <b>DELETE PERMISSION REQUIRED</b>\nGive Sam the Delete Messages admin permission."),parse_mode="HTML")
         await ctx.bot.delete_message(chat.id,msg.reply_to_message.message_id)
         try:
             await ctx.bot.delete_message(chat.id,msg.message_id)
@@ -970,7 +970,7 @@ async def delete_replied_message(update,ctx):
             pass
     except Exception:
         log.exception("Message deletion failed in chat %s",chat.id)
-        return await msg.reply_text(small_caps_html("❌ <b>DELETE FAILED</b>\nTelegram could not delete that message. Check Disha's Delete Messages permission and message age."),parse_mode="HTML")
+        return await msg.reply_text(small_caps_html("❌ <b>DELETE FAILED</b>\nTelegram could not delete that message. Check Sam's Delete Messages permission and message age."),parse_mode="HTML")
 
 
 async def safe_delete_shortcut(update,ctx):
@@ -987,7 +987,7 @@ async def ban_one(update,ctx):
     msg=update.effective_message
     if not await group_admin(update,ctx,require_bot_admin=True):
         return
-    # Do not treat a reply to Disha's own warning message as a request to moderate Disha.
+    # Do not treat a reply to Sam's own warning message as a request to moderate Sam.
     if not ctx.args and replied_user(update) and replied_user(update).id == ctx.bot.id:
         return await msg.reply_text(small_caps_html("⚠️ <b>TARGET REQUIRED</b>\nReply to the actual member's message or provide their @username / Telegram user ID."),parse_mode="HTML")
     user_obj,error=await resolve_moderation_target(update,ctx,ctx.args)
@@ -1017,7 +1017,7 @@ async def ban_one(update,ctx):
         log.exception("Ban failed in chat %s for user %s",update.effective_chat.id,user_obj.id)
         reason=str(exc).lower()
         if "not enough rights" in reason or "administrator rights" in reason:
-            message="Missing permission: enable <b>Ban Users</b> for Disha."
+            message="Missing permission: enable <b>Ban Users</b> for Sam."
         elif "user not found" in reason or "participant_id_invalid" in reason:
             message="Telegram could not verify this member in the group."
         else:
@@ -1079,7 +1079,7 @@ async def unban_one(update,ctx):
             parse_mode="HTML")
     except Exception:
         log.exception("Unban failed in chat %s",update.effective_chat.id)
-        return await msg.reply_text(small_caps_html("❌ <b>UNBAN FAILED</b>\nTelegram could not complete the request. Verify the user ID and Disha's administrator permissions."),parse_mode="HTML")
+        return await msg.reply_text(small_caps_html("❌ <b>UNBAN FAILED</b>\nTelegram could not complete the request. Verify the user ID and Sam's administrator permissions."),parse_mode="HTML")
 
 async def say(update,ctx):
     if update.effective_user.id not in OWNER_IDS or not ctx.args: return
@@ -1106,18 +1106,18 @@ def save_nick(uid,text):
 def quick_answer(text,name):
     t=text.lower()
     if re.search(r"\b(are you|r u|tum|tu|aap)\b.{0,35}\b(ai|bot|robot|human|insaan)\b|\b(ai|bot|robot|human|insaan)\b.{0,35}\b(ho|hai|are|your)\b",t):
-        return "Haan, main Disha hoon—AI assistant. 😌"
+        return "Haan, main Sam hoon—AI assistant. 😌"
     if re.search(r"\b(mera|meri|mere|my)\b",t) and re.search(r"\b(naam|name)\b",t) and re.search(r"(kya|batao|bata|yaad|pata|what|know)",t):
         return f"Tumhara naam {name} hai! Dekha, yaad hai mujhe 😌"
     if re.search(r"(?:tera|tumhara|tumhra|teri|aapka)\s+(?:naam|name)\s+(?:kya\s+hai|kya|batao|bata|yaad\s+hai)|(?:what(?:'s| is)\s+your\s+name|your\s+name\s*\?)|(?:naam|name)\s+(?:kya\s+hai|kya\s+batao)|(?:tu|tum)\s+kaun\s+hai|who\s+are\s+you|kaun\s+ho|kon\s+ho",t):
-        return "Mera naam Disha hai! Naam yaad rakhna 😤"
+        return "Mera naam Sam hai! Naam yaad rakhna 😤"
     if re.search(r"(owner|malik|creator|developer)|kisne\s+(banaya|bnaya|banai)|who (made|created|built) you",t):
-        return "Mere owner @Chocopie_paglu hain. 😌"
+        return f"Mere owner {OWNER_USERNAME} hain. 😌"
     return None
 
 TECHNICAL_IDENTITY_RE = re.compile(r"(?i)\b(openai|groq|cloud\s+servers?|servers?|hosted|hosting|deployment|deployed|gpt[- ]?oss|llama[- ]?4|api provider)\b")
 
-def clean_disha_reply(reply):
+def clean_sam_reply(reply):
     # Remove infrastructure-only sentences, but never replace a real model response
     # with the old generic "reply stuck" message.
     original = (reply or "").strip()
@@ -1148,7 +1148,7 @@ async def ai_reply(history,name):
         "messages": [
             {
                 "role": "system",
-                "content": SYSTEM + f" User ka naam {name} hai; naturally use karo. Never mention AI providers, model names, servers, or hosting unless the user explicitly asks. If asked whether you are AI, answer only that you are Disha, an AI assistant; do not append infrastructure details."
+                "content": SYSTEM + f" User ka naam {name} hai; naturally use karo. Never mention AI providers, model names, servers, or hosting unless the user explicitly asks. If asked whether you are AI, answer only that you are Sam, an AI assistant; do not append infrastructure details."
             },
             *safe_history
         ],
@@ -1202,7 +1202,7 @@ async def ai_reply(history,name):
                 return "Tumhara message mil gaya, lekin jawab abhi generate nahi hua. Ek baar phir poochna. 😅"
 
             # Keep the real answer if the safety filter would otherwise erase it.
-            return clean_disha_reply(raw) or raw
+            return clean_sam_reply(raw) or raw
 
         except (httpx.TimeoutException, httpx.TransportError) as exc:
             log.warning(
@@ -1269,14 +1269,14 @@ async def chat_reply(update,ctx):
         else:
             return await msg.reply_text("That is not correct. Try again, or use /puzzle for a new question.",parse_mode=None)
     # Font/name formatting is a local utility and should work in groups
-    # without requiring a Disha mention or reply.
+    # without requiring a Sam mention or reply.
     is_style_request = bool(re.search(
         r"(?i)(?:aise\s+(?:hi\s+)?style|iss?\s+(?:font|fount|style)|same\s+style|font|fount|name\s+likho|likh\s+do)",
         msg.text
     ))
     if update.effective_chat.type!="private":
         to_bot=msg.reply_to_message and msg.reply_to_message.from_user and msg.reply_to_message.from_user.id==ctx.bot.id
-        mentions_bot=bool(re.search(r"(?<![\w])disha(?![\w])",msg.text,re.IGNORECASE))
+        mentions_bot=bool(re.search(r"(?<![\w])sam(?![\w])",msg.text,re.IGNORECASE))
         username_mention=f"@{BOT_USERNAME}".lower() in msg.text.lower()
         if not (to_bot or mentions_bot or username_mention or is_style_request): return
     touch(update.effective_user); key=(update.effective_chat.id,update.effective_user.id)
@@ -1311,7 +1311,7 @@ async def chat_reply(update,ctx):
             msg.text
         ))
         if owner_malkin_question:
-            local_answer = "Mere owner Aditya aur meri, dono ki malkin Sammi hain — @Awwner_of_tg"
+            local_answer = f"Mere owner {OWNER_USERNAME} aur meri, dono ki malkin Sammi hain — @Awwner_of_tg"
         else:
             local_answer = "Meri malkin Sammi hain — @Awwner_of_tg"
         save_chat_turns(update.effective_chat.id,update.effective_user.id,msg.text,local_answer)
@@ -1412,7 +1412,7 @@ async def chat_reply(update,ctx):
         await ctx.bot.send_chat_action(chat_id=update.effective_chat.id, action="typing")
         answer=await ai_reply(history,name)
     except Exception:
-        log.exception("Disha chat handler failed while generating or sending a reply")
+        log.exception("Sam chat handler failed while generating or sending a reply")
         return await msg.reply_text("The response service is temporarily unavailable. Please try again shortly.",parse_mode=None)
     save_chat_turns(update.effective_chat.id,update.effective_user.id,msg.text,answer)
     await msg.reply_text(answer[:4000],parse_mode=None)
@@ -1423,14 +1423,14 @@ async def voice_chat_reply(update,ctx):
     voice=msg.voice if msg else None
     if not voice:
         return
-    # In groups, only process voice notes clearly addressed to Disha.
+    # In groups, only process voice notes clearly addressed to Sam.
     if update.effective_chat.type != "private":
         caption=(msg.caption or "").lower()
         replied_to_bot=bool(msg.reply_to_message and msg.reply_to_message.from_user
                             and msg.reply_to_message.from_user.id==ctx.bot.id)
-        mentions_disha=bool(re.search(r"(?<![\w])disha(?![\w])",caption,re.I))
+        mentions_sam=bool(re.search(r"(?<![\w])sam(?![\w])",caption,re.I))
         username_mention=bool(BOT_USERNAME and f"@{BOT_USERNAME}".lower() in caption)
-        if not (replied_to_bot or mentions_disha or username_mention):
+        if not (replied_to_bot or mentions_sam or username_mention):
             return
     if voice.file_size and voice.file_size > 20 * 1024 * 1024:
         return await msg.reply_text("The voice message is too large. Please send a file smaller than 20 MB.")
@@ -1546,7 +1546,7 @@ def render_member_event_card(member, group_name, joined, custom_welcome, avatar_
     return background.convert("RGB")
 
 async def bot_membership_changed(update, ctx):
-    """Register a group as soon as Disha is added; stop targeting it when removed."""
+    """Register a group as soon as Sam is added; stop targeting it when removed."""
     change = update.my_chat_member
     chat = update.effective_chat
     if not change or not chat or chat.type not in ("group", "supergroup"):
@@ -1851,7 +1851,7 @@ async def report_admins(update, ctx):
                 parse_mode="HTML",disable_notification=True)
             sent+=1
         except Exception: pass
-    await msg.reply_text(small_caps_html("The report was sent privately to the group administrators." if sent else "The report could not be delivered privately. Administrators may need to start Disha in a private chat first."))
+    await msg.reply_text(small_caps_html("The report was sent privately to the group administrators." if sent else "The report could not be delivered privately. Administrators may need to start Sam in a private chat first."))
 
 
 
@@ -1881,7 +1881,7 @@ async def group_admin(update, ctx, require_bot_admin=False):
         if require_bot_admin:
             bot_member=await ctx.bot.get_chat_member(chat.id,ctx.bot.id)
             if not is_admin_status(bot_member.status):
-                await msg.reply_text(small_caps_html("⛔ <b>BOT PERMISSION REQUIRED</b>\nDisha must be a group administrator."),parse_mode="HTML")
+                await msg.reply_text(small_caps_html("⛔ <b>BOT PERMISSION REQUIRED</b>\nSam must be a group administrator."),parse_mode="HTML")
                 return False
     except Exception:
         await msg.reply_text(small_caps_html("⚠️ <b>PERMISSION CHECK FAILED</b>\nTelegram could not verify permissions."),parse_mode="HTML")
@@ -2069,7 +2069,7 @@ async def couple(update,ctx):
         output=io.BytesIO()
         card.save(output,format="PNG",optimize=True)
         output.seek(0)
-        output.name="disha_couple_match.png"
+        output.name="sam_couple_match.png"
         compatibility_bar=("▰" * (percent//10))+("▱" * (10-percent//10))
         result_caption=small_caps_html(
             f"💗 <b>COUPLE MATCH</b>\n"
@@ -2103,10 +2103,10 @@ async def group_tools(update,ctx):
     if cmd in {"ban","mute","unmute","warn","promote","demote"} and not target_user:
         return await msg.reply_text(small_caps_html(
             "⚠️ <b>TARGET REQUIRED</b>\n"
-            "Reply to the member, use /command @username, or provide their Telegram user ID. Username lookup works for members Disha has seen in this group."),
+            "Reply to the member, use /command @username, or provide their Telegram user ID. Username lookup works for members Sam has seen in this group."),
             parse_mode="HTML")
     if cmd=="kick":
-        # A bare /kick replying to Disha's own message is not a request to kick Disha.
+        # A bare /kick replying to Sam's own message is not a request to kick Sam.
         # Require an explicit target in that case; owner targets still trigger protection.
         replied = replied_user(update)
         if not args and (not replied or replied.id == ctx.bot.id):
@@ -2141,7 +2141,7 @@ async def group_tools(update,ctx):
             log.exception("Kick failed in chat %s for user %s",chat.id,user_obj.id)
             return await msg.reply_text(small_caps_html(
                 "❌ <b>KICK FAILED</b>\n"
-                "Telegram could not complete the request. Verify Disha's administrator status, ban permission, and the target member's status."),
+                "Telegram could not complete the request. Verify Sam's administrator status, ban permission, and the target member's status."),
                 parse_mode="HTML")
     if cmd=="ban":
         if is_protected_moderation_target(target_user.id,ctx.bot.id):
@@ -2320,12 +2320,12 @@ async def group_tools(update,ctx):
     if cmd=="ping":
         return await msg.reply_text(small_caps_html("🏓 Pong!"))
     if cmd=="developer":
-        return await msg.reply_text(small_caps_html("👨‍💻 Developer: @II_YUTA_II"))
+        return await msg.reply_text(small_caps_html(f"👨‍💻 Developer: {OWNER_USERNAME}"))
     if cmd=="info":
-        return await msg.reply_text(small_caps_html("✨ Disha AI — group assistant, moderation and fun commands."))
+        return await msg.reply_text(small_caps_html("✨ Sam AI — group assistant, moderation and fun commands."))
     if cmd == "commands":
         return await msg.reply_text(
-            "<b>DISHA — AVAILABLE GROUP COMMANDS</b>\n\n"
+            "<b>SAM — AVAILABLE GROUP COMMANDS</b>\n\n"
             "<b>Moderation:</b> /kick · /ban · /unban · /mute · /unmute · /warn · /warnings · /resetwarns · /promote · /demote\n"
             "<b>Message and group tools:</b> /pin · /unpin · /purge · /d · /rules · /setrules · /filters · /delfilters · /filterlist · /addblacklist · /removeblock · /blocklist · /approve · /unapprove · /setwelcome · /delsetwelcome\n"
             "<b>Games and fun:</b> /truth · /dare · /tr · /game · /join · /endgame · /couple · /g · /puzzle · /tictactoe\n"
@@ -2357,9 +2357,9 @@ async def safe_group_tools(update, ctx):
         log.exception("Group command failed: %s", getattr(update.effective_message, "text", "unknown"))
         msg = update.effective_message
         if msg:
-            await msg.reply_text(small_caps_html("❌ <b>COMMAND FAILED</b>\nTelegram could not complete this action. Check the command format and Disha's administrator permissions, then try again."),parse_mode="HTML")
+            await msg.reply_text(small_caps_html("❌ <b>COMMAND FAILED</b>\nTelegram could not complete this action. Check the command format and Sam's administrator permissions, then try again."),parse_mode="HTML")
 
-async def disha_error_handler(update, ctx):
+async def sam_error_handler(update, ctx):
     error = ctx.error
     log.error("Unhandled Telegram update error", exc_info=(type(error), error, error.__traceback__) if error else None)
     msg = getattr(update, "effective_message", None)
@@ -2370,14 +2370,14 @@ async def disha_error_handler(update, ctx):
             log.exception("Could not send command error notice")
 
 
-async def set_disha_commands(application):
+async def set_sam_commands(application):
     # Retain curated descriptions and include every registered command where possible.
     commands = [
-        ("start", "sᴛᴀʀᴛ ᴅɪsʜᴀ ᴀɴᴅ ᴏᴘᴇɴ ᴛʜᴇ ᴍᴀɪɴ ᴍᴇɴᴜ"),
+        ("start", "sᴛᴀʀᴛ sᴀᴍ ᴀɴᴅ ᴏᴘᴇɴ ᴛʜᴇ ᴍᴀɪɴ ᴍᴇɴᴜ"),
         ("g", "ɢᴜᴇss ᴛʜᴇ ᴀᴜᴛᴏ ᴇᴠᴇɴᴛ ɴᴜᴍʙᴇʀ 100–999"),
         ("couple", "ᴘɪᴄᴋ ᴛᴡᴏ ʀᴀɴᴅᴏᴍ ɢʀᴏᴜᴘ ᴍᴇᴍʙᴇʀs"),
-        ("help", "ʜᴇʟᴘ ᴀɴᴅ ᴛɪᴘs ғᴏʀ ᴜsɪɴɢ ᴅɪsʜᴀ"),
-        ("about", "ᴀʙᴏᴜᴛ ᴅɪsʜᴀ ᴀɪ"),
+        ("help", "ʜᴇʟᴘ ᴀɴᴅ ᴛɪᴘs ғᴏʀ ᴜsɪɴɢ sᴀᴍ"),
+        ("about", "ᴀʙᴏᴜᴛ sᴀᴍ"),
         ("profile", "ᴠɪᴇᴡ ʏᴏᴜʀ ᴘʀᴏғɪʟᴇ ᴀɴᴅ sᴛᴀᴛs"),
         ("bal", "ᴄʜᴇᴄᴋ ʏᴏᴜʀ ᴄᴏɪɴ ʙᴀʟᴀɴᴄᴇ"),
         ("level", "ᴠɪᴇᴡ ʏᴏᴜʀ ʟᴇᴠᴇʟ ᴀɴᴅ ᴇxᴘᴇʀɪᴇɴᴄᴇ"),
@@ -2423,7 +2423,7 @@ async def set_disha_commands(application):
         ("truth", "ᴛʀᴜᴛʜ ǫᴜᴇsᴛɪᴏɴ"), ("dare", "sᴀғᴇ ғᴜɴ ᴅᴀʀᴇ"),
         ("tr", "ᴛʀᴜᴛʜ ᴏʀ ᴅᴀʀᴇ ʟᴀɴɢᴜᴀɢᴇ"), ("google", "sᴇᴀʀᴄʜ ᴛʜᴇ ᴡᴇʙ"),
         ("game", "sᴛᴀʀᴛ ᴀ ǫᴜɪᴄᴋ ɢᴀᴍᴇ"), ("join", "ᴊᴏɪɴ ᴛʜᴇ ɢᴀᴍᴇ"),
-        ("info", "ᴀʙᴏᴜᴛ ᴅɪsʜᴀ"), ("developer", "ᴅɪsʜᴀ ᴅᴇᴠᴇʟᴏᴘᴇʀ"), ("ping", "ᴄʜᴇᴄᴋ ʙᴏᴛ ʀᴇsᴘᴏɴsᴇ"), ("d", "ᴅᴇʟᴇᴛᴇ ᴛʜᴇ ʀᴇᴘʟɪᴇᴅ ᴍᴇssᴀɢᴇ"),
+        ("info", "ᴀʙᴏᴜᴛ sᴀᴍ"), ("developer", "sᴀᴍ ᴅᴇᴠᴇʟᴏᴘᴇʀ"), ("ping", "ᴄʜᴇᴄᴋ ʙᴏᴛ ʀᴇsᴘᴏɴsᴇ"), ("d", "ᴅᴇʟᴇᴛᴇ ᴛʜᴇ ʀᴇᴘʟɪᴇᴅ ᴍᴇssᴀɢᴇ"),
         ("love", "sᴇɴᴅ ᴀ ғʀɪᴇɴᴅʟʏ ʟᴏᴠᴇ ʀᴇᴀᴄᴛɪᴏɴ"),
         ("hug", "sᴇɴᴅ ᴀ ғʀɪᴇɴᴅʟʏ ʜᴜɢ ʀᴇᴀᴄᴛɪᴏɴ"),
         ("miss", "sᴇɴᴅ ᴀ ᴍɪss-ʏᴏᴜ ʀᴇᴀᴄᴛɪᴏɴ"),
@@ -2489,7 +2489,7 @@ async def set_disha_commands(application):
 
 def build_application():
     if not TOKEN: raise RuntimeError("BOT_TOKEN missing. Set it in Vercel environment variables.")
-    init(); app=Application.builder().token(TOKEN).defaults(Defaults(parse_mode=ParseMode.HTML)).post_init(set_disha_commands).build()
+    init(); app=Application.builder().token(TOKEN).defaults(Defaults(parse_mode=ParseMode.HTML)).post_init(set_sam_commands).build()
     commands={
         "start":start,"g":number_guess,"help":help_cmd,"about":about,"profile":profile,"bal":bal,"couple":couple,
         "level":level_cmd,"xp":level_cmd,"rank":rank_cmd,"streak":streak_cmd,
@@ -2502,7 +2502,9 @@ def build_application():
         "setemoji":set_friend_emoji,"admin":admin_list,"admins":admin_list,"report":report_admins}
     for name,fn in commands.items(): app.add_handler(CommandHandler(name,fn))
     group_names=("kick","mute","unmute","warn","warnings","resetwarns","promote","demote","pin","unpin","purge","rules","filterlist","setrules","filters","delfilters","filterlist","addblacklist","removeblock","blocklist","approve","unapprove","setwelcome","delsetwelcome","endgame","truth","dare","tr","google","game","join","info","developer","ping","commands")
-    for name in group_names: app.add_handler(CommandHandler(name,safe_group_tools))
+    # Keep Telegram command registration deterministic and avoid duplicate handlers.
+    for name in unique_command_names(group_names):
+        app.add_handler(CommandHandler(name, safe_group_tools))
     app.add_handler(MessageHandler(filters.ChatType.GROUPS & filters.TEXT & filters.Regex(re.compile(r"^\.d(?:@\w+)?$",re.I)),safe_delete_shortcut),group=-1)
     app.add_handler(MessageHandler(filters.ChatType.GROUPS & filters.TEXT & ~filters.COMMAND,remember_group_user),group=-1)
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND,group_text_tools),group=1)
@@ -2519,7 +2521,7 @@ def build_application():
     app.add_handler(MessageHandler(filters.Sticker.ALL,sticker_reply))
     app.add_handler(MessageHandler(filters.VOICE,voice_chat_reply))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND,chat_reply))
-    app.add_error_handler(disha_error_handler)
+    app.add_error_handler(sam_error_handler)
     return app
 
 def main():
