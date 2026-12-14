@@ -290,7 +290,7 @@ def test_number_guess_rejects_non_ascii_or_malformed_input(monkeypatch):
 
     asyncio.run(bot.number_guess(update, SimpleNamespace(args=["4.56"])))
 
-    assert "Usage: /g 456" in msg.sent[0][0]
+    assert "/g 456" in msg.sent[0][0] and "ᴜsᴀɢᴇ" in msg.sent[0][0]
     assert not any(sql.startswith("DELETE FROM number_games") for sql, _ in db.calls)
 
 
@@ -382,7 +382,7 @@ def test_number_guess_requires_exactly_one_argument(monkeypatch):
 
     asyncio.run(bot.number_guess(update, SimpleNamespace(args=["456", "extra"])))
 
-    assert "Usage: /g 456" in msg.sent[0][0]
+    assert "/g 456" in msg.sent[0][0] and "ᴜsᴀɢᴇ" in msg.sent[0][0]
     assert not any(sql.startswith("UPDATE number_games") or sql.startswith("DELETE FROM number_games") for sql, _ in db.calls)
 
 
