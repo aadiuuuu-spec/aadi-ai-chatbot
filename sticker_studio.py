@@ -319,43 +319,49 @@ async def fetch_media_assets(context, payload):
     return {"avatar_bytes": avatar}
 
 
+def _stage_from_render_error(exc, default="render"):
+    message = str(exc)
+    if message.startswith(("image_decode:", "decode:")):
+        return "decode"
+    if message.startswith(("webp_encode:", "size_limit:")):
+        return "webp_encode"
+    return default
+
+
 async def render_quote_output(payload, assets, bubble_color=None):
     """Render normalized Q payloads into a static 512px WEBP sticker."""
     kind = payload["kind"]
-    if kind == "photo":
-        try:
-            data = render_quote_card(
-                "", "", None, photo_bytes=assets["media_bytes"], image_only=True
-            )
-            log.info("Q stage=render complete kind=photo bytes=%d", len(data))
-            return data
-        except Exception as exc:
-            log.exception("Q stage=decode photo conversion failed")
-            raise ValueError("decode: Telegram photo could not be decoded or encoded") from exc
-
-    if kind == "video":
-        try:
-            frame = await _extract_video_frame(assets["media_bytes"])
-        except Exception as exc:
-            log.exception("Q stage=decode video/GIF frame extraction failed")
-            if isinstance(exc, ValueError) and str(exc).startswith("decode:"):
-                raise
-            raise ValueError("decode: video/GIF frame could not be extracted") from exc
+    if kind in {"photo", "video"}:
+        if kind == "video":
+            try:
+                frame = await _extract_video_frame(assets["media_bytes"])
+            except Exception as exc:
+                log.exception("Q stage=decode video/GIF frame extraction failed")
+                if isinstance(exc, ValueError) and str(exc).startswith("decode:"):
+                    raise
+                raise ValueError("decode: video/GIF frame could not be extracted") from exc
+        else:
+            frame = assets["media_bytes"]
         try:
             data = render_quote_card("", "", None, photo_bytes=frame, image_only=True)
-            log.info("Q stage=render complete kind=video bytes=%d", len(data))
-            return data
         except Exception as exc:
-            log.exception("Q stage=decode video frame image conversion failed")
-            raise ValueError("decode: extracted video frame could not be rendered") from exc
+            stage_name = _stage_from_render_error(exc)
+            log.exception("Q stage=%s %s image rendering failed", stage_name, kind)
+            raise ValueError(f"{stage_name}: {kind} image sticker generation failed") from exc
+        log.info("Q stage=render complete kind=%s bytes=%d", kind, len(data))
+        return data
 
-    data = render_quote_card(
-        payload["message_text"], payload["sender_name"], assets.get("avatar_bytes"),
-        reply_preview=payload.get("reply_preview", ""), bubble_color=bubble_color,
-    )
+    try:
+        data = render_quote_card(
+            payload["message_text"], payload["sender_name"], assets.get("avatar_bytes"),
+            reply_preview=payload.get("reply_preview", ""), bubble_color=bubble_color,
+        )
+    except Exception as exc:
+        stage_name = _stage_from_render_error(exc)
+        log.exception("Q stage=%s text quote rendering failed", stage_name)
+        raise ValueError(f"{stage_name}: text quote sticker generation failed") from exc
     log.info("Q stage=render complete kind=text bytes=%d", len(data))
     return data
-
 
 async def _make_quote_sticker(context, replied, include_reply_preview=False, bubble_color=None):
     """Run the Q payload -> assets -> renderer pipeline."""

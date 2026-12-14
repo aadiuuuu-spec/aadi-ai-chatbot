@@ -82,7 +82,7 @@ def test_quote_sticker_is_compact_and_centered():
     bbox = alpha.getbbox()
     assert bbox is not None
     left, top, right, bottom = bbox
-    assert 420 <= right - left <= 470
+    assert 280 <= right - left <= 400
     assert 130 <= bottom - top <= 230
     assert abs((left + right) / 2 - 256) <= 1
     assert abs((top + bottom) / 2 - 256) <= 1
@@ -225,7 +225,7 @@ def test_quote_card_is_content_sized_and_short_text_is_readable():
     bbox = image.getchannel("A").getbbox()
     assert bbox is not None
     assert 130 <= bbox[3] - bbox[1] <= 230
-    assert 420 <= bbox[2] - bbox[0] <= 470
+    assert 250 <= bbox[2] - bbox[0] <= 360
 
 
 def test_normal_quote_has_no_default_telegram_subtitle():
@@ -404,3 +404,58 @@ def test_extract_quote_payload_keeps_sender_and_body_separate():
     assert payload["sender_name"] == "𝐀ᴅɪᴛʏᴀ"
     assert payload["message_text"] == "Hello #Disha!!!"
     assert payload["reply_preview"] == ""
+
+# Additional regression coverage for content-driven quote layout and stage attribution.
+def test_quote_card_adaptive_width_compact_vs_long():
+    compact = open_webp(render_q_card("Hello", "Aditya"))
+    long = open_webp(render_q_card("This is a longer quoted message that should wrap cleanly. " * 5, "Aditya"))
+    compact_box = compact.getchannel("A").getbbox()
+    long_box = long.getchannel("A").getbbox()
+    compact_width = compact_box[2] - compact_box[0]
+    long_width = long_box[2] - long_box[0]
+    assert 250 <= compact_width < 360
+    assert long_width > compact_width
+    assert long_width <= 448
+    assert abs((compact_box[0] + compact_box[2]) / 2 - 256) <= 1
+
+
+def test_body_normalization_preserves_spacing_line_breaks_and_punctuation():
+    value = "  First  line! #KeepThis\\n\\n  Second...  "
+    assert renderer.normalize_body_text(value) == value
+
+
+def test_sender_normalization_does_not_change_body_text():
+    assert renderer.normalize_and_shape_text("𝐀ᴅɪᴛʏᴀ") == "Aditya"
+    body = "𝐀ᴅɪᴛʏᴀ  #tag!!\\n  next"
+    assert renderer.normalize_body_text(body) == body
+
+
+def test_reply_preview_height_tracks_one_or_two_lines():
+    cache = {}
+    one_line_height = renderer._preview_dimensions(["one line"], 16, cache)[1]
+    two_line_height = renderer._preview_dimensions(["first line", "second line"], 16, cache)[1]
+    assert two_line_height > one_line_height
+    assert two_line_height - one_line_height < 40
+
+
+def test_render_stage_is_reported_for_frame_render_failure(monkeypatch):
+    async def fake_extract(raw):
+        return b"decoded-frame"
+    def fail_render(*args, **kwargs):
+        raise RuntimeError("pillow render exploded")
+    monkeypatch.setattr(sticker_studio, "_extract_video_frame", fake_extract)
+    monkeypatch.setattr(sticker_studio, "render_quote_card", fail_render)
+    with pytest.raises(ValueError, match="^render:"):
+        asyncio.run(sticker_studio.render_quote_output(
+            {"kind": "video"}, {"media_bytes": b"video"}
+        ))
+
+
+def test_webp_encode_stage_is_preserved_for_media(monkeypatch):
+    def fail_encode(*args, **kwargs):
+        raise ValueError("webp_encode: encoder unavailable")
+    monkeypatch.setattr(sticker_studio, "render_quote_card", fail_encode)
+    with pytest.raises(ValueError, match="^webp_encode:"):
+        asyncio.run(sticker_studio.render_quote_output(
+            {"kind": "photo"}, {"media_bytes": b"photo"}
+        ))

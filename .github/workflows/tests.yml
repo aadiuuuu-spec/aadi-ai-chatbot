@@ -18,7 +18,13 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt pytest
-      - name: Run unit tests
+      - name: Compile Python sources
+        run: python -m compileall -q .
+      - name: Run Sticker Studio regression tests
+        env:
+          PYTHONPATH: .
+        run: python -m pytest -q tests/test_sticker_studio.py
+      - name: Run full unit test suite
         env:
           PYTHONPATH: .
         run: python -m pytest -q -ra
