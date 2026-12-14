@@ -2591,7 +2591,7 @@ async def group_tools(update,ctx):
         for game_key in list(GAMES):
             if game_key==chat.id or (isinstance(game_key,tuple) and game_key and game_key[0]==chat.id):
                 GAMES.pop(game_key,None); removed+=1
-        message="🎮 <b>GAME ENDED</b>\\nActive in-memory group games were cleared." if removed else "ℹ️ No active in-memory group game was found."
+        message="🎮 <b>GAME ENDED</b>\nActive in-memory group games were cleared." if removed else "ℹ️ No active in-memory group game was found."
         return await msg.reply_text(small_caps_html(message),parse_mode="HTML")
     if cmd in {"truth","dare","tr"}:
         lang=(args[0].lower() if args else "en")
