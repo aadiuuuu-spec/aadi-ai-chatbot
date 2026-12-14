@@ -320,7 +320,7 @@ def extract_quote_payload(replied, include_reply_preview=False, anonymize=False)
         parent_text = getattr(parent, "text", None) or getattr(parent, "caption", None)
         preview = parent_text or ("Photo" if getattr(parent, "photo", None) else "Media message")
         parent_sender = getattr(getattr(parent, "from_user", None), "full_name", None)
-        if parent_sender:
+        if parent_sender and not anonymize:
             preview = f"{parent_sender}: {preview}"
     return {
         "kind": "text",
