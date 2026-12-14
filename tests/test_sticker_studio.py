@@ -138,7 +138,7 @@ def test_q_png_conversion_returns_valid_png():
     source = BytesIO()
     Image.new("RGBA", (24, 24), (80, 120, 200, 255)).save(source, format="WEBP")
     data = sticker_studio._quote_png_bytes(source.getvalue())
-    assert data.startswith(b"\\x89PNG\\r\\n\\x1a\\n")
+    assert data.startswith(b"\x89PNG\r\n\x1a\n")
     with Image.open(BytesIO(data)) as image:
         assert image.format == "PNG"
         assert image.size == (24, 24)
@@ -217,7 +217,7 @@ def test_q_command_photo_output_uses_png(monkeypatch):
     msg = Message()
     update = SimpleNamespace(effective_message=msg, effective_user=SimpleNamespace(id=9))
     asyncio.run(sticker_studio.q_command(update, SimpleNamespace(args=["p", "anon"])))
-    assert msg.photo.startswith(b"\\x89PNG\\r\\n\\x1a\\n")
+    assert msg.photo.startswith(b"\x89PNG\r\n\x1a\n")
     assert captured["anonymize"] is True
 
 
@@ -238,7 +238,7 @@ def test_q_command_document_output_uses_png(monkeypatch):
     msg = Message()
     update = SimpleNamespace(effective_message=msg, effective_user=SimpleNamespace(id=9))
     asyncio.run(sticker_studio.q_command(update, SimpleNamespace(args=["i"])))
-    assert msg.document.startswith(b"\\x89PNG\\r\\n\\x1a\\n")
+    assert msg.document.startswith(b"\x89PNG\r\n\x1a\n")
     assert msg.filename == "quote.png"
 
 
