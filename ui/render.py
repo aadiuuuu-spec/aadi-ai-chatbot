@@ -386,7 +386,7 @@ def _ellipsize_rich(text, size, max_width, cache):
 def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
                          photo_bytes=None, reply_preview=None, bubble_color=None,
                          gradient_colors=None, text_color=None,
-                         sender_subtitle=None, image_only=False):
+                         sender_subtitle=None, image_only=False, crop_media=False):
     """Render a compact, content-sized quote card or an image-only sticker."""
     if image_only:
         if not photo_bytes:
