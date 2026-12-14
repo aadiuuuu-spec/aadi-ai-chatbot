@@ -353,7 +353,7 @@ def test_video_payload_downloads_original_file_and_renders_static_frame(monkeypa
         assert raw == b"original-video"
         return b"png-frame"
     def fake_render(*args, **kwargs):
-        captured["render"] = kwargs
+        captured["render"] = {"args": args, "kwargs": kwargs}
         return b"static-webp"
     monkeypatch.setattr(sticker_studio, "_telegram_file_bytes", fake_download)
     monkeypatch.setattr(sticker_studio, "_extract_video_frame", fake_extract)
@@ -367,8 +367,8 @@ def test_video_payload_downloads_original_file_and_renders_static_frame(monkeypa
     result = asyncio.run(sticker_studio._make_quote_sticker(context, target))
     assert result == b"static-webp"
     assert captured["file_id"] == "original-animation-id"
-    assert captured["render"]["image_only"] is True
-    assert captured["render"]["photo_bytes"] == b"png-frame"
+    assert captured["render"]["kwargs"]["image_only"] is True
+    assert captured["render"]["kwargs"]["photo_bytes"] == b"png-frame"
 
 
 def test_avatar_failure_does_not_stop_text_quote(monkeypatch):
@@ -390,7 +390,7 @@ def test_avatar_failure_does_not_stop_text_quote(monkeypatch):
         SimpleNamespace(bot=SimpleNamespace(), bot_data={}), target
     ))
     assert result == b"quote"
-    assert captured["sender_name"] == "Member"
+    assert captured["args"][1] == "Member"
     assert captured["args"][2] is None
 
 
