@@ -1,0 +1,24 @@
+"""Shared visual tokens for Disha Sticker Studio."""
+CANVAS_SIZE = 512
+CARD_BOX = (12, 12, 500, 500)
+CARD_RADIUS = 42
+DARK_BUBBLE = (25, 28, 36, 255)
+TEXT_PRIMARY = (246, 247, 250, 255)
+TEXT_MUTED = (151, 160, 175, 255)
+REPLY_BUBBLE = (43, 48, 60, 255)
+AVATAR_FALLBACK = (77, 91, 118, 255)
+MAX_STICKER_BYTES = 512 * 1024
+MAX_QUOTE_CHARS = 3000
+MAX_QUOTE_LINES = 12
+MIN_QUOTE_FONT_SIZE = 28
+MAX_QUOTE_FONT_SIZE = 34
+
+SOLID_COLORS = {
+    "red": (231, 76, 60, 255),
+    "blue": (52, 120, 246, 255),
+    "green": (46, 180, 110, 255),
+    "pink": (239, 105, 170, 255),
+    "black": (24, 27, 35, 255),
+    "white": (245, 247, 250, 255),
+}
+DEFAULT_GRADIENT = ((94, 82, 220, 255), (236, 92, 150, 255))
