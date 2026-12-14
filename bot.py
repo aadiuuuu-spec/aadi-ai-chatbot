@@ -930,16 +930,16 @@ async def delete_replied_message(update,ctx):
     msg=update.effective_message
     chat=update.effective_chat
     if not msg or not chat or chat.type not in ("group","supergroup"):
-        if msg: await msg.reply_text(small_caps_html("⛔ <b>GROUP ONLY</b>\\nUse this command in a group."))
+        if msg: await msg.reply_text(small_caps_html("⛔ <b>GROUP ONLY</b>\nUse this command in a group."))
         return
     if not msg.reply_to_message:
-        return await msg.reply_text(small_caps_html("⚠️ <b>MESSAGE REQUIRED</b>\\nReply to the message you want to delete, then use /d or .d."),parse_mode="HTML")
+        return await msg.reply_text(small_caps_html("⚠️ <b>MESSAGE REQUIRED</b>\nReply to the message you want to delete, then use /d or .d."),parse_mode="HTML")
     if not await group_admin(update,ctx,require_bot_admin=True):
         return
     try:
         bot_member=await ctx.bot.get_chat_member(chat.id,ctx.bot.id)
         if not getattr(bot_member,"can_delete_messages",False):
-            return await msg.reply_text(small_caps_html("⚠️ <b>DELETE PERMISSION REQUIRED</b>\\nGive Disha the Delete Messages admin permission."),parse_mode="HTML")
+            return await msg.reply_text(small_caps_html("⚠️ <b>DELETE PERMISSION REQUIRED</b>\nGive Disha the Delete Messages admin permission."),parse_mode="HTML")
         await ctx.bot.delete_message(chat.id,msg.reply_to_message.message_id)
         try:
             await ctx.bot.delete_message(chat.id,msg.message_id)
@@ -947,7 +947,7 @@ async def delete_replied_message(update,ctx):
             pass
     except Exception:
         log.exception("Message deletion failed in chat %s",chat.id)
-        return await msg.reply_text(small_caps_html("❌ <b>DELETE FAILED</b>\\nTelegram could not delete that message. Check Disha's Delete Messages permission and message age."),parse_mode="HTML")
+        return await msg.reply_text(small_caps_html("❌ <b>DELETE FAILED</b>\nTelegram could not delete that message. Check Disha's Delete Messages permission and message age."),parse_mode="HTML")
 
 
 async def safe_delete_shortcut(update,ctx):
@@ -957,7 +957,7 @@ async def safe_delete_shortcut(update,ctx):
         log.exception("Dot delete shortcut failed")
         msg=update.effective_message
         if msg:
-            await msg.reply_text(small_caps_html("❌ <b>DELETE FAILED</b>\\nCould not delete the selected message."),parse_mode="HTML")
+            await msg.reply_text(small_caps_html("❌ <b>DELETE FAILED</b>\nCould not delete the selected message."),parse_mode="HTML")
 
 
 async def ban_one(update,ctx):
@@ -2302,11 +2302,11 @@ async def group_tools(update,ctx):
         return await msg.reply_text(small_caps_html("✨ Disha AI — group assistant, moderation and fun commands."))
     if cmd == "commands":
         return await msg.reply_text(
-            "<b>DISHA — AVAILABLE GROUP COMMANDS</b>\\n\\n"
-            "<b>Moderation:</b> /kick · /ban · /unban · /mute · /unmute · /warn · /warnings · /resetwarns · /promote · /demote\\n"
-            "<b>Message and group tools:</b> /pin · /unpin · /purge · /d · /rules · /setrules · /filters · /delfilters · /filterlist · /addblacklist · /removeblock · /blocklist · /approve · /unapprove · /setwelcome · /delsetwelcome\\n"
-            "<b>Games and fun:</b> /truth · /dare · /tr · /game · /join · /endgame · /couple · /g · /puzzle · /tictactoe\\n"
-            "<b>Information:</b> /info · /developer · /ping · /admin · /admins · /report\\n\\n"
+            "<b>DISHA — AVAILABLE GROUP COMMANDS</b>\n\n"
+            "<b>Moderation:</b> /kick · /ban · /unban · /mute · /unmute · /warn · /warnings · /resetwarns · /promote · /demote\n"
+            "<b>Message and group tools:</b> /pin · /unpin · /purge · /d · /rules · /setrules · /filters · /delfilters · /filterlist · /addblacklist · /removeblock · /blocklist · /approve · /unapprove · /setwelcome · /delsetwelcome\n"
+            "<b>Games and fun:</b> /truth · /dare · /tr · /game · /join · /endgame · /couple · /g · /puzzle · /tictactoe\n"
+            "<b>Information:</b> /info · /developer · /ping · /admin · /admins · /report\n\n"
             "Some actions require administrator permissions and the bot's required group permissions.",
             parse_mode="HTML")
     return await msg.reply_text(small_caps_html("Command abhi available nahi hai."))
@@ -2434,7 +2434,7 @@ async def set_disha_commands(application):
     ]
     small_caps = str.maketrans(
         "ᴀʙᴄᴅᴇғɢʜɪᴊᴋʟᴍɴᴏᴘǫʀᴛᴜᴠᴡʏᴢ",
-        "abcdefghijklmnopqrstuvwxyz",
+        "abcdefghijklmnopqrtuvwyz",
     )
     descriptions = {
         name: description.translate(small_caps).capitalize()
