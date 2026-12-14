@@ -324,6 +324,7 @@ def init():
         c.execute("CREATE TABLE IF NOT EXISTS group_usernames(chat_id BIGINT NOT NULL,username TEXT NOT NULL,user_id BIGINT NOT NULL,display_name TEXT,PRIMARY KEY(chat_id,username))")
         c.execute("CREATE TABLE IF NOT EXISTS group_members(chat_id BIGINT NOT NULL,user_id BIGINT NOT NULL,display_name TEXT,username TEXT,PRIMARY KEY(chat_id,user_id))")
         c.execute("CREATE TABLE IF NOT EXISTS chat_history(chat_id BIGINT NOT NULL,user_id BIGINT NOT NULL,role TEXT NOT NULL,content TEXT NOT NULL,created_at DOUBLE PRECISION NOT NULL)")
+        c.execute("CREATE TABLE IF NOT EXISTS afk_status(chat_id BIGINT NOT NULL,user_id BIGINT NOT NULL,reason TEXT DEFAULT '',started_at DOUBLE PRECISION NOT NULL,last_notice_at DOUBLE PRECISION DEFAULT 0,PRIMARY KEY(chat_id,user_id))")
 
 def user(u):
     with conn() as c:
@@ -581,6 +582,7 @@ MENU_PAGES = {
         "/developer — Show the developer contact.\n"
         "/google query — Create a Google search link for your query.\n"
         "/d — Delete the message you replied to (where permissions allow).\n"
+        "/myid — Show your ID; reply to someone to see theirs. /broadcast, /say, /banall — Owner-only.\n"
         "/broadcast text · /say text · /banall — Owner-only controls.\n\n"
         "<b>Chat:</b> In private chat, send a normal message. In groups, mention Sam or reply to one of Sam's messages."
     ),
@@ -608,12 +610,12 @@ MENU_PAGES = {
         "👥 <b>FRIENDS & TAGS</b>\n\n"
         "/addf tag — Save the replied-to member under a tag.\n"
         "/tag tag or /t tag — Mention friends saved under that tag.\n"
-        "/ctag old new — Rename a saved friend tag.\n"
+        "Reply to the member and use /ctag new_tag — Rename their saved tag.\n"
         "/delf tag — Remove a saved friend entry.\n"
         "/allf — List your saved friends and tags.\n"
         "/friend — Count your saved friends.\n"
         "/friends — Show detailed friend-system help.\n"
-        "/setemoji emoji — Set the emoji used for your friend tag.\n\n"
+        "/setemoji — Reply to a friend and include a Telegram Premium custom emoji to save it with their tag.\n\n"
         "<blockquote>Reply to the member's message when a command asks you to save or manage a person. Use /friends for exact argument examples.</blockquote>"
     ),
     "menu_profile": (
@@ -649,9 +651,9 @@ MENU_PAGES = {
         "/dare [en|hi] — Get a safe, chat-only prompt.\n"
         "/tr [en|hi] — Get a truth-or-dare style prompt.\n"
         "/game — Show the quick group-game prompt.\n"
-        "/join — Join the current quick group game.\n"
-        "/endgame — End the active group game (admin use).\n"
-        "/kill and /revive — Legacy fictional game-stat commands; they do not describe or cause real-world harm."
+        "/join — Currently inactive; no joinable game session is running.\n"
+        "/endgame — Admins clear active in-memory group games, including Tic-Tac-Toe.\n"
+        "/kill and /revive — Fictional in-bot elimination game; no real-world effect."
     ),
     "menu_admin": (
         "🛡️ <b>GROUP ADMIN & UTILITIES</b>\n\n"
@@ -669,17 +671,21 @@ MENU_PAGES = {
         "/filters word response · /delfilters word · /filterlist — Manage keyword replies.\n"
         "/addblacklist phrase · /removeblock phrase · /blocklist — Manage blocked phrases.\n"
         "/approve user_id · /unapprove user_id — Approve or decline a join request.\n"
-        "/admin · /admins — List group administrators. /report — Contact the admins.\n\n"
+        "/admin · /admins — List group administrators. /report — Reply to a member to privately report them to admins.\n"
+        "/groupinfo — Show group name, chat ID, member count and admin count.\n"
+        "/afk [reason] · /back — Set or clear your away status.\n"
+        "/save name text · /get name · /notes — Save, read and list group notes (saving is admin-only).\n\n"
         "<blockquote>Most moderation/configuration commands require group-admin rights. Sam also needs the relevant Telegram permissions. Reply to a member or use @username / user ID where supported.</blockquote>"
     ),
     "menu_all": (
         "📚 <b>COMMAND DIRECTORY</b>\n\n"
-        "<b>Core:</b> /start · /help · /about · /info · /developer · /ping · /commands · /google · /d\n"
+        "<b>Core:</b> /start · /help · /about · /info · /developer · /ping · /commands · /google · /d · /myid\n"
+        "<b>Community:</b> /afk · /back · /save · /get · /notes · /groupinfo\n"
         "<b>Profile:</b> /profile · /bal · /level · /xp · /rank · /streak · /leaderboard · /top\n"
         "<b>Economy:</b> /daily · /work · /give · /rob · /protect\n"
         "<b>Games:</b> /g · /couple · /puzzle · /tictactoe · /kill · /revive · /truth · /dare · /tr · /game · /join · /endgame\n"
         "<b>Friends:</b> /addf · /tag · /t · /ctag · /delf · /allf · /friend · /friends · /setemoji\n"
-        "<b>Group tools:</b> /admin · /admins · /report · /kick · /ban · /unban · /mute · /unmute · /warn · /warnings · /resetwarns · /promote · /demote · /pin · /unpin · /purge · /rules · /setrules · /filters · /delfilters · /filterlist · /addblacklist · /removeblock · /blocklist · /approve · /unapprove · /setwelcome · /delsetwelcome\n"
+        "<b>Group tools:</b> /groupinfo · /admin · /admins · /report · /kick · /ban · /unban · /mute · /unmute · /warn · /warnings · /resetwarns · /promote · /demote · /pin · /unpin · /purge · /rules · /setrules · /filters · /delfilters · /filterlist · /addblacklist · /removeblock · /blocklist · /approve · /unapprove · /setwelcome · /delsetwelcome\n"
         "<b>Stickers:</b> /q · /sticker · /own · /pack · /stickerhelp\n"
         "<b>Media:</b> /waifu · /url\n"
         "<b>Owner-only:</b> /broadcast · /say · /banall\n"
@@ -758,35 +764,41 @@ async def sticker_help(update, ctx):
 async def help_cmd(update, ctx):
     touch(update.effective_user)
     message = (
-        "🔷 <b>SAM — COMPLETE COMMAND GUIDE</b>\n\n"
-        "<b>AI & basic</b>\n"
-        "/start — Open the feature menu. /help — Show this guide.\n"
-        "/about or /info — About the bot. /ping — Check response. /developer — Developer contact.\n"
-        "/google query — Create a Google search link. /d — Delete the message you replied to.\n\n"
-        "<b>Profile & progress</b>\n"
-        "/profile — Full profile. /bal — Coin balance. /level and /xp — Progress. /rank — Rank. /streak — Daily streak. /leaderboard — Activity ranking. /top — Coin ranking.\n\n"
-        "<b>Economy</b>\n"
-        "/daily — Daily reward. /work — Earn coins. /give amount — Transfer coins by replying to a member. /rob — Fictional in-bot coin challenge. /protect — In-game protection.\n\n"
-        "<b>Games</b>\n"
-        "/g number — Guess in the active number event. /couple — Random group pairing. /puzzle — Get a puzzle. /tictactoe — Start a board game by replying to a member.\n"
-        "/truth [en|hi] · /dare [en|hi] · /tr [en|hi] — Chat-only prompts. /game — Quick game prompt. /join — Join. /endgame — End the active group game.\n"
-        "/kill and /revive are legacy fictional game-stat commands only.\n\n"
-        "<b>Friends & tags</b>\n"
-        "/addf tag · /tag tag · /t tag · /ctag old new · /delf tag · /allf · /friend · /friends · /setemoji emoji.\n"
-        "Use /friends for detailed friend-management instructions.\n\n"
-        "<b>Group administration</b>\n"
-        "/admin · /admins · /report · /kick · /ban · /unban · /mute · /unmute · /warn · /warnings · /resetwarns · /promote · /demote · /pin · /unpin · /purge.\n"
-        "/rules · /setrules text · /filters word response · /delfilters word · /filterlist · /addblacklist phrase · /removeblock phrase · /blocklist.\n"
-        "/approve user_id · /unapprove user_id · /setwelcome text · /delsetwelcome.\n"
-        "Most admin commands require admin permissions. Reply to a member or use @username / user ID when supported.\n\n"
-        "<b>Media & stickers</b>\n"
-        "/waifu — Identify a fictional character from an image. /url — Get a direct URL for a replied-to image.\n"
-        "/q text · /q pink text · /q r · /q r pink — Create text or replied-message quote stickers.\n"
-        "/sticker — Convert a replied photo. /own — Manually save a replied sticker. /pack — Open your pack. /stickerhelp — Examples.\n\n"
-        "<b>Social actions</b>\n" + " · ".join("/" + name for name in ACTIONS) +
-        "\n\n<b>Action sticker shortcuts</b>\n"
-        "Reply to a sticker with /addNAME to attach it to an action, or /removeNAME to remove it (example: /addhug, /removehug). These shortcuts are generated for each social action.\n\n"
-        "<blockquote>Reply-based commands need a replied-to message. Some commands only work in groups or require admin permissions. Use /start to open the interactive category guide.</blockquote>"
+        "🔷 <b>SAM — QUICK COMMAND GUIDE</b>\n\n"
+        "<b>🤖 Basics</b>\n"
+        "/start — Open the button menu. /help or /commands — Command guide.\n"
+        "/about or /info — About Sam. /ping — Check response. /developer — Contact the developer.\n"
+        "/google words — Make a Google search link. /d — Admin-only: delete a replied message (Sam needs Delete Messages permission).\n"
+        "/myid — Show your Telegram ID; reply to someone to see theirs.\n"
+        "/broadcast text · /say text · /banall — Owner-only controls.\n\n"
+        "<b>👤 Profile</b>\n"
+        "/profile — Your full stats. /bal — Your coins. /level or /xp — Level progress.\n"
+        "/rank — Your coin rank. /streak — Daily activity. /leaderboard — Top levels/XP. /top — Top coins.\n\n"
+        "<b>💰 Economy</b>\n"
+        "/daily — Claim a daily reward. /work — Earn coins.\n"
+        "/give 100 — Reply to transfer coins. /rob — Fictional in-bot coin challenge. /protect 1, 24 or 48 — Game protection (400 coins).\n\n"
+        "<b>🎮 Games</b>\n"
+        "/g 456 — Guess in the active group event. /couple — Random group pair. /puzzle — Get a puzzle.\n"
+        "/tictactoe — Reply to a member to start. /truth en or /dare hi — Safe prompts. /tr — Random truth or dare.\n"
+        "/game — Show a quick prompt. /join — Currently inactive; no joinable game session is implemented. /endgame — Admins clear active in-memory group games. /kill and /revive — Fictional in-bot elimination game; no real-world effect.\n\n"
+        "<b>👥 Friends</b>\n"
+        "/addf tag — Reply to save a friend. /tag tag or /t tag — Mention saved friends.\n"
+        "Reply to the member and use /ctag new_tag — Rename their tag. /delf tag — Remove. /allf — List. /friend — Count. /friends — Full instructions. /setemoji — Reply to a friend and include a Telegram Premium custom emoji.\n\n"
+        "<b>🛡️ Group tools</b>\n"
+        "/groupinfo — Group details. /admin or /admins — List admins. /report — Reply to a member to privately report them to admins. /afk [reason] — Mark yourself away. /back — Clear AFK status. /save name text — Admins save a group note. /get name — Read it. /notes — List notes.\n"
+        "/kick, /ban, /unban, /mute, /unmute — Moderate members. /warn, /warnings, /resetwarns — Manage warnings.\n"
+        "/promote, /demote — Change admin status. /pin, /unpin, /purge — Manage messages.\n"
+        "/rules, /setrules text — Group rules. /setwelcome text, /delsetwelcome — Welcome text.\n"
+        "/filters word reply, /delfilters word, /filterlist — Keyword replies.\n"
+        "/addblacklist phrase, /removeblock phrase, /blocklist — Blocked phrases. /approve or /unapprove ID — Join requests.\n\n"
+        "<b>🎨 Stickers & media</b>\n"
+        "/q text — Text sticker. /q pink text — Colour style. Reply + /q r — Quote a message. Add pink with /q r pink.\n"
+        "/sticker — Reply to a photo to convert it. /own — Manually save a replied sticker. /pack — Your pack link. /stickerhelp — Examples.\n"
+        "/waifu — Identify a fictional character in an image. /url — Get a replied image's direct URL.\n\n"
+        "<b>💞 Social</b>\n"
+        + " · ".join("/" + name for name in ACTIONS) +
+        "\nReply to a member to target social actions. /addNAME and /removeNAME manage action stickers.\n\n"
+        "<i>Reply-based commands need a replied message. Admin tools need the right Telegram permissions. Open /start and tap a category for details.</i>"
     )
     await update.effective_message.reply_text(message, parse_mode=ParseMode.HTML, disable_web_page_preview=True)
 
@@ -797,11 +809,92 @@ async def about(update,ctx):
         "<blockquote>Tip: Open /start to explore the feature menu, or use /help for the command list.</blockquote>"),
         parse_mode="HTML")
 
+async def myid(update, ctx):
+    msg = update.effective_message
+    actor = update.effective_user
+    if not msg or not actor:
+        return
+    lines = [f"👤 <b>Your ID:</b> <code>{actor.id}</code>"]
+    replied = replied_user(update)
+    if replied and replied.id != actor.id:
+        lines.append(f"👥 <b>Replied user:</b> {html.escape(replied.full_name or 'Member')} · <code>{replied.id}</code>")
+    chat = update.effective_chat
+    if chat and chat.type in ("group", "supergroup"):
+        lines.append(f"💬 <b>Chat ID:</b> <code>{chat.id}</code>")
+    await msg.reply_text(small_caps_html("\n".join(lines)), parse_mode=ParseMode.HTML)
+
+
+async def groupinfo(update, ctx):
+    msg = update.effective_message
+    chat = update.effective_chat
+    if not msg or not chat or chat.type not in ("group", "supergroup"):
+        if msg:
+            await msg.reply_text(small_caps_html("Use /groupinfo inside a group."))
+        return
+    try:
+        details = await ctx.bot.get_chat(chat.id)
+        member_count = await ctx.bot.get_chat_member_count(chat.id)
+        admins = await ctx.bot.get_chat_administrators(chat.id)
+        admin_text = str(len(admins))
+    except Exception:
+        log.exception("Could not retrieve complete group information for %s", chat.id)
+        details = chat
+        try:
+            member_count = await ctx.bot.get_chat_member_count(chat.id)
+        except Exception:
+            member_count = None
+        admin_text = "Unavailable"
+    username = getattr(details, "username", None)
+    lines = [
+        "👥 <b>GROUP INFORMATION</b>",
+        f"🏷️ <b>Name:</b> {html.escape(details.title or chat.title or 'Group')}",
+        f"🆔 <b>Chat ID:</b> <code>{chat.id}</code>",
+        f"👤 <b>Members:</b> {member_count if member_count is not None else 'Unavailable'}",
+        f"🛡️ <b>Admins:</b> {admin_text}",
+    ]
+    if username:
+        lines.append(f"🔗 <b>Username:</b> @{html.escape(username)}")
+    await msg.reply_text(small_caps_html("\n".join(lines)), parse_mode=ParseMode.HTML, disable_web_page_preview=True)
+
+
 def remember_active_group(chat):
     if chat and chat.type in ("group", "supergroup"):
         with conn() as c:
             c.execute("INSERT INTO active_groups(chat_id,title,added_at) VALUES(?,?,?) ON CONFLICT(chat_id) DO UPDATE SET title=excluded.title",
                       (chat.id, chat.title or "", time.time()))
+
+async def afk(update, ctx):
+    msg = update.effective_message
+    chat = update.effective_chat
+    actor = update.effective_user
+    if not msg or not chat or chat.type not in ("group", "supergroup") or not actor:
+        if msg:
+            await msg.reply_text(small_caps_html("Use /afk inside a group."))
+        return
+    reason = " ".join(ctx.args or []).strip()[:160]
+    with conn() as c:
+        c.execute(
+            "INSERT INTO afk_status(chat_id,user_id,reason,started_at,last_notice_at) VALUES(?,?,?,?,0) "
+            "ON CONFLICT(chat_id,user_id) DO UPDATE SET reason=excluded.reason,started_at=excluded.started_at,last_notice_at=0",
+            (chat.id, actor.id, reason, time.time()),
+        )
+    suffix = f"\nReason: {html.escape(reason)}" if reason else ""
+    await msg.reply_text(small_caps_html(f"🌙 {mention(actor)} is now marked AFK.{suffix}"), parse_mode=ParseMode.HTML)
+
+
+async def back(update, ctx):
+    msg = update.effective_message
+    chat = update.effective_chat
+    actor = update.effective_user
+    if not msg or not chat or chat.type not in ("group", "supergroup") or not actor:
+        if msg:
+            await msg.reply_text(small_caps_html("Use /back inside a group."))
+        return
+    with conn() as c:
+        cur = c.execute("DELETE FROM afk_status WHERE chat_id=? AND user_id=?", (chat.id, actor.id))
+        removed = cur.rowcount > 0
+    await msg.reply_text(small_caps_html("👋 Welcome back! Your AFK status is cleared." if removed else "You were not marked AFK."))
+
 
 async def number_guess(update, ctx):
     msg=update.effective_message; chat=update.effective_chat; user_obj=update.effective_user
@@ -2260,9 +2353,42 @@ async def group_tools(update,ctx):
         if target_error:
             return await msg.reply_text(small_caps_html("⚠️ <b>TARGET NOT FOUND</b>\n"+html.escape(target_error)),parse_mode="HTML")
     reason_line=moderation_reason_line(moderation_reason(update,ctx,cmd))
-    if cmd in {"kick","ban","unban","mute","unmute","warn","warnings","resetwarns","promote","demote","pin","unpin","purge","setrules","filters","delfilters","filterlist","addblacklist","removeblock","blocklist","approve","unapprove","setwelcome","delsetwelcome","endgame"}:
+    if cmd in {"kick","ban","unban","mute","unmute","warn","warnings","resetwarns","promote","demote","pin","unpin","purge","setrules","filters","delfilters","filterlist","addblacklist","removeblock","blocklist","approve","unapprove","setwelcome","delsetwelcome","endgame","save"}:
         if not await group_admin(update,ctx,require_bot_admin=cmd in {"kick","ban","unban","mute","unmute","promote","demote","pin","unpin","purge","approve","unapprove"}):
             return
+    if cmd in {"save","get","notes"}:
+        if chat.type not in ("group","supergroup"):
+            return await msg.reply_text(small_caps_html("Notes are available in groups only."))
+        import json
+        try:
+            notes_data=json.loads(group_state(chat.id,"notes") or "{}")
+            if not isinstance(notes_data,dict):
+                notes_data={}
+        except (TypeError,ValueError):
+            notes_data={}
+        if cmd=="save":
+            if len(args)<2:
+                return await msg.reply_text(small_caps_html("Usage: /save note_name your note text"))
+            key=args[0].strip().lower()
+            value=" ".join(args[1:]).strip()
+            if not key or len(key)>32 or not re.fullmatch(r"[a-z0-9_-]+",key):
+                return await msg.reply_text(small_caps_html("Note name: use 1–32 letters, numbers, _ or -."))
+            if not value or len(value)>3000:
+                return await msg.reply_text(small_caps_html("Note text must be between 1 and 3,000 characters."))
+            notes_data[key]=value
+            group_state(chat.id,"notes",json.dumps(notes_data,ensure_ascii=False),True)
+            return await msg.reply_text(small_caps_html(f"✅ Saved note <code>{html.escape(key)}</code>."),parse_mode="HTML")
+        if cmd=="get":
+            if not args:
+                return await msg.reply_text(small_caps_html("Usage: /get note_name"))
+            key=args[0].strip().lower()
+            value=notes_data.get(key)
+            if value is None:
+                return await msg.reply_text(small_caps_html("Note not found. Use /notes to see saved names."))
+            return await msg.reply_text(f"📝 <b>{html.escape(key)}</b>\n\n{html.escape(value)}",parse_mode="HTML")
+        names=sorted(notes_data)
+        listing="\n".join(f"• <code>{html.escape(name)}</code>" for name in names) if names else "No notes saved yet."
+        return await msg.reply_text(f"🗂️ <b>GROUP NOTES</b>\n\n{listing}",parse_mode="HTML")
     if cmd in {"ban","mute","unmute","warn","promote","demote"} and not target_user:
         return await msg.reply_text(small_caps_html(
             "⚠️ <b>TARGET REQUIRED</b>\n"
@@ -2462,24 +2588,31 @@ async def group_tools(update,ctx):
     if cmd=="delsetwelcome":
         group_state(chat.id,"welcome","",True); return await msg.reply_text(small_caps_html("✅ <b>WELCOME MESSAGE REMOVED</b>\nThe custom welcome message has been disabled."),parse_mode="HTML")
     if cmd=="endgame":
-        GAMES.pop(chat.id,None); return await msg.reply_text(small_caps_html("🎮 <b>GAME ENDED</b>\nThe active group game has been closed."),parse_mode="HTML")
+        removed=0
+        for game_key in list(GAMES):
+            if game_key==chat.id or (isinstance(game_key,tuple) and game_key and game_key[0]==chat.id):
+                GAMES.pop(game_key,None); removed+=1
+        message="🎮 <b>GAME ENDED</b>\nActive in-memory group games were cleared." if removed else "ℹ️ No active in-memory group game was found."
+        return await msg.reply_text(small_caps_html(message),parse_mode="HTML")
     if cmd in {"truth","dare","tr"}:
         lang=(args[0].lower() if args else "en")
         truths={"en":["What is one skill you'd like to learn?","What is a small thing that makes your day better?","Which fictional world would you visit?"],
                 "hi":["Tum kaunsi skill seekhna chahoge?","Tumhari favourite yaad kaunsi hai?","Kaunsi fictional duniya visit karna chahoge?"]}
         dares={"en":["Describe your day using only three emojis.","Send a kind compliment to someone in this group.","Write a tongue-twister without correcting it."],
                "hi":["Apne din ko sirf 3 emoji mein batao.","Group ke kisi member ki ek achhi baat bolo.","Ek funny tongue-twister likho."]}
-        pool=(truths if cmd=="truth" else dares)
         key="hi" if lang in {"hi","hindi"} else "en"
+        if cmd=="tr":
+            cmd=random.choice(("truth","dare"))
+        pool=truths if cmd=="truth" else dares
         return await msg.reply_text(small_caps_html(("🤔 TRUTH: " if cmd=="truth" else "🎯 DARE: ")+random.choice(pool[key])))
     if cmd=="google":
         if not args: return await msg.reply_text(small_caps_html("Usage: /google your question"))
         from urllib.parse import quote_plus
         return await msg.reply_text(small_caps_html("🔎 Search: https://www.google.com/search?q="+quote_plus(" ".join(args))),disable_web_page_preview=True)
     if cmd=="game":
-        return await msg.reply_text(small_caps_html("🎮 Quick game: /truth or /dare. /join to join the current group game."))
+        return await msg.reply_text(small_caps_html("🎮 Quick prompt: use /tr for a random truth-or-dare prompt, or /puzzle for a puzzle."))
     if cmd=="join":
-        return await msg.reply_text(small_caps_html("🙌 You're in! Start a game with /game."))
+        return await msg.reply_text(small_caps_html("ℹ️ There is no active joinable game session right now. Try /tr or /puzzle."))
     if cmd=="ping":
         return await msg.reply_text(small_caps_html("🏓 Pong!"))
     if cmd=="developer":
@@ -2490,7 +2623,8 @@ async def group_tools(update,ctx):
         return await msg.reply_text(
             "<b>SAM — AVAILABLE GROUP COMMANDS</b>\n\n"
             "<b>Moderation:</b> /kick · /ban · /unban · /mute · /unmute · /warn · /warnings · /resetwarns · /promote · /demote\n"
-            "<b>Message and group tools:</b> /pin · /unpin · /purge · /d · /rules · /setrules · /filters · /delfilters · /filterlist · /addblacklist · /removeblock · /blocklist · /approve · /unapprove · /setwelcome · /delsetwelcome\n"
+            "<b>Message and group tools:</b> /pin · /unpin · /purge · /d · /rules · /setrules · /filters · /delfilters · /filterlist · /addblacklist · /removeblock · /blocklist · /approve · /unapprove · /setwelcome · /delsetwelcome · /save · /get · /notes\n"
+            "<b>Community:</b> /afk · /back · /groupinfo · /myid\n"
             "<b>Games and fun:</b> /truth · /dare · /tr · /game · /join · /endgame · /couple · /g · /puzzle · /tictactoe\n"
             "<b>Information:</b> /info · /developer · /ping · /admin · /admins · /report\n\n"
             "Some actions require administrator permissions and the bot's required group permissions.",
@@ -2498,9 +2632,39 @@ async def group_tools(update,ctx):
     return await msg.reply_text(small_caps_html("This command is currently unavailable."))
 
 async def group_text_tools(update,ctx):
-    msg=update.effective_message; chat=update.effective_chat
+    msg=update.effective_message; chat=update.effective_chat; actor=update.effective_user
     if not msg or not msg.text or not chat or chat.type not in ("group","supergroup") or msg.text.startswith("/"): return
     import json
+    now=time.time()
+    if actor:
+        with conn() as c:
+            c.execute("DELETE FROM afk_status WHERE chat_id=? AND user_id=?", (chat.id, actor.id))
+    target_ids={}
+    replied=replied_user(update)
+    if replied and replied.id != (actor.id if actor else None):
+        target_ids[replied.id]=replied.full_name or replied.first_name or "Member"
+    for entity in (msg.entities or []):
+        if entity.type == "text_mention" and getattr(entity,"user",None):
+            target_ids[entity.user.id]=entity.user.full_name or entity.user.first_name or "Member"
+        elif entity.type == "mention":
+            username=(msg.parse_entity(entity) or "").lstrip("@").lower()
+            if username:
+                with conn() as c:
+                    row=c.execute("SELECT user_id,display_name FROM group_usernames WHERE chat_id=? AND username=?",(chat.id,username)).fetchone()
+                if row:
+                    target_ids[row["user_id"]]=row["display_name"] or username
+    afk_lines=[]
+    for uid, display in list(target_ids.items())[:5]:
+        with conn() as c:
+            row=c.execute("SELECT reason,last_notice_at FROM afk_status WHERE chat_id=? AND user_id=?",(chat.id,uid)).fetchone()
+            if not row or now-(row["last_notice_at"] or 0)<60:
+                continue
+            c.execute("UPDATE afk_status SET last_notice_at=? WHERE chat_id=? AND user_id=?",(now,chat.id,uid))
+        label=f'<a href="tg://user?id={uid}">{html.escape(display)}</a>'
+        reason=f" — {html.escape(row['reason'])}" if row["reason"] else ""
+        afk_lines.append(f"🌙 {label} is currently AFK{reason}.")
+    if afk_lines:
+        await msg.reply_text("\n".join(afk_lines),parse_mode=ParseMode.HTML)
     text=msg.text.lower()
     blocked=json.loads(group_state(chat.id,"blacklist") or "[]")
     if any(w and w in text for w in blocked):
@@ -2511,7 +2675,6 @@ async def group_text_tools(update,ctx):
     for word,reply in filters_data.items():
         if word in text:
             await msg.reply_text(reply,parse_mode=None); break
-
 
 async def safe_group_tools(update, ctx):
     try:
@@ -2544,6 +2707,13 @@ async def set_sam_commands(application):
     # Retain curated descriptions and include every registered command where possible.
     commands = [
         ("start", "sᴛᴀʀᴛ sᴀᴍ ᴀɴᴅ ᴏᴘᴇɴ ᴛʜᴇ ᴍᴀɪɴ ᴍᴇɴᴜ"),
+        ("myid", "sʜᴏᴡ ʏᴏᴜʀ ᴛᴇʟᴇɢʀᴀᴍ ɪᴅ"),
+        ("groupinfo", "sʜᴏᴡ ɢʀᴏᴜᴘ ᴅᴇᴛᴀɪʟs"),
+        ("afk", "mᴀʀᴋ ʏᴏᴜʀsᴇʟғ ᴀᴡᴀʏ"),
+        ("back", "ᴄʟᴇᴀʀ ʏᴏᴜʀ ᴀғᴋ sᴛᴀᴛᴜs"),
+        ("save", "sᴀᴠᴇ ᴀ ɢʀᴏᴜᴘ ɴᴏᴛᴇ"),
+        ("get", "ʀᴇᴀᴅ ᴀ sᴀᴠᴇᴅ ɴᴏᴛᴇ"),
+        ("notes", "ʟɪsᴛ ɢʀᴏᴜᴘ ɴᴏᴛᴇs"),
         ("g", "ɢᴜᴇss ᴛʜᴇ ᴀᴜᴛᴏ ᴇᴠᴇɴᴛ ɴᴜᴍʙᴇʀ 100–999"),
         ("couple", "ᴘɪᴄᴋ ᴛᴡᴏ ʀᴀɴᴅᴏᴍ ɢʀᴏᴜᴘ ᴍᴇᴍʙᴇʀs"),
         ("help", "ʜᴇʟᴘ ᴀɴᴅ ᴛɪᴘs ғᴏʀ ᴜsɪɴɢ sᴀᴍ"),
@@ -2579,7 +2749,7 @@ async def set_sam_commands(application):
         ("report", "ᴄᴏɴᴛᴀᴄᴛ ɢʀᴏᴜᴘ ᴀᴅᴍɪɴs"),
         ("commands", "ᴠɪᴇᴡ ᴀʟʟ ɢʀᴏᴜᴘ ᴄᴏᴍᴍᴀɴᴅs"),
         ("kick", "ʀᴇᴍᴏᴠᴇ ᴀ ᴍᴇᴍʙᴇʀ"), ("mute", "ᴍᴜᴛᴇ ᴀ ᴍᴇᴍʙᴇʀ"),
-        ("unmute", "ᴜɴᴍᴜᴛᴇ ᴀ ᴍᴇᴍʙᴇʀ"), ("warn", "ᴡᴀʀɴ ᴀ ᴍᴇᴍʙᴇʀ"),
+        ("unmute", "ᴜɴᴍᴜᴛᴇ ᴀ ᴍᴇᴍʙᴇʀ"), ("unban", "ᴜɴʙᴀɴ ᴀ ᴍᴇᴍʙᴇʀ"), ("warn", "ᴡᴀʀɴ ᴀ ᴍᴇᴍʙᴇʀ"),
         ("warnings", "ᴄʜᴇᴄᴋ ᴡᴀʀɴɪɴɢs"), ("resetwarns", "ʀᴇsᴇᴛ ᴡᴀʀɴɪɴɢs"),
         ("promote", "ᴘʀᴏᴍᴏᴛᴇ ᴀ ᴍᴇᴍʙᴇʀ"), ("demote", "ᴅᴇᴍᴏᴛᴇ ᴀɴ ᴀᴅᴍɪɴ"),
         ("pin", "ᴘɪɴ ᴀ ᴍᴇssᴀɢᴇ"), ("unpin", "ᴜɴᴘɪɴ ᴀ ᴍᴇssᴀɢᴇ"),
@@ -2591,9 +2761,14 @@ async def set_sam_commands(application):
         ("unapprove", "ᴅᴇᴄʟɪɴᴇ ᴀ ᴊᴏɪɴ ʀᴇǫᴜᴇsᴛ"), ("setwelcome", "sᴇᴛ ᴡᴇʟᴄᴏᴍᴇ ᴛᴇxᴛ"),
         ("delsetwelcome", "ʀᴇᴍᴏᴠᴇ ᴡᴇʟᴄᴏᴍᴇ ᴛᴇxᴛ"), ("endgame", "ᴇɴᴅ ᴛʜᴇ ɢʀᴏᴜᴘ ɢᴀᴍᴇ"),
         ("truth", "ᴛʀᴜᴛʜ ǫᴜᴇsᴛɪᴏɴ"), ("dare", "sᴀғᴇ ғᴜɴ ᴅᴀʀᴇ"),
-        ("tr", "ᴛʀᴜᴛʜ ᴏʀ ᴅᴀʀᴇ ʟᴀɴɢᴜᴀɢᴇ"), ("google", "sᴇᴀʀᴄʜ ᴛʜᴇ ᴡᴇʙ"),
-        ("game", "sᴛᴀʀᴛ ᴀ ǫᴜɪᴄᴋ ɢᴀᴍᴇ"), ("join", "ᴊᴏɪɴ ᴛʜᴇ ɢᴀᴍᴇ"),
+        ("tr", "ɢᴇᴛ ᴀ ʀᴀɴᴅᴏᴍ ᴛʀᴜᴛʜ ᴏʀ ᴅᴀʀᴇ"), ("google", "sᴇᴀʀᴄʜ ᴛʜᴇ ᴡᴇʙ"),
+        ("game", "ɢᴇᴛ ᴀ ǫᴜɪᴄᴋ ɢᴀᴍᴇ ᴘʀᴏᴍᴘᴛ"), ("join", "ᴄʜᴇᴄᴋ ғᴏʀ ᴀᴄᴛɪᴠᴇ ɢᴀᴍᴇs"),
         ("info", "ᴀʙᴏᴜᴛ sᴀᴍ"), ("developer", "sᴀᴍ ᴅᴇᴠᴇʟᴏᴘᴇʀ"), ("ping", "ᴄʜᴇᴄᴋ ʙᴏᴛ ʀᴇsᴘᴏɴsᴇ"), ("d", "ᴅᴇʟᴇᴛᴇ ᴛʜᴇ ʀᴇᴘʟɪᴇᴅ ᴍᴇssᴀɢᴇ"),
+        ("q", "ᴄʀᴇᴀᴛᴇ ᴀ ǫᴜᴏᴛᴇ ᴏʀ ᴛᴇxᴛ sᴛɪᴄᴋᴇʀ"),
+        ("sticker", "ᴄᴏɴᴠᴇʀᴛ ᴀ ʀᴇᴘʟɪᴇᴅ ᴘʜᴏᴛᴏ ᴛᴏ ᴀ sᴛɪᴄᴋᴇʀ"),
+        ("own", "sᴀᴠᴇ ᴀ ʀᴇᴘʟɪᴇᴅ sᴛɪᴄᴋᴇʀ ᴛᴏ ʏᴏᴜʀ ᴘᴀᴄᴋ"),
+        ("pack", "ᴏᴘᴇɴ ʏᴏᴜʀ ᴘᴇʀsᴏɴᴀʟ sᴛɪᴄᴋᴇʀ ᴘᴀᴄᴋ"),
+        ("stickerhelp", "ᴏᴘᴇɴ ᴛʜᴇ sᴛɪᴄᴋᴇʀ sᴛᴜᴅɪᴏ ɢᴜɪᴅᴇ"),
         ("love", "sᴇɴᴅ ᴀ ғʀɪᴇɴᴅʟʏ ʟᴏᴠᴇ ʀᴇᴀᴄᴛɪᴏɴ"),
         ("hug", "sᴇɴᴅ ᴀ ғʀɪᴇɴᴅʟʏ ʜᴜɢ ʀᴇᴀᴄᴛɪᴏɴ"),
         ("miss", "sᴇɴᴅ ᴀ ᴍɪss-ʏᴏᴜ ʀᴇᴀᴄᴛɪᴏɴ"),
@@ -2619,11 +2794,6 @@ async def set_sam_commands(application):
         ("bye", "sᴀʏ ɢᴏᴏᴅʙʏᴇ"),
         ("sorry", "sᴇɴᴅ ᴀɴ ᴀᴘᴏʟᴏɢʏ ʀᴇᴀᴄᴛɪᴏɴ"),
         ("slap", "ᴘʟᴀʏғᴜʟ ɢᴀᴍᴇ ʀᴇᴀᴄᴛɪᴏɴ"),
-        ("q", "ᴄʀᴇᴀᴛᴇ ᴀ ǫᴜᴏᴛᴇ ᴏʀ ᴛᴇxᴛ sᴛɪᴄᴋᴇʀ"),
-        ("sticker", "ᴄᴏɴᴠᴇʀᴛ ᴀ ʀᴇᴘʟɪᴇᴅ ᴘʜᴏᴛᴏ ᴛᴏ ᴀ sᴛɪᴄᴋᴇʀ"),
-        ("own", "sᴀᴠᴇ ᴀ ʀᴇᴘʟɪᴇᴅ sᴛɪᴄᴋᴇʀ ᴛᴏ ʏᴏᴜʀ ᴘᴀᴄᴋ"),
-        ("pack", "ᴏᴘᴇɴ ʏᴏᴜʀ ᴘᴇʀsᴏɴᴀʟ sᴛɪᴄᴋᴇʀ ᴘᴀᴄᴋ"),
-        ("stickerhelp", "ᴏᴘᴇɴ ᴛʜᴇ sᴛɪᴄᴋᴇʀ sᴛᴜᴅɪᴏ ɢᴜɪᴅᴇ"),
     ]
     small_caps = str.maketrans(
         "ᴀʙᴄᴅᴇғɢʜɪᴊᴋʟᴍɴᴏᴘǫʀᴛᴜᴠᴡʏᴢ",
@@ -2639,7 +2809,10 @@ async def set_sam_commands(application):
             for name in getattr(handler, "commands", ()):
                 registered.add(str(name).lower())
 
-    ordered_names = list(dict.fromkeys(name for name, _ in commands))
+    # Telegram permits at most 100 commands per scope. Keep all core, admin,
+    # and Sticker Studio entries visible; secondary aliases/reactions stay in /help.
+    menu_hidden = {"commands", "slap", "sad", "cry", "mad", "scared", "excited"}
+    ordered_names = list(dict.fromkeys(name for name, _ in commands if name not in menu_hidden))
     for name in sorted(registered):
         if name not in descriptions:
             descriptions[name] = "Use /help for command instructions."
@@ -2661,7 +2834,7 @@ def build_application():
     if not TOKEN: raise RuntimeError("BOT_TOKEN missing. Set it in Vercel environment variables.")
     init(); app=Application.builder().token(TOKEN).defaults(Defaults(parse_mode=ParseMode.HTML)).post_init(set_sam_commands).build()
     commands={
-        "start":start,"g":number_guess,"help":help_cmd,"stickerhelp":sticker_help,"about":about,"profile":profile,"bal":bal,"couple":couple,
+        "start":start,"g":number_guess,"help":help_cmd,"stickerhelp":sticker_help,"about":about,"profile":profile,"bal":bal,"couple":couple,"myid":myid,"groupinfo":groupinfo,"afk":afk,"back":back,
         "level":level_cmd,"xp":level_cmd,"rank":rank_cmd,"streak":streak_cmd,
         "leaderboard":leaderboard,"daily":daily,"work":work,"give":give,"rob":rob,
         "kill":kill,"revive":revive,"protect":protect,"top":top,"puzzle":puzzle,
@@ -2671,7 +2844,7 @@ def build_application():
         "delf":delete_friend,"allf":all_friends,"friend":friend_count,"friends":friends_help,
         "setemoji":set_friend_emoji,"admin":admin_list,"admins":admin_list,"report":report_admins}
     for name,fn in commands.items(): app.add_handler(CommandHandler(name,fn))
-    group_names=("kick","mute","unmute","warn","warnings","resetwarns","promote","demote","pin","unpin","purge","rules","filterlist","setrules","filters","delfilters","filterlist","addblacklist","removeblock","blocklist","approve","unapprove","setwelcome","delsetwelcome","endgame","truth","dare","tr","google","game","join","info","developer","ping","commands")
+    group_names=("kick","mute","unmute","warn","warnings","resetwarns","promote","demote","pin","unpin","purge","rules","filterlist","setrules","filters","delfilters","filterlist","addblacklist","removeblock","blocklist","approve","unapprove","setwelcome","delsetwelcome","endgame","truth","dare","tr","google","game","join","info","developer","ping","commands","save","get","notes")
     # Keep Telegram command registration deterministic and avoid duplicate handlers.
     for name in unique_command_names(group_names):
         app.add_handler(CommandHandler(name, safe_group_tools))
