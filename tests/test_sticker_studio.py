@@ -134,6 +134,12 @@ def test_q_options_support_png_crop_and_anonymity(args, output, crop, anonymize)
     assert options["anonymize"] is anonymize
 
 
+def test_q_parser_accepts_custom_hex_colour():
+    options = sticker_studio._parse_q_options(["#3366ff", "r"])
+    assert options["bubble_color"] == (51, 102, 255, 255)
+    assert options["include_reply_preview"] is True
+
+
 def test_q_png_conversion_returns_valid_png():
     source = BytesIO()
     Image.new("RGBA", (24, 24), (80, 120, 200, 255)).save(source, format="WEBP")
