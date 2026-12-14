@@ -966,63 +966,70 @@ async def back(update, ctx):
 async def number_guess(update, ctx):
     msg = update.effective_message
     chat = update.effective_chat
-    user_obj = update.effective_user
+    player = update.effective_user
     if not msg or not chat or chat.type not in ("group", "supergroup"):
         if msg:
             await msg.reply_text(small_caps_html("This game is available in groups only."))
         return
-    if not user_obj:
+    if not player:
         return await msg.reply_text(small_caps_html("A Telegram user account is required to play."))
 
     remember_active_group(chat)
+    args = list(ctx.args or [])
     with conn() as c:
         game = c.execute("SELECT * FROM number_games WHERE chat_id=?", (chat.id,)).fetchone()
 
-    if not ctx.args:
+    if not args:
         if not game:
-            return await msg.reply_text(small_caps_html(
-                "🎯 <b>NUMBER CHALLENGE</b>\nNo active round is running in this group. "
-                "The next scheduled event will be announced here automatically."
-            ), parse_mode=ParseMode.HTML)
-        return await msg.reply_text(small_caps_html(
-            f"🎯 <b>NUMBER CHALLENGE STATUS</b>\n"
-            f"🔢 Range: <b>{game['low']}–{game['high']}</b>\n"
-            f"🎟 Attempts remaining: <b>{game['guesses_left']}</b>\n"
-            "Submit a guess with <code>/g 456</code>."
-        ), parse_mode=ParseMode.HTML)
+            report = professional_report(
+                "NUMBER CHALLENGE",
+                [("Round status", [("Status", "No active round")])],
+                "The next scheduled event will be announced in this group.",
+            )
+        else:
+            report = professional_report(
+                "NUMBER CHALLENGE",
+                [("Active round", [
+                    ("Allowed range", f"{game['low']}–{game['high']}"),
+                    ("Attempts remaining", game["guesses_left"]),
+                    ("How to play", "/g 456"),
+                ])],
+                "Submit one whole-number guess within the displayed range.",
+            )
+        return await msg.reply_text(small_caps_html(report), parse_mode=ParseMode.HTML)
 
-    raw_guess = str(ctx.args[0]).strip()
-    if not re.fullmatch(r"[0-9]{1,3}", raw_guess):
-        return await msg.reply_text(small_caps_html("Usage: /g 456 — enter one whole number from 100 to 999."))
-    guess = int(raw_guess)
+    if len(args) != 1 or not re.fullmatch(r"[0-9]{1,3}", str(args[0]).strip()):
+        return await msg.reply_text(small_caps_html("Usage: /g 456 — enter exactly one whole number from 100 to 999."))
+    guess = int(args[0])
     if not 100 <= guess <= 999:
         return await msg.reply_text(small_caps_html("Invalid guess. Enter a number between 100 and 999."))
 
-    touch(user_obj)
     winner = False
     expired = False
-    round_ended = False
+    no_round = False
+    stale_round = False
+    invalid_range = None
+    hint = None
+    low = high = left = secret = None
+
     with conn() as c:
         game = c.execute("SELECT * FROM number_games WHERE chat_id=?", (chat.id,)).fetchone()
         if not game:
-            round_ended = True
+            no_round = True
         elif guess < game["low"] or guess > game["high"]:
-            return await msg.reply_text(small_caps_html(
-                f"Choose a number within the current range: <b>{game['low']}–{game['high']}</b>."
-            ), parse_mode=ParseMode.HTML)
+            invalid_range = (game["low"], game["high"])
         elif guess == game["secret"]:
             deleted = c.execute(
-                "DELETE FROM number_games WHERE chat_id=? AND secret=?",
-                (chat.id, game["secret"]),
+                "DELETE FROM number_games WHERE chat_id=? AND secret=? AND low=? AND high=? AND guesses_left=?",
+                (chat.id, game["secret"], game["low"], game["high"], game["guesses_left"]),
             )
             winner = deleted.rowcount == 1
+            stale_round = not winner
             if winner:
-                c.execute("UPDATE users SET coins=coins+2400 WHERE id=?", (user_obj.id,))
-            else:
-                round_ended = True
+                c.execute("UPDATE users SET coins=coins+2400 WHERE id=?", (player.id,))
         else:
             low, high = game["low"], game["high"]
-            hint = "⬆️ Higher" if guess < game["secret"] else "⬇️ Lower"
+            hint = "Higher" if guess < game["secret"] else "Lower"
             if guess < game["secret"]:
                 low = guess + 1
             else:
@@ -1030,32 +1037,68 @@ async def number_guess(update, ctx):
             left = game["guesses_left"] - 1
             if left <= 0 or low > high:
                 secret = game["secret"]
-                c.execute("DELETE FROM number_games WHERE chat_id=? AND secret=?", (chat.id, secret))
-                expired = True
-            else:
-                c.execute(
-                    "UPDATE number_games SET low=?,high=?,guesses_left=? WHERE chat_id=?",
-                    (low, high, left, chat.id),
+                deleted = c.execute(
+                    "DELETE FROM number_games WHERE chat_id=? AND secret=? AND low=? AND high=? AND guesses_left=?",
+                    (chat.id, game["secret"], game["low"], game["high"], game["guesses_left"]),
                 )
+                expired = deleted.rowcount == 1
+                stale_round = not expired
+            else:
+                updated = c.execute(
+                    "UPDATE number_games SET low=?,high=?,guesses_left=? "
+                    "WHERE chat_id=? AND secret=? AND low=? AND high=? AND guesses_left=?",
+                    (low, high, left, chat.id, game["secret"], game["low"], game["high"], game["guesses_left"]),
+                )
+                stale_round = updated.rowcount != 1
 
-    if round_ended:
-        return await msg.reply_text(small_caps_html("This round has already ended. Wait for the next event announcement."))
-    if winner:
-        return await msg.reply_text(
-            f"🏆 {mention(user_obj)} found the secret number <b>{guess}</b>.\n"
-            "🎁 Reward credited: <b>2,400 coins</b>.",
-            parse_mode=ParseMode.HTML,
-        )
-    if expired:
+    if invalid_range:
         return await msg.reply_text(small_caps_html(
-            f"⌛ <b>ROUND COMPLETE</b>\nThe secret number was <b>{secret}</b>. "
-            "A new round will be announced automatically."
-        ), parse_mode=ParseMode.HTML)
-    return await msg.reply_text(small_caps_html(
-        f"❌ <b>{guess}</b> · {hint}\n"
-        f"🎯 Updated range: <b>{low}–{high}</b>\n"
-        f"🎟 Attempts remaining in this round: <b>{left}</b>"
-    ), parse_mode=ParseMode.HTML)
+            f"Choose a number within the current range: {invalid_range[0]}–{invalid_range[1]}."
+        ))
+    if no_round:
+        return await msg.reply_text(small_caps_html(
+            "No active number challenge is running. Wait for the next event announcement."
+        ))
+    if stale_round:
+        return await msg.reply_text(small_caps_html(
+            "The round changed while your guess was being processed. Run /g to view the latest status, then try again."
+        ))
+
+    touch(player)
+    if winner:
+        report = professional_report(
+            "NUMBER CHALLENGE — ROUND WON",
+            [("Winner", [
+                ("Player", player.full_name or player.first_name or "Player"),
+                ("Correct number", guess),
+                ("Reward credited", "2,400 coins"),
+            ])],
+            "The round is now closed.",
+        )
+        return await msg.reply_text(small_caps_html(report), parse_mode=ParseMode.HTML)
+
+    if expired:
+        report = professional_report(
+            "NUMBER CHALLENGE — ROUND COMPLETE",
+            [("Final result", [
+                ("Secret number", secret),
+                ("Round status", "Attempts exhausted"),
+            ])],
+            "A new round will be announced automatically.",
+        )
+        return await msg.reply_text(small_caps_html(report), parse_mode=ParseMode.HTML)
+
+    report = professional_report(
+        "NUMBER CHALLENGE — GUESS RESULT",
+        [("Attempt recorded", [
+            ("Your guess", guess),
+            ("Hint", hint),
+            ("Updated range", f"{low}–{high}"),
+            ("Attempts remaining", left),
+        ])],
+        "Use /g followed by one number for your next guess.",
+    )
+    return await msg.reply_text(small_caps_html(report), parse_mode=ParseMode.HTML)
 
 def render_number_game_thumbnail():
     from PIL import Image, ImageDraw, ImageFont
