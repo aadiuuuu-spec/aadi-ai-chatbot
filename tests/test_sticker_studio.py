@@ -376,6 +376,7 @@ def test_avatar_failure_does_not_stop_text_quote(monkeypatch):
         raise OSError("private profile")
     captured = {}
     def fake_render(*args, **kwargs):
+        captured["args"] = args
         captured.update(kwargs)
         return b"quote"
     monkeypatch.setattr(sticker_studio, "_quote_avatar_bytes", fail_avatar)
@@ -390,7 +391,7 @@ def test_avatar_failure_does_not_stop_text_quote(monkeypatch):
     ))
     assert result == b"quote"
     assert captured["sender_name"] == "Member"
-    assert captured[2] is None
+    assert captured["args"][2] is None
 
 
 def test_extract_quote_payload_keeps_sender_and_body_separate():
