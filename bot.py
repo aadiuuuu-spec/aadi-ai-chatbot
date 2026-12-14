@@ -877,7 +877,7 @@ async def afk(update, ctx):
             "ON CONFLICT(chat_id,user_id) DO UPDATE SET reason=excluded.reason,started_at=excluded.started_at,last_notice_at=0",
             (chat.id, actor.id, reason, time.time()),
         )
-    suffix = f"\\nReason: {html.escape(reason)}" if reason else ""
+    suffix = f"\nReason: {html.escape(reason)}" if reason else ""
     await msg.reply_text(small_caps_html(f"🌙 {mention(actor)} is now marked AFK.{suffix}"), parse_mode=ParseMode.HTML)
 
 
@@ -2384,10 +2384,10 @@ async def group_tools(update,ctx):
             value=notes_data.get(key)
             if value is None:
                 return await msg.reply_text(small_caps_html("Note not found. Use /notes to see saved names."))
-            return await msg.reply_text(f"📝 <b>{html.escape(key)}</b>\\n\\n{html.escape(value)}",parse_mode="HTML")
+            return await msg.reply_text(f"📝 <b>{html.escape(key)}</b>\n\n{html.escape(value)}",parse_mode="HTML")
         names=sorted(notes_data)
-        listing="\\n".join(f"• <code>{html.escape(name)}</code>" for name in names) if names else "No notes saved yet."
-        return await msg.reply_text(f"🗂️ <b>GROUP NOTES</b>\\n\\n{listing}",parse_mode="HTML")
+        listing="\n".join(f"• <code>{html.escape(name)}</code>" for name in names) if names else "No notes saved yet."
+        return await msg.reply_text(f"🗂️ <b>GROUP NOTES</b>\n\n{listing}",parse_mode="HTML")
     if cmd in {"ban","mute","unmute","warn","promote","demote"} and not target_user:
         return await msg.reply_text(small_caps_html(
             "⚠️ <b>TARGET REQUIRED</b>\n"
@@ -2657,7 +2657,7 @@ async def group_text_tools(update,ctx):
         reason=f" — {html.escape(row['reason'])}" if row["reason"] else ""
         afk_lines.append(f"🌙 {label} is currently AFK{reason}.")
     if afk_lines:
-        await msg.reply_text("\\n".join(afk_lines),parse_mode=ParseMode.HTML)
+        await msg.reply_text("\n".join(afk_lines),parse_mode=ParseMode.HTML)
     text=msg.text.lower()
     blocked=json.loads(group_state(chat.id,"blacklist") or "[]")
     if any(w and w in text for w in blocked):
