@@ -580,7 +580,8 @@ MENU_PAGES = {
         "/ping — Check whether the bot is responding.\n"
         "/developer — Show the developer contact.\n"
         "/google query — Create a Google search link for your query.\n"
-        "/d — Delete the message you replied to (where permissions allow).\n"\n        "/broadcast text · /say text · /banall — Owner-only controls.\n\n"
+        "/d — Delete the message you replied to (where permissions allow).\n"
+        "/broadcast text · /say text · /banall — Owner-only controls.\n\n"
         "<b>Chat:</b> In private chat, send a normal message. In groups, mention Sam or reply to one of Sam's messages."
     ),
     "menu_social": (
@@ -680,7 +681,8 @@ MENU_PAGES = {
         "<b>Friends:</b> /addf · /tag · /t · /ctag · /delf · /allf · /friend · /friends · /setemoji\n"
         "<b>Group tools:</b> /admin · /admins · /report · /kick · /ban · /unban · /mute · /unmute · /warn · /warnings · /resetwarns · /promote · /demote · /pin · /unpin · /purge · /rules · /setrules · /filters · /delfilters · /filterlist · /addblacklist · /removeblock · /blocklist · /approve · /unapprove · /setwelcome · /delsetwelcome\n"
         "<b>Stickers:</b> /q · /sticker · /own · /pack · /stickerhelp\n"
-        "<b>Media:</b> /waifu · /url\n"\n        "<b>Owner-only:</b> /broadcast · /say · /banall\n"
+        "<b>Media:</b> /waifu · /url\n"
+        "<b>Owner-only:</b> /broadcast · /say · /banall\n"
         "<b>Social:</b> " + " · ".join("/" + x for x in ACTIONS) +
         "\n\nUse the category buttons for explanations and examples. Commands may be limited by chat type, permissions or reply context."
     ),
