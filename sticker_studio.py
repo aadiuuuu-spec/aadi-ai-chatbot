@@ -344,11 +344,21 @@ async def quote_rating_callback(update, context):
 
 async def _make_quote_sticker(context, replied, requester=None, plain_text=None, bubble_color=None, gradient_colors=None, text_color=None, include_reply_preview=False, hide_author=False, sender_name_override=None):
     sender = replied.from_user if replied else requester
+    forwarded_name = None
+    origin = getattr(replied, "forward_origin", None) if replied else None
+    if origin:
+        forwarded_user = getattr(origin, "sender_user", None)
+        forwarded_name = getattr(origin, "sender_user_name", None)
+        forwarded_chat = getattr(origin, "sender_chat", None) or getattr(origin, "chat", None)
+        if forwarded_user:
+            sender = forwarded_user
+        elif forwarded_chat:
+            forwarded_name = getattr(forwarded_chat, "title", None) or forwarded_name
     if hide_author or (sender and _privacy_hidden(context, sender.id)):
         sender = None
         sender_name = "Anonymous"
     else:
-        sender_name = getattr(sender, "full_name", None) if sender else None
+        sender_name = getattr(sender, "full_name", None) if sender else forwarded_name
     if not sender_name and replied and replied.sender_chat:
         sender_name = replied.sender_chat.title
     sender_name = sender_name_override or sender_name or "Telegram User"
