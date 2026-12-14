@@ -52,7 +52,7 @@ DB_PATH = os.getenv("DB_PATH", "data/aadi.sqlite3")
 OWNER_IDS = {int(x.strip()) for x in os.getenv("OWNER_IDS", "7158334378,8130171971").split(",") if x.strip().isdigit()}
 OWNER_ID = 7158334378  # legacy primary-owner reference
 OWNER_USERNAME = os.getenv("OWNER_USERNAME", "@Chocopie_paglu").strip() or "@Chocopie_paglu"
-BOT_USERNAME = os.getenv("BOT_USERNAME", "Disha_chat_bot").lstrip("@")  # Telegram username is separate from the display name.
+BOT_USERNAME = os.getenv("BOT_USERNAME", "").lstrip("@")  # Resolved from Telegram at startup; the public handle is managed in BotFather.
 BOT_NAME = "Sam"
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
 log = logging.getLogger("sam")
@@ -558,17 +558,17 @@ async def remove_sticker(update,ctx):
 def menu():
     return InlineKeyboardMarkup([
         [InlineKeyboardButton("🤖 ᴀɪ & ʙᴀsɪᴄ",callback_data="menu_ai",style="primary"),
-         InlineKeyboardButton("💞 sᴏᴄɪᴀʟ ᴀᴄᴛɪᴏɴs",callback_data="menu_social",style="primary")],
+         InlineKeyboardButton("💞 sᴏᴄɪᴀʟ ᴀᴄᴛɪᴏɴs",callback_data="menu_social",style="success")],
         [InlineKeyboardButton("🎨 sᴛɪᴄᴋᴇʀ sᴛᴜᴅɪᴏ",callback_data="menu_stickers",style="primary"),
-         InlineKeyboardButton("👥 ғʀɪᴇɴᴅs & ᴛᴀɢs",callback_data="menu_friends",style="primary")],
+         InlineKeyboardButton("👥 ғʀɪᴇɴᴅs & ᴛᴀɢs",callback_data="menu_friends",style="success")],
         [InlineKeyboardButton("👤 ᴘʀᴏғɪʟᴇ & ᴘʀᴏɢʀᴇss",callback_data="menu_profile",style="primary"),
-         InlineKeyboardButton("💰 ᴇᴄᴏɴᴏᴍʏ",callback_data="menu_economy",style="primary")],
+         InlineKeyboardButton("💰 ᴇᴄᴏɴᴏᴍʏ",callback_data="menu_economy",style="success")],
         [InlineKeyboardButton("🧩 ɢᴀᴍᴇs & ᴘᴜᴢᴢʟᴇs",callback_data="menu_games",style="primary"),
-         InlineKeyboardButton("🛡️ ɢʀᴏᴜᴘ ᴀᴅᴍɪɴ",callback_data="menu_admin",style="primary")],
+         InlineKeyboardButton("🛡️ ɢʀᴏᴜᴘ ᴀᴅᴍɪɴ",callback_data="menu_admin",style="success")],
         [InlineKeyboardButton("📚 ᴀʟʟ ᴄᴏᴍᴍᴀɴᴅs",callback_data="menu_all",style="primary"),
-         InlineKeyboardButton("❔ ǫᴜɪᴄᴋ ɢᴜɪᴅᴇ",callback_data="menu_how",style="primary")],
-        [InlineKeyboardButton("sᴜᴘᴘᴏʀᴛ",url="https://t.me/+xbOwGbcZA-AwZDkx",style="danger"),
-         InlineKeyboardButton("ᴅᴇᴠᴇʟᴏᴘᴇʀ",url="https://t.me/Chocopie_paglu",style="danger")]
+         InlineKeyboardButton("❔ ǫᴜɪᴄᴋ ɢᴜɪᴅᴇ",callback_data="menu_how",style="success")],
+        [InlineKeyboardButton("sᴜᴘᴘᴏʀᴛ",url="https://t.me/+xbOwGbcZA-AwZDkx",style="primary"),
+         InlineKeyboardButton("ᴅᴇᴠᴇʟᴏᴘᴇʀ",url="https://t.me/Chocopie_paglu",style="success")]
     ])
 
 MENU_PAGES = {
@@ -707,10 +707,16 @@ async def start(update,ctx):
     except Exception:
         log.debug("Could not add heart reaction to /start message",exc_info=True)
     r=touch(update.effective_user)
-    await update.message.reply_text(small_caps_html(
-        f"🔷 <b>ᴅɪsʜᴀ | ᴀɪ ᴄᴏᴍᴘᴀɴɪᴏɴ</b>\nᴡᴇʟᴄᴏᴍᴇ, {html.escape(update.effective_user.first_name or 'there')} .\n"
-        f"━━━━━━━━━━━━━━━━━━\n💰 <b>{r['coins']}</b> ᴄᴏɪɴs  ·  ⭐ <b>ʟᴇᴠᴇʟ {r['level']}</b>  ·  🔥 <b>{r['streak']}</b>-ᴅᴀʏ sᴛʀᴇᴀᴋ\n\n"
-        "<blockquote>sᴛᴀʀᴛ ᴀ ᴄᴏɴᴠᴇʀsᴀᴛɪᴏɴ ʙʏ sᴇɴᴅɪɴɢ ᴀ ᴍᴇssᴀɢᴇ, ᴏʀ ᴄʜᴏᴏsᴇ ᴀ sᴇᴄᴛɪᴏɴ ʙᴇʟᴏᴡ ᴛᴏ ᴇxᴘʟᴏʀᴇ ᴅɪsʜᴀ's ғᴇᴀᴛᴜʀᴇs.</blockquote>"),parse_mode=ParseMode.HTML,reply_markup=menu())
+    await update.message.reply_text(
+        small_caps_html(
+            f"🌷 <b>SAM | AI COMPANION</b>\n\nʜᴇʏ, {html.escape(update.effective_user.first_name or 'there')}. ᴡᴇʟᴄᴏᴍᴇ ᴛᴏ sᴀᴍ.\n"
+            f"━━━━━━━━━━━━━━━━━━\n💰 <b>{r['coins']}</b> ᴄᴏɪɴs  ·  ⭐ <b>ʟᴇᴠᴇʟ {r['level']}</b>  ·  🔥 <b>{r['streak']}</b>-ᴅᴀʏ sᴛʀᴇᴀᴋ\n\n"
+            "<blockquote>ᴄʜᴀᴛ ᴡɪᴛʜ sᴀᴍ ᴅɪʀᴇᴄᴛʟʏ, ᴏʀ ᴄʜᴏᴏsᴇ ᴀ sᴇᴄᴛɪᴏɴ ʙᴇʟᴏᴡ ᴛᴏ ᴇxᴘʟᴏʀᴇ ᴛʜᴇ ғᴇᴀᴛᴜʀᴇs.</blockquote>\n"
+            "<i>ᴛᴀᴘ ᴀ ᴄᴀᴛᴇɢᴏʀʏ ᴛᴏ ᴏᴘᴇɴ ɪᴛs ᴄᴏᴍᴍᴀɴᴅ ɢᴜɪᴅᴇ.</i>"
+        ),
+        parse_mode=ParseMode.HTML,
+        reply_markup=menu(),
+    )
 
 async def buttons(update,ctx):
     q=update.callback_query
@@ -718,7 +724,7 @@ async def buttons(update,ctx):
     d=q.data
     if d=="back":
         return await q.edit_message_text(
-            small_caps_html("🔷 <b>ᴅɪsʜᴀ | ᴍᴀɪɴ ᴍᴇɴᴜ</b>\nChoose a category to explore:"),
+            small_caps_html("🌷 <b>SAM | MAIN MENU</b>\nChoose a category to explore:"),
             parse_mode=ParseMode.HTML,
             reply_markup=menu()
         )
@@ -752,7 +758,7 @@ async def sticker_help(update, ctx):
 async def help_cmd(update, ctx):
     touch(update.effective_user)
     message = (
-        "🔷 <b>DISHA — COMPLETE COMMAND GUIDE</b>\n\n"
+        "🔷 <b>SAM — COMPLETE COMMAND GUIDE</b>\n\n"
         "<b>AI & basic</b>\n"
         "/start — Open the feature menu. /help — Show this guide.\n"
         "/about or /info — About the bot. /ping — Check response. /developer — Developer contact.\n"
@@ -2528,6 +2534,13 @@ async def sam_error_handler(update, ctx):
 
 
 async def set_sam_commands(application):
+    # Resolve the real Telegram handle at startup; it is separate from the display name.
+    global BOT_USERNAME
+    try:
+        bot_profile = await application.bot.get_me()
+        BOT_USERNAME = (bot_profile.username or "").lstrip("@")
+    except Exception:
+        log.debug("Could not resolve the Telegram bot username during startup", exc_info=True)
     # Retain curated descriptions and include every registered command where possible.
     commands = [
         ("start", "sᴛᴀʀᴛ sᴀᴍ ᴀɴᴅ ᴏᴘᴇɴ ᴛʜᴇ ᴍᴀɪɴ ᴍᴇɴᴜ"),

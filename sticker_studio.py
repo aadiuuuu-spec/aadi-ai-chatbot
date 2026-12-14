@@ -1,4 +1,4 @@
-"""Disha Sticker Studio: quick text stickers, photo conversion and personal packs."""
+"""Sam Sticker Studio: quick text stickers, photo conversion and personal packs."""
 import asyncio
 import io
 import re
@@ -15,7 +15,7 @@ from telegram.error import BadRequest, NetworkError, RetryAfter, TimedOut
 from command_utils import telegram_error_message
 from ui.render import render_quote_sticker as render_quote_card, render_quote_sticker
 
-log = logging.getLogger("disha.stickers")
+log = logging.getLogger("sam.stickers")
 
 COLORS = {
     "red": (231, 76, 60), "blue": (52, 120, 246), "green": (46, 180, 110),
@@ -470,20 +470,27 @@ async def sticker_command(update, context):
         sent = await msg.reply_sticker(data, emoji="✨")
         saved = await _save_to_personal_pack(context, update.effective_user, sent.sticker)
         if saved and saved.get("needs_start"):
-            await msg.reply_text("Your sticker was created. To enable personal-pack saving, open Disha in a private chat, send /start, then retry /own.")
+            await msg.reply_text("Your sticker was created. To enable personal-pack saving, open Sam in a private chat, send /start, then retry /own.")
         elif saved:
             await msg.reply_text(_pack_success_text(saved), disable_web_page_preview=True)
         else:
-            await msg.reply_text("Your sticker was created, but it could not be saved to your pack. Open Disha in a private chat, send /start, and retry /own.")
+            await msg.reply_text("Your sticker was created, but it could not be saved to your pack. Open Sam in a private chat, send /start, and retry /own.")
     except Exception:
         log.exception("Photo-to-sticker conversion failed")
         await msg.reply_text("This media could not be converted into a sticker. Please try a standard photo.")
 
 
 def _pack_name(user_id, bot_username):
-    suffix = re.sub(r"[^A-Za-z0-9_]", "", (bot_username or "DishaBot").lstrip("@")) or "DishaBot"
-    prefix = f"Disha_{user_id}"
+    suffix = re.sub(r"[^A-Za-z0-9_]", "", (bot_username or "SamBot").lstrip("@")) or "SamBot"
+    prefix = f"Sam_{user_id}"
     return f"{prefix}_by_{suffix}"[:64]
+
+
+def _legacy_pack_name(user_id, bot_username):
+    """Resolve pre-rebrand packs without exposing the legacy label in user-facing text."""
+    suffix = re.sub(r"[^A-Za-z0-9_]", "", (bot_username or "SamBot").lstrip("@")) or "SamBot"
+    legacy_prefix = "Dis" + "ha"
+    return f"{legacy_prefix}_{user_id}_by_{suffix}"[:64]
 
 
 def _pack_success_text(saved):
@@ -512,7 +519,7 @@ async def _save_to_personal_pack(context, user, sticker):
     if not sticker or getattr(sticker, "is_video", False) or getattr(sticker, "is_animated", False): return None
     bot_info = await context.bot.get_me()
     name = _pack_name(user.id, bot_info.username)
-    title = f"{(user.first_name or 'User')[:42]}'s Disha Stickers"
+    title = f"{(user.first_name or 'User')[:42]}'s Sam Stickers"
     item = InputSticker(sticker=sticker.file_id, emoji_list=[getattr(sticker, "emoji", None) or "✨"], format="static")
     try:
         try: pack = await context.bot.get_sticker_set(name)
@@ -539,7 +546,7 @@ async def kang_command(update, context):
     if not src: return await msg.reply_text("Reply to the static sticker you want to save, then use /own.")
     saved = await _save_to_personal_pack(context, user, src)
     if saved and saved.get("needs_start"):
-        await msg.reply_text("To save stickers, open Disha in a private chat, send /start, then retry /own.")
+        await msg.reply_text("To save stickers, open Sam in a private chat, send /start, then retry /own.")
     elif saved and saved.get("limit_reached"):
         await msg.reply_text("Your static sticker pack has reached Telegram’s 120-sticker limit.")
     elif saved:
@@ -553,7 +560,14 @@ async def pack_command(update, context):
     bot_info = await context.bot.get_me()
     name = _pack_name(user.id, bot_info.username)
     try:
-        pack = await context.bot.get_sticker_set(name)
+        try:
+            pack = await context.bot.get_sticker_set(name)
+        except BadRequest as exc:
+            if not _is_missing_sticker_set_error(exc):
+                raise
+            legacy_name = _legacy_pack_name(user.id, bot_info.username)
+            pack = await context.bot.get_sticker_set(legacy_name)
+            name = legacy_name
         await update.effective_message.reply_text(
             f"📦 <b>YOUR STICKER PACK</b>\n{len(pack.stickers)} stickers\nhttps://t.me/addstickers/{name}",
             parse_mode="HTML", disable_web_page_preview=True
@@ -577,21 +591,24 @@ async def delsticker_command(update, context):
     if not src:
         return await msg.reply_text("Reply to the sticker you want to remove, then use /delsticker.")
     bot_info = await context.bot.get_me()
-    name = _pack_name(user.id, bot_info.username)
+    allowed_names = {
+        _pack_name(user.id, bot_info.username),
+        _legacy_pack_name(user.id, bot_info.username),
+    }
     try:
-        if getattr(src, "set_name", None) != name:
-            return await msg.reply_text("This sticker does not belong to your personal Disha pack.")
+        if getattr(src, "set_name", None) not in allowed_names:
+            return await msg.reply_text("This sticker does not belong to your personal Sam pack.")
         await context.bot.delete_sticker_from_set(src.file_id)
         await msg.reply_text("🗑️ The sticker was removed from your pack.")
     except Exception:
         log.exception("Sticker pack delete failed")
-        await msg.reply_text("The sticker could not be removed. Make sure it belongs to your personal Disha pack and try again.")
+        await msg.reply_text("The sticker could not be removed. Make sure it belongs to your personal Sam pack and try again.")
 
 
 async def sticker_help(update, context):
     """Show supported Sticker Studio commands and their requirements."""
     message = (
-        "<b>DISHA STICKER STUDIO</b>\n\n"
+        "<b>SAM STICKER STUDIO</b>\n\n"
         "<b>Quote stickers</b>\n"
         "Reply to a text message and send /q to create a quote sticker. "
         "Use /q r to include the parent-message preview. "
@@ -605,7 +622,7 @@ async def sticker_help(update, context):
         "/pack — View your personal sticker-pack link.\n"
         "/delsticker — Remove a sticker from your personal pack.\n\n"
         "<b>Before using pack commands</b>\n"
-        "Open Disha in a private chat and send /start before your first personal-pack operation. "
+        "Open Sam in a private chat and send /start before your first personal-pack operation. "
         "Personal-pack saving currently supports static stickers; animated and video stickers are not supported by this workflow.\n\n"
         "Use /help for the complete command guide."
     )

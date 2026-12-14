@@ -1,4 +1,4 @@
-"""Shared visual tokens for Disha Sticker Studio."""
+"""Shared visual tokens for Sam Sticker Studio."""
 CANVAS_SIZE = 512
 CARD_BOX = (32, 32, 480, 480)
 CARD_RADIUS = 32
