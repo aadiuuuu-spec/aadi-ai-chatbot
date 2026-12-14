@@ -353,6 +353,53 @@ async def _photo_to_webp(context, source, rounded=False):
     return data
 
 
+
+async def _source_sticker(msg):
+    if msg.reply_to_message and msg.reply_to_message.photo: return msg.reply_to_message.photo[-1]
+    if msg.photo: return msg.photo[-1]
+    return None
+
+
+async def _photo_to_webp(context, source, rounded=False):
+    file = await context.bot.get_file(source.file_id)
+    if getattr(file, "file_size", None) and file.file_size > 10 * 1024 * 1024:
+        raise ValueError("Image exceeds the 10 MB processing limit")
+    raw = await file.download_as_bytearray()
+    if len(raw) > 10 * 1024 * 1024:
+        raise ValueError("Image exceeds the 10 MB processing limit")
+    with Image.open(io.BytesIO(raw)) as source_image:
+        if source_image.width * source_image.height > 25_000_000:
+            raise ValueError("Image dimensions exceed the processing limit")
+        source_image.load()
+        im = source_image.convert("RGBA")
+    im.thumbnail((512, 512), Image.Resampling.LANCZOS)
+    canvas = Image.new("RGBA", (512, 512), (0, 0, 0, 0))
+    canvas.alpha_composite(im, ((512-im.width)//2, (512-im.height)//2))
+    if rounded:
+        mask = Image.new("L", (512, 512), 0)
+        ImageDraw.Draw(mask).rounded_rectangle((8, 8, 504, 504), radius=120, fill=255)
+        canvas.putalpha(mask)
+    out = io.BytesIO(); canvas.save(out, "WEBP", quality=88, method=6)
+    data = out.getvalue()
+    if len(data) > 512*1024:
+        out = io.BytesIO(); canvas.save(out, "WEBP", quality=72, method=4); data = out.getvalue()
+    return data
+
+
+async def sticker_command(update, context):
+    msg = update.effective_message
+    source = await _source_sticker(msg)
+    if not source:
+        return await msg.reply_text("Photo par reply karke /sticker bhejo.")
+    try:
+        data = await _photo_to_webp(context, source)
+        await msg.reply_sticker(data, emoji="✨")
+        await msg.reply_text("Sticker ready. Pack mein save karne ke liye is sticker par reply karke /own bhejo.")
+    except Exception:
+        log.exception("Photo-to-sticker conversion failed")
+        await msg.reply_text("Is media ko sticker mein convert nahi kar paayi. Ek normal photo try karo.")
+
+
 def _pack_name(user_id, bot_username):
     suffix = re.sub(r"[^A-Za-z0-9_]", "", (bot_username or "DishaBot").lstrip("@")) or "DishaBot"
     prefix = f"Disha_{user_id}"
@@ -506,11 +553,35 @@ async def sticker_menu_callback(update, context):
     )
 
 
+async def sticker_help(update, context):
+    await update.effective_message.reply_text(
+        "✦ <b>DISHA STICKER STUDIO</b> ✦\n"
+        "Reply to a message and use one of these quote options:\n"
+        "• <code>/q</code> — default quote\n"
+        "• <code>/q blue</code> — blue background\n"
+        "• <code>/q r</code> — include parent reply\n"
+        "• <code>/q r blue</code> — parent preview + blue background\n\n"
+        "Photo conversion and pack tools are unchanged.",
+        parse_mode="HTML",
+        reply_markup=_sticker_menu_keyboard(),
+        disable_web_page_preview=True,
+    )
+
+
 def register_sticker_studio_handlers(application):
-    """Register the focused quote, privacy and personal-pack commands."""
+    """Register quote, existing sticker conversion and personal-pack commands."""
     handlers = {
-        "q": q_command, "own": kang_command, "pack": pack_command,
-        "delsticker": delsticker_command, "privacy": privacy_command,
+        "q": q_command,
+        "sticker": sticker_command,
+        "kang": kang_command,
+        "own": kang_command,
+        "addsticker": kang_command,
+        "qs": kang_command,
+        "pack": pack_command,
+        "delsticker": delsticker_command,
+        "qd": delsticker_command,
+        "stickerhelp": sticker_help,
+        "privacy": privacy_command,
         "hidden": hidden_command,
     }
     for name, callback in handlers.items():

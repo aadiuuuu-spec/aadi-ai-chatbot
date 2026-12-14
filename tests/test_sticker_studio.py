@@ -233,7 +233,10 @@ def test_registers_only_core_quote_and_pack_commands():
     app = FakeApplication()
     register_sticker_studio_handlers(app)
     commands = {name for handler in app.handlers for name in getattr(handler, "commands", [])}
-    assert commands == {"q", "own", "pack", "delsticker", "privacy", "hidden"}
+    assert commands == {
+        "q", "sticker", "kang", "own", "addsticker", "qs", "pack",
+        "delsticker", "qd", "stickerhelp", "privacy", "hidden",
+    }
 
 
 def test_private_stickerpack_deep_link_is_scoped_to_private_chat():
