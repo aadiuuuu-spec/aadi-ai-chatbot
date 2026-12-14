@@ -5,6 +5,7 @@ from command_utils import (
     is_group_chat,
     parse_target_argument,
     telegram_error_message,
+    unique_command_names,
 )
 
 
@@ -50,3 +51,13 @@ def test_telegram_error_messages_are_safe_and_actionable():
     message = telegram_error_message(ValueError("secret token"), "resolve the target")
     assert "resolve the target" in message
     assert "secret token" not in message
+
+
+def test_unique_command_names_removes_duplicates_and_preserves_order():
+    assert unique_command_names(("kick", "mute", "filterlist", "filterlist", "/KICK", "  rules  ")) == (
+        "kick", "mute", "filterlist", "rules"
+    )
+
+
+def test_unique_command_names_ignores_empty_entries():
+    assert unique_command_names(("", "  ", None, "help")) == ("help",)
