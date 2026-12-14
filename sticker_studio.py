@@ -342,7 +342,7 @@ async def quote_rating_callback(update, context):
         log.exception("Quote rating callback failed")
         await query.answer("Could not save your rating.", show_alert=True)
 
-async def _make_quote_sticker(context, replied, requester=None, plain_text=None, bubble_color=None, gradient_colors=None, text_color=None, include_reply_preview=False, hide_author=False):
+async def _make_quote_sticker(context, replied, requester=None, plain_text=None, bubble_color=None, gradient_colors=None, text_color=None, include_reply_preview=False, hide_author=False, sender_name_override=None):
     sender = replied.from_user if replied else requester
     if hide_author or (sender and _privacy_hidden(context, sender.id)):
         sender = None
@@ -351,8 +351,8 @@ async def _make_quote_sticker(context, replied, requester=None, plain_text=None,
         sender_name = getattr(sender, "full_name", None) if sender else None
     if not sender_name and replied and replied.sender_chat:
         sender_name = replied.sender_chat.title
-    sender_name = sender_name or "Telegram User"
-    if include_reply_preview and sender and getattr(sender, "username", None):
+    sender_name = sender_name_override or sender_name or "Telegram User"
+    if not sender_name_override and include_reply_preview and sender and getattr(sender, "username", None):
         sender_name = f"{sender_name} (@{sender.username})"
 
     quote_text = plain_text if plain_text is not None else (replied.text or replied.caption or "")
@@ -407,6 +407,7 @@ async def q_command(update, context):
         return
     replied = msg.reply_to_message
     output, include_reply, rate_requested = "sticker", False, False
+    message_count = 1
     content_tokens = []
     for token in (context.args or []):
         low = token.lower()
@@ -414,9 +415,18 @@ async def q_command(update, context):
         elif low == "i": output = "document"
         elif low == "r": include_reply = True
         elif low == "rate": rate_requested = True
-        else: content_tokens.append(token)
-    if include_reply and not replied:
-        return await msg.reply_text("Reply to a message and use /q r.")
+        elif low.isdigit():
+            if message_count != 1:
+                return await msg.reply_text("Ek hi message count do. Example: /q 3")
+            message_count = int(low)
+        else:
+            content_tokens.append(token)
+
+    if message_count < 1 or message_count > 10:
+        return await msg.reply_text("Thread quote ke liye 2 se 10 messages select karo. Example: kisi message par reply karke /q 3")
+    if (include_reply or message_count > 1) and not replied:
+        return await msg.reply_text("Pehle jis message se quote banana hai us par reply karo, phir /q r ya /q 3 bhejo.")
+
     explicit_text_color = bool(content_tokens and content_tokens[0].lower() in COLORS)
     colors, rounded, text, gradient = _color_args(content_tokens)
     if not colors:
@@ -424,13 +434,53 @@ async def q_command(update, context):
     bubble_color = tuple(colors[0]) + (255,) if colors and not gradient and not explicit_text_color else None
     gradient_colors = colors if gradient else None
     text_color = tuple(colors[0]) + (255,) if explicit_text_color and not gradient else None
-    target = replied if replied and (not text or include_reply) else None
+
+    target = replied if replied and (not text or include_reply or message_count > 1) else None
     plain_text = text if text else None
+    sender_name_override = None
+
+    if message_count > 1 and target:
+        connection = _db(context)
+        if connection is None:
+            return await msg.reply_text("Multi-message quote history abhi unavailable hai. /q se single message quote kar sakte ho.")
+        try:
+            with connection as c:
+                rows = c.execute(
+                    "SELECT sender_name,content FROM quote_message_cache "
+                    "WHERE chat_id=? AND message_id<? ORDER BY message_id DESC LIMIT ?",
+                    (chat.id, target.message_id, message_count - 1),
+                ).fetchall()
+            if len(rows) < message_count - 1:
+                available = len(rows) + 1
+                return await msg.reply_text(
+                    f"Is chat mein abhi sirf {available} message(s) ka recent cache available hai. "
+                    "Disha ko group mein admin banao ya BotFather mein Group Privacy disable karo; "
+                    "cache aage ke messages se build hoga. Purane messages Telegram Bot API se fetch nahi ho sakte."
+                )
+            thread = list(reversed(rows))
+            target_name = (
+                target.from_user.full_name if target.from_user else
+                (target.sender_chat.title if target.sender_chat else "Member")
+            )
+            target_text = target.text or target.caption or (
+                "[Photo]" if target.photo else "[Sticker]" if target.sticker else
+                "[Video]" if target.video or target.animation else "[Media message]"
+            )
+            thread.append({"sender_name": target_name, "content": target_text})
+            plain_text = "\n".join(
+                f"{item['sender_name']}: {item['content']}" for item in thread
+            )
+            sender_name_override = f"Conversation · {message_count} messages"
+        except Exception:
+            log.exception("Could not retrieve cached quote thread")
+            return await msg.reply_text("Recent quote thread load nahi ho paaya. /q se single message try karo.")
+
     if target is None and not plain_text:
         return await msg.reply_text(
             "DISHA STICKER STUDIO\nReply to a message with /q.\n"
-            "Use /q Your text for a quote card.\n"
-            "Flags: p = photo, i = document, r = reply context, rate = rating buttons."
+            "Use /q 3 to combine the replied message with the previous 2 cached messages.\n"
+            "Use /q r to include its parent reply context.\n"
+            "Flags: p = photo, i = document, rate = rating buttons. Colours: /q blue or /q gradient red,blue."
         )
     hidden = _setting(context, chat.id, "hidden", "off") == "on"
     try:
@@ -438,6 +488,7 @@ async def q_command(update, context):
             context, target, requester=user, plain_text=plain_text,
             bubble_color=bubble_color, gradient_colors=gradient_colors,
             text_color=text_color, include_reply_preview=include_reply, hide_author=hidden,
+            sender_name_override=sender_name_override,
         )
         emoji = _setting(context, chat.id, "emoji", "💬")
         if output == "photo":
@@ -454,7 +505,8 @@ async def q_command(update, context):
             target.from_user.id if target and target.from_user else user.id
         )
         author_name = "Anonymous" if hidden or privacy else (
-            target.from_user.full_name if target and target.from_user else user.full_name
+            sender_name_override or
+            (target.from_user.full_name if target and target.from_user else user.full_name)
         )
         quote_text = _clean_quote_text(plain_text if plain_text is not None else
                                        ((target.text or target.caption or "") if target else ""))
@@ -472,8 +524,9 @@ async def q_command(update, context):
             except Exception:
                 log.exception("Could not attach quote rating buttons")
         await msg.reply_text("Quote sticker ready. Pack mein save karne ke liye is sticker par reply karke /own bhejo.")
-    except MissingGlyphError:
-        await msg.reply_text("is text ka font abhi supported nahi hai — emoji ya script abhi supported nahi hai.")
+    except MissingGlyphError as exc:
+        log.warning("Quote contains an unsupported glyph: %s", exc)
+        await msg.reply_text("Is text ka ek ya zyada character available fonts mein nahi mila. English, Hindi aur bundled emoji try karo.")
     except Exception as exc:
         log.exception("Quote sticker generation failed")
         await msg.reply_text(f"Quote sticker nahi ban paaya: {str(exc)[:180]}")
