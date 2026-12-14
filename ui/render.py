@@ -154,6 +154,13 @@ def _font_has_glyph(font, text):
         return False
 
 
+def _font_family(cluster):
+    codepoints = [ord(ch) for ch in cluster if ch not in ("\\u200d", "\\ufe0e", "\\ufe0f")]
+    if any(0x0900 <= cp <= 0x097F or 0xA8E0 <= cp <= 0xA8FF for cp in codepoints):
+        return "devanagari"
+    return "latin"
+
+
 def _measure_cluster(cluster, size, cache):
     if cluster.isspace():
         return size * 0.34
@@ -166,25 +173,76 @@ def _measure_cluster(cluster, size, cache):
     return max(1.0, float(font.getlength(cluster)))
 
 
+def _line_width(clusters, size, cache):
+    """Measure shaped text runs together so Indic ligatures are not measured as isolated glyphs."""
+    width = 0.0
+    run, family = [], None
+    for cluster in clusters:
+        if _is_emoji_cluster(cluster):
+            if run:
+                font = _load_cached_family_font(family, size, cache)
+                width += float(font.getlength("".join(run)))
+                run, family = [], None
+            tile = _emoji_png(cluster)
+            width += size * tile.width / max(1, tile.height) + 2
+            continue
+        next_family = _font_family(cluster)
+        if run and next_family != family:
+            font = _load_cached_family_font(family, size, cache)
+            width += float(font.getlength("".join(run)))
+            run = []
+        family = next_family
+        run.append(cluster)
+    if run:
+        font = _load_cached_family_font(family, size, cache)
+        width += float(font.getlength("".join(run)))
+    return width
+
+
+def _load_cached_family_font(family, size, cache):
+    path = DEVANAGARI_FONT if family == "devanagari" else LATIN_FONT
+    key = (family, size)
+    if key not in cache:
+        cache[key] = _load_font(path, size)
+    return cache[key]
+
+
 def _wrap_rich(text, size, max_width, cache):
     lines = []
     for paragraph in (text or "").splitlines() or [""]:
-        current, width = [], 0.0
+        current = []
         for cluster in _clusters(paragraph):
-            advance = _measure_cluster(cluster, size, cache)
-            if current and width + advance > max_width:
+            candidate = current + [cluster]
+            if current and _line_width(candidate, size, cache) > max_width:
                 lines.append("".join(current))
-                current, width = [], 0.0
-            current.append(cluster)
-            width += advance
+                current = [cluster]
+            else:
+                current = candidate
         lines.append("".join(current))
     return lines or [""]
 
 
 def _draw_rich_line(draw, xy, text, size, fill, cache, emoji_layer):
     x, y = xy
+    run, family = [], None
+
+    def flush():
+        nonlocal x, run, family
+        if not run:
+            return
+        font = _load_cached_family_font(family, size, cache)
+        value = "".join(run)
+        if not _font_has_glyph(font, value):
+            bad = next((ch for ch in value if not _font_has_glyph(font, ch)), value[0])
+            raise MissingGlyphError(f"No bundled font glyph for U+{ord(bad):04X}")
+        # Pillow's RAQM layout engine shapes the entire script run (e.g. Hindi matras/ligatures).
+        draw.text((x, y), value, font=font, fill=fill)
+        x += float(font.getlength(value))
+        run, family = [], None
+
     for cluster in _clusters(text):
         if _is_emoji_cluster(cluster):
+            flush()
             tile = _emoji_png(cluster)
             target_h = max(1, size)
             target_w = max(1, round(tile.width * target_h / tile.height))
@@ -192,11 +250,12 @@ def _draw_rich_line(draw, xy, text, size, fill, cache, emoji_layer):
             emoji_layer.alpha_composite(tile, (int(x), int(y + 2)))
             x += target_w + 2
         else:
-            font = _script_font(cluster, size, cache)
-            if not _font_has_glyph(font, cluster):
-                raise MissingGlyphError(f"No bundled font glyph for U+{ord(cluster[0]):04X}")
-            draw.text((x, y), cluster, font=font, fill=fill)
-            x += float(font.getlength(cluster))
+            next_family = _font_family(cluster)
+            if run and next_family != family:
+                flush()
+            family = next_family
+            run.append(cluster)
+    flush()
     return x
 
 
