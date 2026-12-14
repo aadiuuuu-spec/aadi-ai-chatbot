@@ -248,3 +248,65 @@ def test_q_reply_preview_is_compact_and_optional():
     plain = render_q_card("Current message", "A")
     with_parent = render_q_card("Current message", "A", reply_preview="Parent message")
     assert len(with_parent) > 0 and len(plain) > 0
+
+
+
+def test_q_text_parser_supports_plain_and_colored_text():
+    plain = sticker_studio._parse_q_text_args(["Hello", "world"])
+    assert plain == (DEFAULT_COLORS, False, "Hello world")
+    colors, rounded, value = sticker_studio._parse_q_text_args(["red", "Hello"])
+    assert colors == [COLORS["red"]]
+    assert rounded is False
+    assert value == "Hello"
+    colors, rounded, value = sticker_studio._parse_q_text_args(["red,blue,green", "Hello"])
+    assert colors == [COLORS["red"], COLORS["blue"], COLORS["green"]]
+    assert value == "Hello"
+
+
+def test_q_text_command_sends_sticker_without_reply(monkeypatch):
+    captured = {}
+    def fake_render(value, colors=None, rounded=False):
+        captured.update(text=value, colors=colors, rounded=rounded)
+        return b"text-sticker"
+    monkeypatch.setattr(sticker_studio, "render_text_sticker", fake_render)
+
+    class Message:
+        reply_to_message = None
+        async def reply_text(self, text, **kwargs): self.error = text
+        async def reply_sticker(self, data, **kwargs): self.sent = data
+
+    msg = Message()
+    update = SimpleNamespace(effective_message=msg, effective_user=SimpleNamespace(id=1))
+    asyncio.run(sticker_studio.q_command(update, SimpleNamespace(args=["pink", "Hello"])))
+    assert msg.sent == b"text-sticker"
+    assert captured["text"] == "Hello"
+    assert captured["colors"] == [COLORS["pink"]]
+
+
+def test_q_text_command_without_text_shows_usage():
+    class Message:
+        reply_to_message = None
+        async def reply_text(self, text, **kwargs): self.error = text
+    msg = Message()
+    update = SimpleNamespace(effective_message=msg, effective_user=SimpleNamespace(id=1))
+    asyncio.run(sticker_studio.q_command(update, SimpleNamespace(args=[])))
+    assert "/q Hello" in msg.error
+
+
+def test_q_reply_accepts_named_bubble_colors(monkeypatch):
+    captured = {}
+    async def fake_make(context, replied, **kwargs):
+        captured.update(kwargs)
+        return b"quote"
+    monkeypatch.setattr(sticker_studio, "_make_quote_sticker", fake_make)
+
+    class Message:
+        reply_to_message = SimpleNamespace(text="Quoted")
+        async def reply_text(self, text, **kwargs): self.error = text
+        async def reply_sticker(self, data, **kwargs): self.sent = data
+    msg = Message()
+    update = SimpleNamespace(effective_message=msg, effective_user=SimpleNamespace(id=1))
+    asyncio.run(sticker_studio.q_command(update, SimpleNamespace(args=["r", "pink"])))
+    assert msg.sent == b"quote"
+    assert captured["include_reply_preview"] is True
+    assert captured["bubble_color"] == tuple(COLORS["pink"]) + (255,)
