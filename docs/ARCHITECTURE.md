@@ -74,7 +74,7 @@ api/
   index.py                 FastAPI webhook and health route
   cron.py                  scheduled number-game delivery
 
-disha/
+sam/
   config/                  validated environment configuration
   database/                pool, migrations, repositories
   telegram/                application factory and handlers
