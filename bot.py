@@ -672,12 +672,15 @@ MENU_PAGES = {
         "/addblacklist phrase · /removeblock phrase · /blocklist — Manage blocked phrases.\n"
         "/approve user_id · /unapprove user_id — Approve or decline a join request.\n"
         "/admin · /admins — List group administrators. /report — Contact the admins.\n"
-        "/groupinfo — Show group name, chat ID, member count and admin count.\n\n"
+        "/groupinfo — Show group name, chat ID, member count and admin count.\n"
+        "/afk [reason] · /back — Set or clear your away status.\n"
+        "/save name text · /get name · /notes — Save, read and list group notes (saving is admin-only).\n\n"
         "<blockquote>Most moderation/configuration commands require group-admin rights. Sam also needs the relevant Telegram permissions. Reply to a member or use @username / user ID where supported.</blockquote>"
     ),
     "menu_all": (
         "📚 <b>COMMAND DIRECTORY</b>\n\n"
         "<b>Core:</b> /start · /help · /about · /info · /developer · /ping · /commands · /google · /d · /myid\n"
+        "<b>Community:</b> /afk · /back · /save · /get · /notes · /groupinfo\n"
         "<b>Profile:</b> /profile · /bal · /level · /xp · /rank · /streak · /leaderboard · /top\n"
         "<b>Economy:</b> /daily · /work · /give · /rob · /protect\n"
         "<b>Games:</b> /g · /couple · /puzzle · /tictactoe · /kill · /revive · /truth · /dare · /tr · /game · /join · /endgame\n"
@@ -763,25 +766,25 @@ async def help_cmd(update, ctx):
     message = (
         "🔷 <b>SAM — QUICK COMMAND GUIDE</b>\n\n"
         "<b>🤖 Basics</b>\n"
-        "/start — Open the button menu. /help — Show this short guide.\n"
+        "/start — Open the button menu. /help or /commands — Command guide.\n"
         "/about — What Sam does. /ping — Check response. /developer — Contact the developer.\n"
-        "/google words — Make a Google search link. /d — Delete the message you replied to.\n"
+        "/google words — Make a Google search link. /d — Admin-only: delete a replied message (Sam needs Delete Messages permission).\n"
         "/myid — Show your Telegram ID; reply to someone to see theirs.\n\n"
         "<b>👤 Profile</b>\n"
         "/profile — Your full stats. /bal — Your coins. /level or /xp — Level progress.\n"
-        "/rank — Your coin rank. /streak — Daily activity. /leaderboard — Top levels. /top — Top coins.\n\n"
+        "/rank — Your coin rank. /streak — Daily activity. /leaderboard — Top levels/XP. /top — Top coins.\n\n"
         "<b>💰 Economy</b>\n"
         "/daily — Claim a daily reward. /work — Earn coins.\n"
-        "/give 100 — Reply to a member to transfer 100 coins. /rob — In-game coin challenge. /protect 1 — Buy 1-hour game protection.\n\n"
+        "/give 100 — Reply to transfer coins. /rob — Fictional in-bot coin challenge. /protect 1, 24 or 48 — Game protection (400 coins).\n\n"
         "<b>🎮 Games</b>\n"
         "/g 456 — Guess in the active group event. /couple — Random group pair. /puzzle — Get a puzzle.\n"
-        "/tictactoe — Reply to a member to start. /truth en, /dare hi or /tr — Get a safe chat prompt.\n"
-        "/game and /join — Quick group game. /endgame — Admins close it. /kill and /revive — Legacy fictional game stats.\n\n"
+        "/tictactoe — Reply to a member to start. /truth en or /dare hi — Safe prompts. /tr — Random truth or dare.\n"
+        "/game — Show a quick prompt. /join — Check for a joinable game (none may be active). /endgame — Clear legacy game state. /kill and /revive — Legacy fictional game stats.\n\n"
         "<b>👥 Friends</b>\n"
         "/addf tag — Reply to save a friend. /tag tag or /t tag — Mention saved friends.\n"
-        "/ctag new — Reply to rename a tag. /delf tag — Remove. /allf — List. /friend — Count. /friends — Full instructions. /setemoji — Add a custom emoji.\n\n"
+        "/ctag old new — Reply to rename a tag. /delf tag — Remove. /allf — List. /friend — Count. /friends — Full instructions. /setemoji — Add a custom emoji.\n\n"
         "<b>🛡️ Group tools</b>\n"
-        "/groupinfo — Show group details. /admin or /admins — List admins. /report — Report a replied-to member.\n"
+        "/groupinfo — Group details. /admin or /admins — List admins. /report — Contact admins. /afk [reason] — Mark yourself away. /back — Clear AFK status. /save name text — Admins save a group note. /get name — Read it. /notes — List notes.\n"
         "/kick, /ban, /unban, /mute, /unmute — Moderate members. /warn, /warnings, /resetwarns — Manage warnings.\n"
         "/promote, /demote — Change admin status. /pin, /unpin, /purge — Manage messages.\n"
         "/rules, /setrules text — Group rules. /setwelcome text, /delsetwelcome — Welcome text.\n"
@@ -2591,8 +2594,10 @@ async def group_tools(update,ctx):
                 "hi":["Tum kaunsi skill seekhna chahoge?","Tumhari favourite yaad kaunsi hai?","Kaunsi fictional duniya visit karna chahoge?"]}
         dares={"en":["Describe your day using only three emojis.","Send a kind compliment to someone in this group.","Write a tongue-twister without correcting it."],
                "hi":["Apne din ko sirf 3 emoji mein batao.","Group ke kisi member ki ek achhi baat bolo.","Ek funny tongue-twister likho."]}
-        pool=(truths if cmd=="truth" else dares)
         key="hi" if lang in {"hi","hindi"} else "en"
+        if cmd=="tr":
+            cmd=random.choice(("truth","dare"))
+        pool=truths if cmd=="truth" else dares
         return await msg.reply_text(small_caps_html(("🤔 TRUTH: " if cmd=="truth" else "🎯 DARE: ")+random.choice(pool[key])))
     if cmd=="google":
         if not args: return await msg.reply_text(small_caps_html("Usage: /google your question"))
@@ -2601,7 +2606,7 @@ async def group_tools(update,ctx):
     if cmd=="game":
         return await msg.reply_text(small_caps_html("🎮 Quick game: /truth or /dare. /join to join the current group game."))
     if cmd=="join":
-        return await msg.reply_text(small_caps_html("🙌 You're in! Start a game with /game."))
+        return await msg.reply_text(small_caps_html("ℹ️ There is no active joinable game session right now. Try /tr or /puzzle."))
     if cmd=="ping":
         return await msg.reply_text(small_caps_html("🏓 Pong!"))
     if cmd=="developer":
@@ -2697,6 +2702,11 @@ async def set_sam_commands(application):
         ("start", "sᴛᴀʀᴛ sᴀᴍ ᴀɴᴅ ᴏᴘᴇɴ ᴛʜᴇ ᴍᴀɪɴ ᴍᴇɴᴜ"),
         ("myid", "sʜᴏᴡ ʏᴏᴜʀ ᴛᴇʟᴇɢʀᴀᴍ ɪᴅ"),
         ("groupinfo", "sʜᴏᴡ ɢʀᴏᴜᴘ ᴅᴇᴛᴀɪʟs"),
+        ("afk", "mᴀʀᴋ ʏᴏᴜʀsᴇʟғ ᴀᴡᴀʏ"),
+        ("back", "ᴄʟᴇᴀʀ ʏᴏᴜʀ ᴀғᴋ sᴛᴀᴛᴜs"),
+        ("save", "sᴀᴠᴇ ᴀ ɢʀᴏᴜᴘ ɴᴏᴛᴇ"),
+        ("get", "ʀᴇᴀᴅ ᴀ sᴀᴠᴇᴅ ɴᴏᴛᴇ"),
+        ("notes", "ʟɪsᴛ ɢʀᴏᴜᴘ ɴᴏᴛᴇs"),
         ("g", "ɢᴜᴇss ᴛʜᴇ ᴀᴜᴛᴏ ᴇᴠᴇɴᴛ ɴᴜᴍʙᴇʀ 100–999"),
         ("couple", "ᴘɪᴄᴋ ᴛᴡᴏ ʀᴀɴᴅᴏᴍ ɢʀᴏᴜᴘ ᴍᴇᴍʙᴇʀs"),
         ("help", "ʜᴇʟᴘ ᴀɴᴅ ᴛɪᴘs ғᴏʀ ᴜsɪɴɢ sᴀᴍ"),
@@ -2814,7 +2824,7 @@ def build_application():
     if not TOKEN: raise RuntimeError("BOT_TOKEN missing. Set it in Vercel environment variables.")
     init(); app=Application.builder().token(TOKEN).defaults(Defaults(parse_mode=ParseMode.HTML)).post_init(set_sam_commands).build()
     commands={
-        "start":start,"g":number_guess,"help":help_cmd,"stickerhelp":sticker_help,"about":about,"profile":profile,"bal":bal,"couple":couple,"myid":myid,"groupinfo":groupinfo,
+        "start":start,"g":number_guess,"help":help_cmd,"stickerhelp":sticker_help,"about":about,"profile":profile,"bal":bal,"couple":couple,"myid":myid,"groupinfo":groupinfo,"afk":afk,"back":back,
         "level":level_cmd,"xp":level_cmd,"rank":rank_cmd,"streak":streak_cmd,
         "leaderboard":leaderboard,"daily":daily,"work":work,"give":give,"rob":rob,
         "kill":kill,"revive":revive,"protect":protect,"top":top,"puzzle":puzzle,
@@ -2824,7 +2834,7 @@ def build_application():
         "delf":delete_friend,"allf":all_friends,"friend":friend_count,"friends":friends_help,
         "setemoji":set_friend_emoji,"admin":admin_list,"admins":admin_list,"report":report_admins}
     for name,fn in commands.items(): app.add_handler(CommandHandler(name,fn))
-    group_names=("kick","mute","unmute","warn","warnings","resetwarns","promote","demote","pin","unpin","purge","rules","filterlist","setrules","filters","delfilters","filterlist","addblacklist","removeblock","blocklist","approve","unapprove","setwelcome","delsetwelcome","endgame","truth","dare","tr","google","game","join","info","developer","ping","commands")
+    group_names=("kick","mute","unmute","warn","warnings","resetwarns","promote","demote","pin","unpin","purge","rules","filterlist","setrules","filters","delfilters","filterlist","addblacklist","removeblock","blocklist","approve","unapprove","setwelcome","delsetwelcome","endgame","truth","dare","tr","google","game","join","info","developer","ping","commands","save","get","notes")
     # Keep Telegram command registration deterministic and avoid duplicate handlers.
     for name in unique_command_names(group_names):
         app.add_handler(CommandHandler(name, safe_group_tools))
