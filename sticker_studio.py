@@ -196,7 +196,7 @@ def _parse_q_options(args):
             tokens.extend(str(value).strip().lower().split())
 
     flags = {"r", "p", "i", "c", "anon"}
-    scale_tokens = [token for token in tokens if re.fullmatch(r"s(?:[0-9]+(?:\\.[0-9]+)?|\\.[0-9]+)", token)]
+    scale_tokens = [token for token in tokens if re.fullmatch(r"s(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)", token)]
     if any(tokens.count(flag) > 1 for flag in flags) or len(scale_tokens) > 1:
         raise ValueError("Unsupported Q options")
     output_flags = [flag for flag in ("p", "i") if flag in tokens]
@@ -445,7 +445,8 @@ async def _make_quote_sticker(context, replied, include_reply_preview=False, bub
     payload = extract_quote_payload(replied, include_reply_preview=include_reply_preview, anonymize=anonymize)
     log.info("Q stage=payload normalized kind=%s", payload["kind"])
     assets = await fetch_media_assets(context, payload)
-    data = await render_quote_output(payload, assets, bubble_color, crop_media=crop_media)\n    return _scale_quote_webp(data, scale)
+    data = await render_quote_output(payload, assets, bubble_color, crop_media=crop_media)
+    return _scale_quote_webp(data, scale)
 
 
 async def q_command(update, context):
