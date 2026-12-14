@@ -155,7 +155,7 @@ def test_q_r_without_parent_falls_back_to_normal_quote(monkeypatch):
     )
     context = SimpleNamespace(args=["r"])
     asyncio.run(sticker_studio.q_command(update, context))
-    assert captured["include_reply_preview"] is True
+    assert captured["include_reply_preview"] is False
     assert msg.sent == b"sticker"
 
 
@@ -248,3 +248,96 @@ def test_q_reply_preview_is_compact_and_optional():
     plain = render_q_card("Current message", "A")
     with_parent = render_q_card("Current message", "A", reply_preview="Parent message")
     assert len(with_parent) > 0 and len(plain) > 0
+
+
+
+@pytest.mark.parametrize("args", [
+    ["pink"], ["blue", "r"], ["r", "pink"], ["red"], ["r", "blue", "extra"],
+])
+def test_q_parser_rejects_every_unsupported_combination(args):
+    with pytest.raises(ValueError, match="Unsupported Q options"):
+        _parse_q_args(args)
+
+
+def test_q_parser_accepts_whitespace_only_string_and_case():
+    assert _parse_q_args("   R    BLUE   ") == (
+        True, tuple(COLORS["blue"]) + (255,)
+    )
+
+
+def test_q_requires_a_replied_message():
+    class Message:
+        reply_to_message = None
+        async def reply_text(self, text, **kwargs):
+            self.sent_text = text
+    msg = Message()
+    update = SimpleNamespace(
+        effective_message=msg, effective_user=SimpleNamespace(id=7)
+    )
+    asyncio.run(sticker_studio.q_command(update, SimpleNamespace(args=[])))
+    assert "Reply to a text" in msg.sent_text
+
+
+def test_q_r_without_parent_explicitly_disables_preview(monkeypatch):
+    captured = {}
+    async def fake_make(context, replied, **kwargs):
+        captured.update(kwargs)
+        return b"sticker"
+    monkeypatch.setattr(sticker_studio, "_make_quote_sticker", fake_make)
+
+    class Message:
+        reply_to_message = SimpleNamespace(text="Current message", reply_to_message=None)
+        async def reply_text(self, text, **kwargs): self.error = text
+        async def reply_sticker(self, data, **kwargs): self.sent = data
+    msg = Message()
+    update = SimpleNamespace(
+        effective_message=msg, effective_user=SimpleNamespace(id=1)
+    )
+    asyncio.run(sticker_studio.q_command(update, SimpleNamespace(args=["r"])))
+    assert captured["include_reply_preview"] is False
+    assert msg.sent == b"sticker"
+
+
+def test_gif_first_frame_is_extracted_without_ffmpeg():
+    frames = [Image.new("RGB", (32, 24), (255, 0, 0)),
+              Image.new("RGB", (32, 24), (0, 0, 255))]
+    source = BytesIO()
+    frames[0].save(source, format="GIF", save_all=True, append_images=frames[1:])
+    frame = sticker_studio._gif_first_frame(source.getvalue())
+    assert frame.startswith(b"\x89PNG\r\n\x1a\n")
+    with Image.open(BytesIO(frame)) as decoded:
+        assert decoded.size == (32, 24)
+
+
+def test_video_requires_verified_ffmpeg_when_not_a_gif(monkeypatch):
+    monkeypatch.setattr(sticker_studio.shutil, "which", lambda name: None)
+    with pytest.raises(ValueError, match="decode: FFmpeg is unavailable"):
+        asyncio.run(sticker_studio._extract_video_frame(b"not-a-gif-video"))
+
+
+def test_raqm_fallback_uses_basic_layout_when_unavailable(monkeypatch, tmp_path):
+    font_path = tmp_path / "NotoSans-Regular.ttf"
+    font_path.write_bytes(b"test")
+    monkeypatch.setattr(renderer, "LATIN_FONT", font_path)
+    monkeypatch.setattr(renderer.features, "check_feature", lambda name: False)
+    calls = {}
+    def fake_truetype(path, size, layout_engine=None):
+        calls["layout"] = layout_engine
+        return ImageFont.load_default()
+    monkeypatch.setattr(renderer.ImageFont, "truetype", fake_truetype)
+    renderer._load_font(font_path, 18)
+    assert calls["layout"] == ImageFont.Layout.BASIC
+
+
+def test_q_photo_download_failure_has_download_stage(monkeypatch):
+    async def fail_download(*args, **kwargs):
+        raise OSError("network unavailable")
+    monkeypatch.setattr(sticker_studio, "_telegram_file_bytes", fail_download)
+    target = SimpleNamespace(
+        photo=[SimpleNamespace(file_id="bad-photo")],
+        animation=None, video=None, video_note=None,
+    )
+    with pytest.raises(ValueError, match="download:"):
+        asyncio.run(sticker_studio._make_quote_sticker(
+            SimpleNamespace(bot=SimpleNamespace(), bot_data={}), target
+        ))
