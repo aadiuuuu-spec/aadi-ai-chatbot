@@ -530,7 +530,9 @@ async def q_command(update, context):
     if (include_reply or message_count > 1) and not replied:
         return await msg.reply_text("Pehle jis message se quote banana hai us par reply karo, phir /q r ya /q 3 bhejo.")
 
-    explicit_text_color = bool(content_tokens and _is_color_token(content_tokens[0]))
+    # Named colours such as /q blue are quote-card backgrounds. Hex text
+    # colour remains explicit; use bg:#RRGGBB for a hex background.
+    explicit_text_color = bool(content_tokens and re.fullmatch(r"#[0-9a-fA-F]{6}", content_tokens[0]))
     colors, rounded, text, gradient = _color_args(content_tokens)
     if message_count > 1 and text:
         return await msg.reply_text("Message count ke saath custom text mat do. Example: reply karke /q 3 blue bhejo.")
@@ -611,30 +613,33 @@ async def q_command(update, context):
         if output == "document":
             return await msg.reply_document(document=data, filename="quote.webp")
         sent = await _reply_sticker_with_retry(msg, data, emoji)
-        privacy_user_id = target.from_user.id if target and target.from_user else user.id
-        privacy = _privacy_hidden(context, privacy_user_id)
-        author_id = None if hidden or privacy else (
-            target.from_user.id if target and target.from_user else user.id
-        )
-        author_name = "Anonymous" if hidden or privacy else (
-            sender_name_override or
-            (target.from_user.full_name if target and target.from_user else user.full_name)
-        )
-        quote_text = _clean_quote_text(plain_text if plain_text is not None else
-                                       ((target.text or target.caption or "") if target else ""))
+        # Generated stickers are not stored in the quote database by default.
+        # Persistence is opt-in only: /q rate or an admin-enabled /qrate on.
         quote_id = None
-        try:
-            quote_id = _save_quote(
-                context, chat.id, target.message_id if target else msg.message_id,
-                author_id, author_name, quote_text, sent.sticker.file_id,
+        if rate_requested or _setting(context, chat.id, "rating", "off") == "on":
+            privacy_user_id = target.from_user.id if target and target.from_user else user.id
+            privacy = _privacy_hidden(context, privacy_user_id)
+            author_id = None if hidden or privacy else (
+                target.from_user.id if target and target.from_user else user.id
             )
-        except Exception:
-            log.exception("Could not persist generated quote")
-        if quote_id and (rate_requested or _setting(context, chat.id, "rating", "off") == "on"):
+            author_name = "Anonymous" if hidden or privacy else (
+                sender_name_override or
+                (target.from_user.full_name if target and target.from_user else user.full_name)
+            )
+            quote_text = _clean_quote_text(plain_text if plain_text is not None else
+                                           ((target.text or target.caption or "") if target else ""))
             try:
-                await sent.edit_reply_markup(reply_markup=_rating_keyboard(quote_id))
+                quote_id = _save_quote(
+                    context, chat.id, target.message_id if target else msg.message_id,
+                    author_id, author_name, quote_text, sent.sticker.file_id,
+                )
             except Exception:
-                log.exception("Could not attach quote rating buttons")
+                log.exception("Could not persist explicitly requested quote")
+            if quote_id:
+                try:
+                    await sent.edit_reply_markup(reply_markup=_rating_keyboard(quote_id))
+                except Exception:
+                    log.exception("Could not attach quote rating buttons")
         await msg.reply_text("Quote sticker ready. Pack mein save karne ke liye is sticker par reply karke /own bhejo.")
     except MissingGlyphError as exc:
         log.warning("Quote contains an unsupported glyph: %s", exc)

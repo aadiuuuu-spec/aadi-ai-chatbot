@@ -318,6 +318,14 @@ def test_q_command_combines_cached_messages_and_reply_context(monkeypatch):
     assert msg.responses[-1].startswith("Quote sticker ready")
 
 
+def test_named_q_colour_is_background_not_text_colour():
+    from sticker_studio import _color_args
+    colors, rounded, text, gradient = _color_args(["blue"])
+    assert colors == [COLORS["blue"]]
+    assert text == ""
+    assert gradient is False
+
+
 def test_q_command_accepts_hindi_text_and_returns_sticker():
     from types import SimpleNamespace
 
