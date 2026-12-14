@@ -35,6 +35,8 @@ from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from command_utils import is_admin_status, is_group_chat, parse_target_argument, telegram_error_message
+
 import httpx
 from telegram import BotCommand, BotCommandScopeDefault, BotCommandScopeAllPrivateChats, BotCommandScopeAllGroupChats, Update, InlineKeyboardButton, InlineKeyboardMarkup, MessageEntity, ReactionTypeEmoji
 from telegram.ext import ChatMemberHandler, Defaults
@@ -364,52 +366,73 @@ def mentioned_user(update):
     return None
 
 def username_from_args(args):
-    for arg in args or []:
-        value=arg.strip().lstrip("@").lower()
-        if value and re.fullmatch(r"[a-z0-9_]{5,32}",value):
-            return value
-    return None
+    kind, value, error = parse_target_argument(args)
+    return value if kind == "username" and not error else None
+
 
 async def resolve_moderation_target(update, ctx, args):
-    msg=update.effective_message
-    replied=replied_user(update) if "replied_user" in globals() else (msg.reply_to_message.from_user if msg and msg.reply_to_message else None)
+    """Resolve a moderation target without treating a reason as an identifier."""
+    msg = update.effective_message
+    replied = replied_user(update)
     if replied:
         return replied, None
-    mentioned=mentioned_user(update)
+
+    mentioned = mentioned_user(update)
     if mentioned:
         return mentioned, None
+
+    chat = update.effective_chat
     for entity in (msg.entities or [] if msg else []):
-        if entity.type == MessageEntity.MENTION:
-            username=(msg.parse_entity(entity) or "").lstrip("@").lower()
-            if username:
-                with conn() as c:
-                    row=c.execute("SELECT user_id,display_name FROM group_usernames WHERE chat_id=? AND username=?",(update.effective_chat.id,username)).fetchone()
-                if row:
-                    try:
-                        user_obj=await ctx.bot.get_chat(row["user_id"])
-                        return user_obj, None
-                    except Exception:
-                        return None, "Username record mil gaya, lekin Telegram user details abhi fetch nahi kar paaya."
-                return None, f"@{username} ki user ID abhi known nahi hai. Uske message par reply karke /ban use karo."
-    if args:
-        raw=args[0].strip()
-        if raw.isdigit():
-            try:
-                user_obj=await ctx.bot.get_chat(int(raw))
-                return user_obj, None
-            except Exception:
-                return None, "Is user ID ko Telegram se verify nahi kar paaya."
-        username=username_from_args(args)
-        if username:
-            with conn() as c:
-                row=c.execute("SELECT user_id FROM group_usernames WHERE chat_id=? AND username=?",(update.effective_chat.id,username)).fetchone()
-            if row:
-                try:
-                    return await ctx.bot.get_chat(row["user_id"]), None
-                except Exception:
-                    return None, f"@{username} ki details fetch nahi ho paayi. User ke message par reply karke try karo."
-            return None, f"@{username} abhi group ke known users mein nahi hai. Uske message par reply karke /ban use karo."
-    return None, "Kisi member ke message par reply karo, clickable mention select karo, ya known @username / user ID do."
+        if entity.type != MessageEntity.MENTION:
+            continue
+        username = (msg.parse_entity(entity) or "").lstrip("@").lower()
+        if not username:
+            continue
+        if not chat or not is_group_chat(chat):
+            return None, "Usernames can only be resolved from a group message."
+        with conn() as c:
+            row = c.execute(
+                "SELECT user_id FROM group_usernames WHERE chat_id=? AND username=?",
+                (chat.id, username),
+            ).fetchone()
+        if not row:
+            return None, f"@{username} is not in the group's known-user list. Reply to that member's message instead."
+        try:
+            return await ctx.bot.get_chat(row["user_id"]), None
+        except Exception as exc:
+            log.warning("Could not resolve cached group username @%s: %s", username, type(exc).__name__)
+            return None, telegram_error_message(exc, "retrieve that member's Telegram profile")
+
+    kind, value, error = parse_target_argument(args)
+    if error == "missing":
+        return None, "Reply to a member, select a clickable mention, or provide a known @username or Telegram user ID."
+    if error == "invalid":
+        return None, "The target is invalid. Provide a valid @username or positive Telegram user ID."
+
+    if kind == "id":
+        try:
+            return await ctx.bot.get_chat(value), None
+        except Exception as exc:
+            log.warning("Could not resolve moderation target ID %s: %s", value, type(exc).__name__)
+            return None, telegram_error_message(exc, "verify that Telegram user ID")
+
+    if kind == "username":
+        if not chat or not is_group_chat(chat):
+            return None, "Username lookup is available only in groups. Reply to the member's message instead."
+        with conn() as c:
+            row = c.execute(
+                "SELECT user_id FROM group_usernames WHERE chat_id=? AND username=?",
+                (chat.id, value),
+            ).fetchone()
+        if not row:
+            return None, f"@{value} is not in the group's known-user list. Reply to that member's message instead."
+        try:
+            return await ctx.bot.get_chat(row["user_id"]), None
+        except Exception as exc:
+            log.warning("Could not resolve known username @%s: %s", value, type(exc).__name__)
+            return None, telegram_error_message(exc, "retrieve that member's Telegram profile")
+
+    return None, "The target could not be resolved. Reply to the member's message or provide a valid target."
 
 async def remember_group_user(update, ctx):
     msg=update.effective_message
@@ -1807,15 +1830,15 @@ async def admin_list(update, ctx):
     if update.effective_chat.type not in ("group","supergroup"):
         return await update.message.reply_text(small_caps_html("Yeh command group mein use karo."))
     try: admins=await ctx.bot.get_chat_administrators(update.effective_chat.id)
-    except Exception: return await update.message.reply_text(small_caps_html("Unable to retrieve the administrator list."))
+    except Exception: return await update.message.reply_text(small_caps_html("Unable to retrieve the group administrator list. Please try again shortly."))
     lines=[f"• {mention(a.user)}"+(" 👑" if a.status=="creator" else "") for a in admins]
-    await update.message.reply_text(small_caps_html("🛡️ <b>Group admins</b>\n"+"\n".join(lines)),parse_mode="HTML")
+    await update.message.reply_text(small_caps_html("🛡️ <b>Group administrators</b>\n"+"\n".join(lines)),parse_mode="HTML")
 
 async def report_admins(update, ctx):
     msg=update.message; reported=target(update)
     if update.effective_chat.type not in ("group","supergroup"):
-        return await msg.reply_text(small_caps_html("Report command group mein use karo."))
-    if not reported: return await msg.reply_text(small_caps_html("Jis user ko report karna hai, uske message par reply karke /report likho."))
+        return await msg.reply_text(small_caps_html("Use this command in a group."))
+    if not reported: return await msg.reply_text(small_caps_html("Reply to the member you want to report, then use /report."))
     try: admins=await ctx.bot.get_chat_administrators(update.effective_chat.id)
     except Exception: return await msg.reply_text(small_caps_html("Unable to retrieve the administrator list."))
     reporter=mention(update.effective_user); subject=mention(reported)
@@ -1828,7 +1851,7 @@ async def report_admins(update, ctx):
                 parse_mode="HTML",disable_notification=True)
             sent+=1
         except Exception: pass
-    await msg.reply_text(small_caps_html("✅ Report admins ko privately forward kar diya." if sent else "Admins ko private message nahi pahunch saka. Unhe pehle bot ko start karna pad sakta hai."))
+    await msg.reply_text(small_caps_html("The report was sent privately to the group administrators." if sent else "The report could not be delivered privately. Administrators may need to start Disha in a private chat first."))
 
 
 
@@ -1845,19 +1868,19 @@ def group_state(chat_id, key, value=None, write=False):
 
 async def group_admin(update, ctx, require_bot_admin=False):
     chat=update.effective_chat; msg=update.effective_message
-    if not chat or chat.type not in ("group","supergroup"):
+    if not is_group_chat(chat):
         if msg: await msg.reply_text(small_caps_html("⛔ <b>GROUP ONLY</b>\nThis command can only be used in groups."))
         return False
     try:
         is_bot_owner=update.effective_user.id in OWNER_IDS
         if not is_bot_owner:
             member=await ctx.bot.get_chat_member(chat.id,update.effective_user.id)
-            if member.status not in ("administrator","creator"):
+            if not is_admin_status(member.status):
                 await msg.reply_text(small_caps_html("⛔ <b>ACCESS DENIED</b>\nThis command is restricted to group administrators."),parse_mode="HTML")
                 return False
         if require_bot_admin:
             bot_member=await ctx.bot.get_chat_member(chat.id,ctx.bot.id)
-            if bot_member.status!="administrator":
+            if not is_admin_status(bot_member.status):
                 await msg.reply_text(small_caps_html("⛔ <b>BOT PERMISSION REQUIRED</b>\nDisha must be a group administrator."),parse_mode="HTML")
                 return False
     except Exception:
@@ -1870,12 +1893,12 @@ def replied_user(update):
     return m.reply_to_message.from_user if m and m.reply_to_message else None
 
 PROTECTED_MODERATION_REPLIES = {
-    "ban": "𝐏𝐀𝐏𝐀 𝐊𝐎 𝐁𝐀𝐍 𝐊𝐀𝐑𝐄𝐆𝐀? 𝐂𝐇𝐀𝐋 𝐇𝐀𝐓𝐓!",
-    "kick": "𝐊𝐈𝐂𝐊 𝐊𝐀𝐑𝐄𝐆𝐀? 𝐀𝐁 𝐈𝐓𝐍𝐀 𝐁𝐀𝐃𝐀 𝐇𝐎 𝐆𝐀𝐘𝐀 𝐓𝐔 𝐁𝐄𝐓𝐀?",
-    "unban": "𝐁𝐀𝐁𝐘 𝐘𝐎𝐔’𝐑𝐄 𝐂𝐔𝐓𝐄 👀",
-    "mute": "𝐏𝐀𝐏𝐀 𝐊𝐎 𝐌𝐔𝐓𝐄 𝐊𝐀𝐑𝐄𝐆𝐀? 𝐂𝐇𝐀𝐋 𝐇𝐀𝐓𝐓!",
+    "ban": "This account is protected and cannot be banned.",
+    "kick": "This account is protected and cannot be removed.",
+    "unban": "This account is protected from moderation actions.",
+    "mute": "This account is protected and cannot be muted.",
     "unmute": "𝐁𝐀𝐁𝐘 𝐘𝐎𝐔’𝐑𝐄 𝐂𝐔𝐓𝐄 👀",
-    "warn": "𝐖𝐀𝐑𝐍 𝐃𝐄𝐆𝐀? 𝐊𝐇𝐀𝐈𝐑, 𝐆 𝐁𝐇𝐈 𝐃𝐄 𝐃𝐄!",
+    "warn": "This account is protected and cannot receive warnings.",
 }
 
 def protected_moderation_reply(command):
