@@ -1175,9 +1175,7 @@ async def send_auto_number_games(bot, force=False):
             stats["skipped"] += 1
             continue
         secret=random.randint(100,999)
-        with conn() as c:
-            c.execute("INSERT INTO number_games(chat_id,secret,low,high,guesses_left,created_at) VALUES(?,?,?,?,?,?) ON CONFLICT(chat_id) DO UPDATE SET secret=excluded.secret,low=excluded.low,high=excluded.high,guesses_left=excluded.guesses_left,created_at=excluded.created_at",
-                      (chat_id,secret,100,999,12,now))
+        sent = None
         try:
             thumbnail=render_number_game_thumbnail()
             output=io.BytesIO()
@@ -1194,6 +1192,11 @@ async def send_auto_number_games(bot, force=False):
                 "<i>Replace 345 with your guess. Good luck!</i>"
             )
             sent = await bot.send_photo(chat_id,photo=output,caption=caption,parse_mode="HTML")
+            # Publish the round in storage only after Telegram confirms delivery.
+            # This preserves the previous active round if sending the new event fails.
+            with conn() as c:
+                c.execute("INSERT INTO number_games(chat_id,secret,low,high,guesses_left,created_at) VALUES(?,?,?,?,?,?) ON CONFLICT(chat_id) DO UPDATE SET secret=excluded.secret,low=excluded.low,high=excluded.high,guesses_left=excluded.guesses_left,created_at=excluded.created_at",
+                          (chat_id,secret,100,999,12,now))
             # Replace the previous event post only after the new post is delivered.
             # Keep the last announcement ID separately: number_games is deleted
             # when a round ends, but the old Telegram post must still be replaceable.
