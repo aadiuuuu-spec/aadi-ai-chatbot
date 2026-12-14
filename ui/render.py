@@ -379,7 +379,7 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
     if len(lines) > max_lines:
         lines = lines[:max_lines]
         last = lines[-1]
-        while last and sum(_measure_cluster(c, font_size, cache) for c in _clusters(last + "…")) > 420:
+        while last and _line_width(_clusters(last + "…"), font_size, cache) > 420:
             last = last[:-1]
         lines[-1] = last.rstrip() + "…"
 
@@ -387,7 +387,7 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
     body_y = y + max(0, (available_h - block_height) // 2)
     emoji_layer = canvas
     for line in lines:
-        line_width = sum(_measure_cluster(c, font_size, cache) for c in _clusters(line))
+        line_width = _line_width(_clusters(line), font_size, cache)
         line_x = max(46, (512 - line_width) / 2)
         _draw_rich_line(draw, (line_x, body_y + 3), line, font_size,
                         text_color or TEXT_PRIMARY, cache, emoji_layer)
