@@ -460,8 +460,8 @@ async def q_command(update, context):
         options = _parse_q_options(getattr(context, "args", None))
     except ValueError:
         return await msg.reply_text(
-            "Use /q [r] [colour|#RRGGBB] [p|i] [c] [anon].\n"
-            "Examples: /q pink, /q r pink, /q p, /q i, /q c, /q anon.\n"
+            "Use /q [r] [colour|#RRGGBB] [p|i] [c] [anon] [s0.5–s2].\n"
+            "Examples: /q pink, /q r pink, /q p, /q i, /q c, /q anon, /q s1.5.\n"
             "Colours: " + ", ".join(sorted(set(COLORS))) + "."
         )
     replied = getattr(msg, "reply_to_message", None)
