@@ -222,7 +222,7 @@ def test_quote_sticker_truncates_long_text_with_ellipsis():
 
 
 
-def test_registers_all_eight_sticker_studio_commands():
+def test_registers_only_core_quote_and_pack_commands():
     class FakeApplication:
         def __init__(self):
             self.handlers = []
@@ -233,11 +233,7 @@ def test_registers_all_eight_sticker_studio_commands():
     app = FakeApplication()
     register_sticker_studio_handlers(app)
     commands = {name for handler in app.handlers for name in getattr(handler, "commands", [])}
-    assert commands == {
-        "q", "sticker", "kang", "own", "addsticker", "qs", "pack", "delsticker", "qd",
-        "stickerhelp", "qcolor", "qemoji", "qb", "qrate", "qtop", "qrand", "qfind",
-        "privacy", "hidden",
-    }
+    assert commands == {"q", "own", "pack", "delsticker", "privacy", "hidden"}
 
 
 def test_private_stickerpack_deep_link_is_scoped_to_private_chat():
@@ -247,47 +243,28 @@ def test_private_stickerpack_deep_link_is_scoped_to_private_chat():
     assert is_private_stickerpack_start([], "private") is False
 
 
-def test_q_command_combines_cached_messages_and_reply_context(monkeypatch):
+def test_q_command_r_blue_uses_reply_preview_and_blue_background(monkeypatch):
     from types import SimpleNamespace
     import sticker_studio
 
     captured = {}
 
-    class Cursor:
-        def fetchall(self):
-            return [
-                {"user_id": 12, "sender_name": "Middle", "content": "Second cached line"},
-                {"user_id": 11, "sender_name": "Earlier", "content": "First cached line"},
-            ]
-
-    class Connection:
-        def __enter__(self): return self
-        def __exit__(self, *args): return False
-        def execute(self, sql, params=()):
-            assert "quote_message_cache" in sql
-            assert params == (-1001, 50, 2)
-            return Cursor()
-
     class FakeMessage:
-        message_id = 51
         reply_to_message = SimpleNamespace(
-            message_id=50, text="Target message", caption=None, photo=None,
-            sticker=None, video=None, animation=None, sender_chat=None,
+            message_id=50, text="Hello", caption=None, photo=None, video=None,
+            animation=None, sticker=None, voice=None, audio=None, document=None,
+            location=None, venue=None, contact=None, poll=None, sender_chat=None,
             from_user=SimpleNamespace(id=77, full_name="Target", username="target"),
+            forward_origin=None,
             reply_to_message=SimpleNamespace(
                 text="Parent context", caption=None, photo=None,
                 from_user=SimpleNamespace(full_name="Parent"),
             ),
         )
-
         def __init__(self): self.responses = []
         async def reply_text(self, text, **kwargs): self.responses.append(text)
         async def reply_sticker(self, data, **kwargs):
-            return SimpleNamespace(
-                sticker=SimpleNamespace(file_id="sticker-file"),
-                edit_reply_markup=self._edit_reply_markup,
-            )
-        async def _edit_reply_markup(self, **kwargs): return None
+            return SimpleNamespace(sticker=SimpleNamespace(file_id="sticker-file"))
 
     async def fake_render(context, target, **kwargs):
         captured.update(kwargs)
@@ -295,27 +272,19 @@ def test_q_command_combines_cached_messages_and_reply_context(monkeypatch):
         return b"fake-webp"
 
     monkeypatch.setattr(sticker_studio, "_make_quote_sticker", fake_render)
-    monkeypatch.setattr(sticker_studio, "_setting", lambda *args: "off" if args[2] in {"hidden", "rating"} else "💬")
-    monkeypatch.setattr(sticker_studio, "_privacy_hidden", lambda *args: False)
-    monkeypatch.setattr(sticker_studio, "_save_quote", lambda *args: None)
-
+    monkeypatch.setattr(sticker_studio, "_setting", lambda *args: "off")
     msg = FakeMessage()
-    user = SimpleNamespace(id=42, full_name="Requester", first_name="Requester")
+    user = SimpleNamespace(id=42, full_name="Requester")
     update = SimpleNamespace(
         effective_message=msg, effective_user=user,
         effective_chat=SimpleNamespace(id=-1001, type="supergroup"),
     )
-    context = SimpleNamespace(
-        args=["3", "r"], bot=SimpleNamespace(),
-        application=SimpleNamespace(bot_data={"db_conn": lambda: Connection()}),
-    )
+    context = SimpleNamespace(args=["r", "blue"], application=SimpleNamespace(bot_data={}))
     asyncio.run(sticker_studio.q_command(update, context))
-    assert captured["plain_text"] == (
-        "Earlier: First cached line\nMiddle: Second cached line\nTarget: Target message"
-    )
     assert captured["include_reply_preview"] is True
-    assert captured["sender_name_override"] == "Conversation · 3 messages"
+    assert captured["bubble_color"] == tuple(COLORS["blue"]) + (255,)
     assert msg.responses[-1].startswith("Quote sticker ready")
+
 
 
 def test_named_q_colour_is_background_not_text_colour():
@@ -326,42 +295,20 @@ def test_named_q_colour_is_background_not_text_colour():
     assert gradient is False
 
 
-def test_q_command_accepts_hindi_text_and_returns_sticker():
+def test_q_command_requires_a_replied_message():
     from types import SimpleNamespace
 
     class FakeMessage:
         reply_to_message = None
-        message_id = 7
-
-        def __init__(self):
-            self.responses = []
-
         async def reply_text(self, text, **kwargs):
-            self.responses.append((text, kwargs))
-
-        async def reply_sticker(self, sticker, **kwargs):
-            return SimpleNamespace(
-                sticker=SimpleNamespace(file_id="test-sticker-file"),
-                edit_reply_markup=self._edit_reply_markup,
-            )
-
-        async def _edit_reply_markup(self, **kwargs):
-            return None
-
-    class FakeBot:
-        async def get_user_profile_photos(self, user_id, limit):
-            return SimpleNamespace(total_count=0, photos=[])
+            self.response = text
 
     msg = FakeMessage()
-    user = SimpleNamespace(id=42, full_name="Test User", first_name="Test")
     update = SimpleNamespace(
-        effective_message=msg, effective_user=user,
+        effective_message=msg,
+        effective_user=SimpleNamespace(id=42, full_name="Test User"),
         effective_chat=SimpleNamespace(id=123, type="private"),
     )
-    context = SimpleNamespace(
-        args=["नमस्ते"], bot=FakeBot(),
-        application=SimpleNamespace(bot_data={}),
-    )
+    context = SimpleNamespace(args=[])
     asyncio.run(q_command(update, context))
-    assert msg.responses
-    assert "Quote sticker ready" in msg.responses[-1][0]
+    assert "Reply to a text, photo, video or GIF" in msg.response
