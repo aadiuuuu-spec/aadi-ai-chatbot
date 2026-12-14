@@ -286,7 +286,7 @@ def test_q_command_r_blue_uses_reply_preview_and_blue_background(monkeypatch):
     asyncio.run(sticker_studio.q_command(update, context))
     assert captured["include_reply_preview"] is True
     assert captured["bubble_color"] == tuple(COLORS["blue"]) + (255,)
-    assert msg.responses[-1].startswith("Quote sticker ready")
+    assert msg.responses == []
 
 
 

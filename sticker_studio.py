@@ -582,3 +582,8 @@ def register_sticker_studio_handlers(application):
     for name, callback in handlers.items():
         application.add_handler(CommandHandler(name, callback))
     application.add_handler(CallbackQueryHandler(sticker_menu_callback, pattern=r"^sticker:"))
+
+
+def is_private_stickerpack_start(args, chat_type):
+    """Recognize only the private-chat deep link used for first-time pack setup."""
+    return bool(args and args[0] == "stickerpack" and chat_type == "private")
