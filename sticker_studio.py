@@ -63,22 +63,37 @@ def _wrap(draw, text, font, max_width):
     return lines
 
 
+def _color_value(token):
+    value = (token or "").strip().lower()
+    if value in COLORS:
+        return COLORS[value]
+    if re.fullmatch(r"#?[0-9a-f]{6}", value):
+        value = value.lstrip("#")
+        return tuple(int(value[index:index + 2], 16) for index in (0, 2, 4))
+    return None
+
+
+def _is_color_token(token):
+    return _color_value(token) is not None
+
+
 def _color_args(args):
     tokens = list(args or [])
-    rounded = bool(tokens and tokens[0].lower() == "r")
+    rounded = bool(tokens and tokens[0].lower() == "round")
     if rounded: tokens.pop(0)
     gradient = bool(tokens and tokens[0].lower() == "gradient")
     if gradient:
         tokens.pop(0)
         colors = []
         if tokens:
-            names = [part.lower() for part in tokens[0].split(",") if part]
-            if names and all(name in COLORS for name in names):
-                colors = [COLORS[name] for name in names[:5]]
+            values = [part for part in tokens[0].split(",") if part]
+            parsed = [_color_value(value) for value in values]
+            if values and all(parsed):
+                colors = parsed[:5]
                 tokens.pop(0)
         return colors or DEFAULT_COLORS, rounded, " ".join(tokens).strip(" ,"), True
-    if tokens and tokens[0].lower() in COLORS:
-        return [COLORS[tokens[0].lower()]], rounded, " ".join(tokens[1:]).strip(" ,"), False
+    if tokens and _is_color_token(tokens[0]):
+        return [_color_value(tokens[0])], rounded, " ".join(tokens[1:]).strip(" ,"), False
     return None, rounded, " ".join(tokens).strip(), False
 
 
@@ -437,7 +452,7 @@ async def q_command(update, context):
     if (include_reply or message_count > 1) and not replied:
         return await msg.reply_text("Pehle jis message se quote banana hai us par reply karo, phir /q r ya /q 3 bhejo.")
 
-    explicit_text_color = bool(content_tokens and content_tokens[0].lower() in COLORS)
+    explicit_text_color = bool(content_tokens and _is_color_token(content_tokens[0]))
     colors, rounded, text, gradient = _color_args(content_tokens)
     if not colors:
         colors = [COLORS.get(_setting(context, chat.id, "color", "black"), COLORS["black"])]
