@@ -557,22 +557,143 @@ async def remove_sticker(update,ctx):
 
 def menu():
     return InlineKeyboardMarkup([
-        [InlineKeyboardButton("ʜᴏᴡ ᴛᴏ ᴜsᴇ",callback_data="how",style="primary"),InlineKeyboardButton("ғᴇᴀᴛᴜʀᴇs",callback_data="hot",style="primary")],
-        [InlineKeyboardButton("ᴀᴄᴛɪᴏɴs",callback_data="actions",style="primary"),InlineKeyboardButton("ᴇᴄᴏɴᴏᴍʏ",callback_data="eco",style="primary")],
-        [InlineKeyboardButton("ᴘᴜᴢᴢʟᴇs",callback_data="puz",style="primary"),InlineKeyboardButton("ɢᴀᴍᴇs",callback_data="games",style="primary")],
-        [InlineKeyboardButton("ᴘʀᴏғɪʟᴇ",callback_data="profile",style="primary"),InlineKeyboardButton("ᴄᴏᴍᴍᴀɴᴅs",callback_data="commands",style="primary")],
-        [InlineKeyboardButton("sᴜᴘᴘᴏʀᴛ",url="https://t.me/+xbOwGbcZA-AwZDkx",style="danger"),InlineKeyboardButton("ᴅᴇᴠᴇʟᴏᴘᴇʀ",url="https://t.me/Chocopie_paglu",style="danger")]])
+        [InlineKeyboardButton("🤖 ᴀɪ & ʙᴀsɪᴄ",callback_data="menu_ai",style="primary"),
+         InlineKeyboardButton("💞 sᴏᴄɪᴀʟ ᴀᴄᴛɪᴏɴs",callback_data="menu_social",style="primary")],
+        [InlineKeyboardButton("🎨 sᴛɪᴄᴋᴇʀ sᴛᴜᴅɪᴏ",callback_data="menu_stickers",style="primary"),
+         InlineKeyboardButton("👥 ғʀɪᴇɴᴅs & ᴛᴀɢs",callback_data="menu_friends",style="primary")],
+        [InlineKeyboardButton("👤 ᴘʀᴏғɪʟᴇ & ᴘʀᴏɢʀᴇss",callback_data="menu_profile",style="primary"),
+         InlineKeyboardButton("💰 ᴇᴄᴏɴᴏᴍʏ",callback_data="menu_economy",style="primary")],
+        [InlineKeyboardButton("🧩 ɢᴀᴍᴇs & ᴘᴜᴢᴢʟᴇs",callback_data="menu_games",style="primary"),
+         InlineKeyboardButton("🛡️ ɢʀᴏᴜᴘ ᴀᴅᴍɪɴ",callback_data="menu_admin",style="primary")],
+        [InlineKeyboardButton("📚 ᴀʟʟ ᴄᴏᴍᴍᴀɴᴅs",callback_data="menu_all",style="primary"),
+         InlineKeyboardButton("❔ ǫᴜɪᴄᴋ ɢᴜɪᴅᴇ",callback_data="menu_how",style="primary")],
+        [InlineKeyboardButton("sᴜᴘᴘᴏʀᴛ",url="https://t.me/+xbOwGbcZA-AwZDkx",style="danger"),
+         InlineKeyboardButton("ᴅᴇᴠᴇʟᴏᴘᴇʀ",url="https://t.me/Chocopie_paglu",style="danger")]
+    ])
 
-HOT=("🔷 <b>SAM — FEATURE OVERVIEW</b>\n\n"
-     "<b>1. AI Conversation</b>\nChat naturally with Sam in private. In groups, mention <b>Sam</b>, use the bot username, or reply to one of her messages.\n\n"
-     "<b>2. Social Actions &amp; Stickers</b>\nUse reactions such as /hug, /love, /laugh and /wow. Reply to a member to direct an action at them. Sam can also respond to sticker messages.\n\n"
-     "<b>3. Friends &amp; Tags</b>\nSave members with /addf, organise them using tags, mention selected friends with /tag or /t, and manage them with /ctag, /delf, /allf and /friend.\n\n"
-     "<b>4. Virtual Economy</b>\nEarn coins with /daily and /work, check /bal, transfer coins with /give, and use the game features /rob and /protect.\n\n"
-     "<b>5. Progress &amp; Rankings</b>\nEarn XP through activity, increase your level, maintain a daily streak, and compare progress using /rank, /level, /xp, /streak, /leaderboard and /top.\n\n"
-     "<b>6. Games &amp; Puzzles</b>\nTry /puzzle or challenge a group member with /tictactoe.\n\n"
-     "<b>7. Image Recognition</b>\nUse /waifu with an image or reply to an image to identify a fictional character and its anime, manga or game series. Recognizes fanart, 3D renders and alternate outfits; results may be uncertain.\n\n"
-     "<b>8. Group Utilities</b>\nCheck administrators with /admin or /admins and send a report to admins with /report.\n\n"
-     "<blockquote>Important: Coins, robbery, elimination, revival and protection are virtual game mechanics. They do not affect real accounts or people.</blockquote>")
+MENU_PAGES = {
+    "menu_ai": (
+        "🤖 <b>AI & BASIC COMMANDS</b>\n\n"
+        "/start — Open the welcome screen and feature menu.\n"
+        "/help — Open the complete command guide.\n"
+        "/about or /info — Read what Sam can do.\n"
+        "/ping — Check whether the bot is responding.\n"
+        "/developer — Show the developer contact.\n"
+        "/google query — Create a Google search link for your query.\n"
+        "/d — Delete the message you replied to (where permissions allow).\n\n"
+        "<b>Chat:</b> In private chat, send a normal message. In groups, mention Sam or reply to one of Sam's messages."
+    ),
+    "menu_social": (
+        "💞 <b>SOCIAL ACTIONS</b>\n\n"
+        "Send a playful reaction command. Reply to a member's message to target that person; without a reply, the action is sent as a general reaction.\n\n"
+        + " · ".join("/" + x for x in ACTIONS) +
+        "\n\n<b>Custom action stickers:</b>\n"
+        "Use /addNAME while replying to a sticker to add it to that action. Use /removeNAME while replying to a sticker to remove it. Example: /addhug or /removehug. Use /removeNAME all only if you intend to clear that action's saved stickers."
+    ),
+    "menu_stickers": (
+        "🎨 <b>STICKER STUDIO</b>\n\n"
+        "/q text — Create a text quote sticker.\n"
+        "/q pink text — Choose a colour style.\n"
+        "/q r — Quote the message you replied to, including its sender.\n"
+        "/q r pink — Quote a replied message with a colour style.\n"
+        "/sticker — Reply to a photo and convert it to a static sticker.\n"
+        "/own — Reply to a sticker to manually save it to your personal pack.\n"
+        "/pack — Get your personal sticker-pack link.\n"
+        "/delsticker — Remove a saved sticker where supported.\n"
+        "/stickerhelp — Open sticker examples and usage tips.\n\n"
+        "<blockquote>Tip: /q creates a preview only. It does not automatically save the sticker. Use /own when you want to save a sticker.</blockquote>"
+    ),
+    "menu_friends": (
+        "👥 <b>FRIENDS & TAGS</b>\n\n"
+        "/addf tag — Save the replied-to member under a tag.\n"
+        "/tag tag or /t tag — Mention friends saved under that tag.\n"
+        "/ctag old new — Rename a saved friend tag.\n"
+        "/delf tag — Remove a saved friend entry.\n"
+        "/allf — List your saved friends and tags.\n"
+        "/friend — Count your saved friends.\n"
+        "/friends — Show detailed friend-system help.\n"
+        "/setemoji emoji — Set the emoji used for your friend tag.\n\n"
+        "<blockquote>Reply to the member's message when a command asks you to save or manage a person. Use /friends for exact argument examples.</blockquote>"
+    ),
+    "menu_profile": (
+        "👤 <b>PROFILE & PROGRESS</b>\n\n"
+        "/profile — Show your coins, level, XP, streak and game stats.\n"
+        "/bal — Check your current coin balance.\n"
+        "/level — View your current level and XP progress.\n"
+        "/xp — View your experience points.\n"
+        "/rank — Show your personal rank.\n"
+        "/streak — Check your daily activity streak.\n"
+        "/leaderboard — View the activity leaderboard.\n"
+        "/top — View the coin leaderboard.\n\n"
+        "<blockquote>Activity and rewards are tracked by the bot. Progress can vary by group and feature.</blockquote>"
+    ),
+    "menu_economy": (
+        "💰 <b>VIRTUAL COINS</b>\n\n"
+        "/daily — Claim the daily coin reward (cooldown applies).\n"
+        "/work — Earn coins from a work task (cooldown applies).\n"
+        "/bal — Check your balance.\n"
+        "/give amount — Reply to a member and transfer the chosen amount.\n"
+        "/top — See the coin leaderboard.\n"
+        "/rob — Run the bot's fictional coin challenge against a replied-to member.\n"
+        "/protect — Check or activate the in-game protection mechanic.\n\n"
+        "<blockquote>Coins are in-bot points only. They have no cash value and cannot be withdrawn or purchased here.</blockquote>"
+    ),
+    "menu_games": (
+        "🧩 <b>GAMES & PUZZLES</b>\n\n"
+        "/puzzle — Get a puzzle and answer in the chat.\n"
+        "/tictactoe — Reply to another member to start Tic-Tac-Toe.\n"
+        "/couple — Generate a playful random pair from the group.\n"
+        "/g number — Submit a guess in the active number event.\n"
+        "/truth [en|hi] — Get a conversation question.\n"
+        "/dare [en|hi] — Get a safe, chat-only prompt.\n"
+        "/tr [en|hi] — Get a truth-or-dare style prompt.\n"
+        "/game — Show the quick group-game prompt.\n"
+        "/join — Join the current quick group game.\n"
+        "/endgame — End the active group game (admin use).\n"
+        "/kill and /revive — Legacy fictional game-stat commands; they do not describe or cause real-world harm."
+    ),
+    "menu_admin": (
+        "🛡️ <b>GROUP ADMIN & UTILITIES</b>\n\n"
+        "<b>Member moderation</b>\n"
+        "/kick · /ban · /unban — Remove, ban or unban a member.\n"
+        "/mute [minutes] · /unmute — Restrict or restore a member's messages.\n"
+        "/warn · /warnings · /resetwarns — Manage a member's warning count.\n"
+        "/promote · /demote — Change a member's admin permissions.\n\n"
+        "<b>Messages & rules</b>\n"
+        "/pin · /unpin — Manage pinned messages.\n"
+        "/purge — Reply to the earliest message to remove a recent range (up to 100).\n"
+        "/rules · /setrules text — View or update group rules.\n"
+        "/setwelcome text · /delsetwelcome — Configure or clear the custom welcome text.\n\n"
+        "<b>Filters & join requests</b>\n"
+        "/filters word response · /delfilters word · /filterlist — Manage keyword replies.\n"
+        "/addblacklist phrase · /removeblock phrase · /blocklist — Manage blocked phrases.\n"
+        "/approve user_id · /unapprove user_id — Approve or decline a join request.\n"
+        "/admin · /admins — List group administrators. /report — Contact the admins.\n\n"
+        "<blockquote>Most moderation/configuration commands require group-admin rights. Sam also needs the relevant Telegram permissions. Reply to a member or use @username / user ID where supported.</blockquote>"
+    ),
+    "menu_all": (
+        "📚 <b>COMMAND DIRECTORY</b>\n\n"
+        "<b>Core:</b> /start · /help · /about · /info · /developer · /ping · /commands · /google · /d\n"
+        "<b>Profile:</b> /profile · /bal · /level · /xp · /rank · /streak · /leaderboard · /top\n"
+        "<b>Economy:</b> /daily · /work · /give · /rob · /protect\n"
+        "<b>Games:</b> /g · /couple · /puzzle · /tictactoe · /kill · /revive · /truth · /dare · /tr · /game · /join · /endgame\n"
+        "<b>Friends:</b> /addf · /tag · /t · /ctag · /delf · /allf · /friend · /friends · /setemoji\n"
+        "<b>Group tools:</b> /admin · /admins · /report · /kick · /ban · /unban · /mute · /unmute · /warn · /warnings · /resetwarns · /promote · /demote · /pin · /unpin · /purge · /rules · /setrules · /filters · /delfilters · /filterlist · /addblacklist · /removeblock · /blocklist · /approve · /unapprove · /setwelcome · /delsetwelcome\n"
+        "<b>Stickers:</b> /q · /sticker · /own · /pack · /delsticker · /stickerhelp\n"
+        "<b>Media:</b> /waifu · /url\n"
+        "<b>Social:</b> " + " · ".join("/" + x for x in ACTIONS) +
+        "\n\nUse the category buttons for explanations and examples. Commands may be limited by chat type, permissions or reply context."
+    ),
+    "menu_how": (
+        "❔ <b>QUICK USAGE GUIDE</b>\n\n"
+        "1. Open /start to see the category menu.\n"
+        "2. Tap a category to read what each command does.\n"
+        "3. For reply-based commands, reply to the target member's message first.\n"
+        "4. For commands with arguments, type the value after the command (example: /give 25 while replying to a member).\n"
+        "5. If a moderation command fails, check both your admin role and Sam's required group permissions.\n\n"
+        "Use /help for the text command guide and /stickerhelp for sticker-specific examples."
+    )
+}
 
 async def start(update,ctx):
     try:
@@ -590,42 +711,61 @@ async def start(update,ctx):
         "<blockquote>sᴛᴀʀᴛ ᴀ ᴄᴏɴᴠᴇʀsᴀᴛɪᴏɴ ʙʏ sᴇɴᴅɪɴɢ ᴀ ᴍᴇssᴀɢᴇ, ᴏʀ ᴄʜᴏᴏsᴇ ᴀ sᴇᴄᴛɪᴏɴ ʙᴇʟᴏᴡ ᴛᴏ ᴇxᴘʟᴏʀᴇ ᴅɪsʜᴀ's ғᴇᴀᴛᴜʀᴇs.</blockquote>"),parse_mode=ParseMode.HTML,reply_markup=menu())
 
 async def buttons(update,ctx):
-    q=update.callback_query; await q.answer(); d=q.data; r=user(q.from_user)
-    pages={
-        "hot":HOT,
-        "how":"🔷 <b>HOW TO USE SAM</b>\n\n"
-              "<b>Private chat:</b> Send any normal message to start an AI conversation.\n"
-              "<b>Group chat:</b> Mention <b>Sam</b>, mention the bot username, or reply to Sam's message.\n"
-              "<b>Targeted actions:</b> Reply to a member's message and send an action such as /hug or /wow.\n"
-              "<b>Games:</b> Use /tictactoe for a board game or /couple to match two random group members.\n"
-              "<blockquote>Tip: Use /help for a quick command index and /friends for friend-management instructions.</blockquote>",
-        "actions":"🔷 <b>SOCIAL ACTIONS</b>\nUse these commands to send a reaction or sticker:\n\n"+" ".join("/"+x for x in ACTIONS)+"\n\n<blockquote>Reply to a member's message to direct an action at that person. Some actions also support a name after the command.</blockquote>",
-        "eco":"🔷 <b>VIRTUAL ECONOMY</b>\n/bal — view your coin balance\n/daily — claim a daily reward (24-hour cooldown)\n/work — earn coins (30-minute cooldown)\n/give amount — transfer coins by replying to a member\n/rob — attempt a virtual coin heist by replying to a member\n/protect — activate in-game protection\n/top — view the coin leaderboard\n\n<blockquote>All coins are in-bot points and have no cash value.</blockquote>",
-        "puz":"🔷 <b>PUZZLES</b>\n/puzzle — receive a puzzle and submit your answer in the chat.\n\n<blockquote>A correct answer awards virtual coins. Use /puzzle again to request another puzzle.</blockquote>",
-        "games":"🔷 <b>GAMES</b>\n/tictactoe — reply to another member's message to start a Tic-Tac-Toe match.\n/couple — randomly pair two group members with a playful compatibility score.\n/kill, /revive, /protect and /rob — virtual game mechanics.\n\n<blockquote>These commands are fictional gameplay only; they do not cause real-world harm.</blockquote>",
-        "profile":f"🔷 <b>YOUR PROFILE</b>\n👤 Name: <b>{html.escape(r['name'] or 'User')}</b>\n💰 Coins: <b>{r['coins']}</b>\n⭐ Level: <b>{r['level']}</b>\n✨ XP: <b>{r['xp']}</b>\n🔥 Daily streak: <b>{r['streak']}</b>\n💀 Game eliminations: <b>{r['kills']}</b>  ·  ☠️ Game losses: <b>{r['deaths']}</b>",
-        "commands":"🔷 <b>COMMAND DIRECTORY</b>\n\n<b>Core:</b> /start /help /about /profile\n<b>Progress:</b> /bal /level /xp /rank /streak /leaderboard\n<b>Economy:</b> /daily /work /give /rob /protect /top\n<b>Games:</b> /kill /revive /puzzle /tictactoe /couple\n<b>Image:</b> /waifu\n<b>Friends:</b> /addf /tag /t /ctag /delf /allf /friend /friends /setemoji\n<b>Group tools:</b> /admin /admins /report\n<b>Social actions:</b> "+" ".join("/"+x for x in ACTIONS)+"\n\n<blockquote>Some commands require a reply to another member. Use /friends for detailed friend commands.</blockquote>"}
+    q=update.callback_query
+    await q.answer()
+    d=q.data
     if d=="back":
-        return await q.edit_message_text(small_caps_html("🔷 <b>SAM | MAIN MENU</b>\nChoose a section to continue:"),parse_mode=ParseMode.HTML,reply_markup=menu())
-    await q.edit_message_text(small_caps_html(pages.get(d,"Sam is here!")),parse_mode=ParseMode.HTML,
-        reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("BACK TO MENU",callback_data="back",style="primary")]]))
+        return await q.edit_message_text(
+            small_caps_html("🔷 <b>ᴅɪsʜᴀ | ᴍᴀɪɴ ᴍᴇɴᴜ</b>\nChoose a category to explore:"),
+            parse_mode=ParseMode.HTML,
+            reply_markup=menu()
+        )
+    page=MENU_PAGES.get(d)
+    if not page:
+        return
+    await q.edit_message_text(
+        small_caps_html(page),
+        parse_mode=ParseMode.HTML,
+        reply_markup=InlineKeyboardMarkup([
+            [InlineKeyboardButton("⬅️ ʙᴀᴄᴋ ᴛᴏ ᴍᴇɴᴜ",callback_data="back",style="primary")]
+        ]),
+        disable_web_page_preview=True
+    )
 
 async def help_cmd(update, ctx):
     touch(update.effective_user)
     message = (
-        "<b>SAM — COMMAND GUIDE</b>\n\n"
-        "<b>General:</b> /start · /help · /about · /info · /developer · /ping · /commands\n"
-        "<b>Profile and progress:</b> /profile · /bal · /level · /xp · /rank · /streak · /leaderboard\n"
-        "<b>Economy:</b> /daily · /work · /give · /rob · /protect · /top\n"
-        "<b>Games and engagement:</b> /g · /couple · /puzzle · /tictactoe · /kill · /revive · /truth · /dare · /tr · /game · /join · /endgame\n"
-        "<b>Friends:</b> /addf · /tag · /t · /ctag · /delf · /allf · /friend · /friends · /setemoji\n"
-        "<b>Group administration:</b> /admin · /admins · /report · /kick · /ban · /unban · /mute · /unmute · /warn · /warnings · /resetwarns · /promote · /demote · /pin · /unpin · /purge · /rules · /setrules · /filters · /delfilters · /filterlist · /addblacklist · /removeblock · /blocklist · /approve · /unapprove · /setwelcome · /delsetwelcome\n"
-        "<b>Utilities and media:</b> /waifu · /url · /google · /d\n"
-        "<b>Sticker Studio:</b> /q · /sticker · /own · /pack · /delsticker · /stickerhelp\n"
-        "<b>Custom reactions:</b> " + " · ".join("/" + name for name in ACTIONS) + "\n\n"
-        "<b>Usage:</b> In private chat, send a message to chat with Sam. In groups, mention Sam or reply to one of her messages. Some group commands require administrator permissions. Use /stickerhelp for sticker examples."
+        "🔷 <b>DISHA — COMPLETE COMMAND GUIDE</b>\n\n"
+        "<b>AI & basic</b>\n"
+        "/start — Open the feature menu. /help — Show this guide.\n"
+        "/about or /info — About the bot. /ping — Check response. /developer — Developer contact.\n"
+        "/google query — Create a Google search link. /d — Delete the message you replied to.\n\n"
+        "<b>Profile & progress</b>\n"
+        "/profile — Full profile. /bal — Coin balance. /level and /xp — Progress. /rank — Rank. /streak — Daily streak. /leaderboard — Activity ranking. /top — Coin ranking.\n\n"
+        "<b>Economy</b>\n"
+        "/daily — Daily reward. /work — Earn coins. /give amount — Transfer coins by replying to a member. /rob — Fictional in-bot coin challenge. /protect — In-game protection.\n\n"
+        "<b>Games</b>\n"
+        "/g number — Guess in the active number event. /couple — Random group pairing. /puzzle — Get a puzzle. /tictactoe — Start a board game by replying to a member.\n"
+        "/truth [en|hi] · /dare [en|hi] · /tr [en|hi] — Chat-only prompts. /game — Quick game prompt. /join — Join. /endgame — End the active group game.\n"
+        "/kill and /revive are legacy fictional game-stat commands only.\n\n"
+        "<b>Friends & tags</b>\n"
+        "/addf tag · /tag tag · /t tag · /ctag old new · /delf tag · /allf · /friend · /friends · /setemoji emoji.\n"
+        "Use /friends for detailed friend-management instructions.\n\n"
+        "<b>Group administration</b>\n"
+        "/admin · /admins · /report · /kick · /ban · /unban · /mute · /unmute · /warn · /warnings · /resetwarns · /promote · /demote · /pin · /unpin · /purge.\n"
+        "/rules · /setrules text · /filters word response · /delfilters word · /filterlist · /addblacklist phrase · /removeblock phrase · /blocklist.\n"
+        "/approve user_id · /unapprove user_id · /setwelcome text · /delsetwelcome.\n"
+        "Most admin commands require admin permissions. Reply to a member or use @username / user ID when supported.\n\n"
+        "<b>Media & stickers</b>\n"
+        "/waifu — Identify a fictional character from an image. /url — Get a direct URL for a replied-to image.\n"
+        "/q text · /q pink text · /q r · /q r pink — Create text or replied-message quote stickers.\n"
+        "/sticker — Convert a replied photo. /own — Manually save a replied sticker. /pack — Open your pack. /delsticker — Remove a saved sticker. /stickerhelp — Examples.\n\n"
+        "<b>Social actions</b>\n" + " · ".join("/" + name for name in ACTIONS) +
+        "\n\n<b>Action sticker shortcuts</b>\n"
+        "Reply to a sticker with /addNAME to attach it to an action, or /removeNAME to remove it (example: /addhug, /removehug). These shortcuts are generated for each social action.\n\n"
+        "<blockquote>Reply-based commands need a replied-to message. Some commands only work in groups or require admin permissions. Use /start to open the interactive category guide.</blockquote>"
     )
-    await update.effective_message.reply_text(message, parse_mode=ParseMode.HTML)
+    await update.effective_message.reply_text(message, parse_mode=ParseMode.HTML, disable_web_page_preview=True)
 
 async def about(update,ctx):
     await update.message.reply_text(small_caps_html(
