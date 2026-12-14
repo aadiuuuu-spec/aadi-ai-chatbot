@@ -274,7 +274,7 @@ def test_number_guess_awards_winner_once_and_ends_round(monkeypatch):
 
     assert any(sql.startswith("DELETE FROM number_games") for sql, _ in db.calls)
     assert any("UPDATE users SET coins=coins+2400" in sql for sql, _ in db.calls)
-    assert "2,400 coins" in msg.sent[0][0]
+    assert "2,400" in msg.sent[0][0] and "ᴄᴏɪɴs" in msg.sent[0][0]
 
 
 def test_number_guess_rejects_non_ascii_or_malformed_input(monkeypatch):
