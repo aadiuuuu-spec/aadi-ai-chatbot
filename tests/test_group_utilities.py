@@ -49,7 +49,7 @@ def test_afk_saves_reason_for_group(monkeypatch):
     asyncio.run(bot.afk(update, ctx))
 
     assert any("INSERT INTO afk_status" in sql for sql, _ in db.calls)
-    assert "lunch" in msg.sent[0][0]
+    assert "ʟᴜɴᴄʜ" in msg.sent[0][0]
 
 
 def test_afk_is_group_only():
@@ -60,7 +60,7 @@ def test_afk_is_group_only():
         effective_user=SimpleNamespace(id=101, first_name="Member", full_name="Member"),
     )
     asyncio.run(bot.afk(update, SimpleNamespace(args=[])))
-    assert "group" in msg.sent[0][0].lower()
+    assert "ɢʀᴏᴜᴘ" in msg.sent[0][0]
 
 
 def test_back_clears_saved_afk_status(monkeypatch):
@@ -77,7 +77,7 @@ def test_back_clears_saved_afk_status(monkeypatch):
     asyncio.run(bot.back(update, SimpleNamespace(args=[])))
 
     assert any("DELETE FROM afk_status" in sql for sql, _ in db.calls)
-    assert "cleared" in msg.sent[0][0].lower()
+    assert "ᴄʟᴇᴀʀᴇᴅ" in msg.sent[0][0]
 
 
 def test_afk_notice_is_sent_for_replied_member_once_per_cooldown(monkeypatch):
