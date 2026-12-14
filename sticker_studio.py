@@ -1,13 +1,17 @@
 """Disha Sticker Studio: quick text stickers, photo conversion and personal packs."""
+import asyncio
 import io
 import re
 import logging
+import time
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 from telegram import (
     InputSticker, BotCommand, BotCommandScopeDefault,
     BotCommandScopeAllPrivateChats, BotCommandScopeAllGroupChats,
 )
 from telegram.ext import CommandHandler
+from telegram.error import NetworkError, RetryAfter, TimedOut
+from ui.render import render_quote_sticker as render_quote_card
 
 log = logging.getLogger("disha.stickers")
 
@@ -251,127 +255,129 @@ def render_quote_sticker(text, sender_name, avatar_bytes=None):
     return output.getvalue()
 
 
-async def _make_quote_sticker(context, replied):
-    sender = replied.from_user
-    sender_name = getattr(sender, "full_name", None) if sender else None
-    if not sender_name and replied.sender_chat:
-        sender_name = replied.sender_chat.title
-    sender_name = sender_name or "Telegram User"
-
-    quote_text = replied.text or replied.caption or ""
-    if not quote_text:
-        if replied.sticker:
-            quote_text = "Sent a sticker"
-        elif replied.photo:
-            quote_text = replied.caption or "Shared a photo"
-        elif replied.video or replied.animation:
-            quote_text = replied.caption or "Shared a video"
-        elif replied.voice or replied.audio:
-            quote_text = "Shared a voice message"
-        else:
-            quote_text = "Shared a message"
-
-    avatar_bytes = None
-    if sender:
+async def _telegram_file_bytes(context, file_id):
+    for attempt in range(2):
         try:
-            photos = await context.bot.get_user_profile_photos(user_id=sender.id, limit=1)
-            if photos.total_count and photos.photos:
-                avatar_file = await context.bot.get_file(photos.photos[0][-1].file_id)
-                avatar_bytes = bytes(await avatar_file.download_as_bytearray())
-        except Exception:
-            log.info("Could not retrieve quote profile photo; using initials fallback", exc_info=True)
-    return render_quote_sticker(quote_text, sender_name, avatar_bytes)
+            tg_file = await context.bot.get_file(file_id)
+            return bytes(await tg_file.download_as_bytearray())
+        except (TimedOut, NetworkError, RetryAfter) as exc:
+            if attempt:
+                log.exception("Telegram quote media download failed for %s", file_id)
+                raise
+            await asyncio.sleep(min(max(float(getattr(exc, "retry_after", 0.4)), 0.2), 2.0))
+
+
+async def _quote_avatar_bytes(context, sender):
+    if not sender:
+        return None
+    cache = context.bot_data.setdefault("quote_avatar_cache", {})
+    key = f"user:{sender.id}"
+    cached = cache.get(key)
+    if cached and time.time() - cached[0] < 3600:
+        return cached[1]
+    try:
+        photos = await context.bot.get_user_profile_photos(user_id=sender.id, limit=1)
+        if not photos.total_count or not photos.photos:
+            return None
+        data = await _telegram_file_bytes(context, photos.photos[0][-1].file_id)
+        if data:
+            if len(cache) >= 256:
+                cache.pop(next(iter(cache)))
+            cache[key] = (time.time(), data)
+        return data
+    except Exception:
+        log.warning("Quote avatar unavailable; initials fallback will be used", exc_info=True)
+        return None
+
+
+def _parse_q_args(args):
+    """Accept /q, /q blue, /q r and /q r blue only."""
+    if isinstance(args, str):
+        tokens = args.strip().split()
+    else:
+        tokens = [part for value in (args or []) for part in str(value).strip().split()]
+    tokens = [token.lower() for token in tokens if token.strip()]
+    include_reply = "r" in tokens
+    if include_reply:
+        tokens.remove("r")
+    if len(tokens) > 1 or (tokens and tokens[0] != "blue"):
+        raise ValueError("Unsupported Q options")
+    color = tuple(COLORS["blue"]) + (255,) if tokens else None
+    return include_reply, color
+
+
+async def _make_quote_sticker(context, replied, include_reply_preview=False, bubble_color=None):
+    sender = getattr(replied, "from_user", None)
+    sender_name = getattr(sender, "full_name", None) or "Telegram User"
+
+    # Photo: only original image bytes. Caption and sender are never rendered.
+    photo = getattr(replied, "photo", None)
+    animation = getattr(replied, "animation", None)
+    video = getattr(replied, "video", None)
+    video_note = getattr(replied, "video_note", None)
+    if photo:
+        raw = await _telegram_file_bytes(context, photo[-1].file_id)
+        return render_quote_card("", "", None, photo_bytes=raw, image_only=True)
+    if animation or video or video_note:
+        media = animation or video or video_note
+        thumb = getattr(media, "thumbnail", None) or getattr(media, "thumb", None)
+        if thumb:
+            raw = await _telegram_file_bytes(context, thumb.file_id)
+        elif animation:
+            raw = await _telegram_file_bytes(context, animation.file_id)
+        else:
+            raise ValueError("Telegram did not provide a preview frame for this video")
+        return render_quote_card("", "", None, photo_bytes=raw, image_only=True)
+
+    text = getattr(replied, "text", None) or ""
+    if not text:
+        if getattr(replied, "sticker", None): text = "Sent a sticker"
+        elif getattr(replied, "voice", None): text = "Shared a voice message"
+        elif getattr(replied, "audio", None): text = "Shared an audio file"
+        elif getattr(replied, "document", None): text = "Shared a file"
+        elif getattr(replied, "location", None) or getattr(replied, "venue", None): text = "Shared a location"
+        elif getattr(replied, "contact", None): text = "Shared a contact"
+        elif getattr(replied, "poll", None): text = "Shared a poll"
+        else: text = "Shared a message"
+
+    avatar = await _quote_avatar_bytes(context, sender)
+    preview = ""
+    parent = getattr(replied, "reply_to_message", None)
+    if include_reply_preview and parent:
+        parent_text = getattr(parent, "text", None) or getattr(parent, "caption", None)
+        preview = parent_text or ("Photo" if getattr(parent, "photo", None) else "Media message")
+        parent_sender = getattr(getattr(parent, "from_user", None), "full_name", None)
+        if parent_sender:
+            preview = f"{parent_sender}: {preview}"
+    return render_quote_card(text, sender_name, avatar,
+                              reply_preview=preview, bubble_color=bubble_color)
+
 
 async def q_command(update, context):
+    """Generate a quote sticker only; saving is exclusively handled by /own."""
     msg, user = update.effective_message, update.effective_user
     if not msg or not user:
         return
-
-    replied = msg.reply_to_message
-    args = context.args or []
-
-    # /q r is Baka-style quote mode: render the replied sender's avatar, name and message.
-    if args and args[0].lower() == "r":
-        if not replied:
-            return await msg.reply_text(
-                "💬 <b>QUOTE STICKER</b>\n"
-                "Jis user ka quote sticker banana hai, uske message par reply karke <code>/q r</code> bhejo.\n"
-                "Uska profile photo, name aur message ek rounded sticker mein aayega.",
-                parse_mode="HTML",
-            )
-        try:
-            data = await _make_quote_sticker(context, replied)
-            sent = await msg.reply_sticker(data, emoji="💬")
-            saved = await _save_to_personal_pack(context, user, sent.sticker)
-            if saved and saved.get("needs_start"):
-                await msg.reply_text("Sticker ban gaya! Pack save karne ke liye Disha PM mein /start bhejo, phir /own use karo.")
-            elif saved and saved.get("limit_reached"):
-                await msg.reply_text("Tumhara Static Pack Telegram ki 120-sticker limit tak pahunch gaya hai.")
-            elif saved:
-                await msg.reply_text(
-                    _pack_success_text(saved),
-                    disable_web_page_preview=True,
-                )
-            else:
-                await msg.reply_text(
-                    "Quote sticker ban gaya! Auto-save nahi ho paaya. Sticker par reply karke /own bhejo."
-                )
-        except Exception:
-            log.exception("Quote sticker generation failed")
-            await msg.reply_text("Quote sticker nahi ban paaya. Kisi user ke normal text message par reply karke try karo.")
-        return
-
-    colors, rounded, text = _color_args(args)
-    if replied and replied.photo and not text:
-        try:
-            data = await _photo_to_webp(context, replied.photo[-1], rounded)
-            sent = await msg.reply_sticker(data, emoji="✨")
-            saved = await _save_to_personal_pack(context, user, sent.sticker)
-            if saved and saved.get("needs_start"):
-                await msg.reply_text("Sticker ban gaya! Pack save karne ke liye Disha PM mein /start bhejo, phir /own use karo.")
-            elif saved:
-                await msg.reply_text(
-                    _pack_success_text(saved),
-                    disable_web_page_preview=True,
-                )
-            else:
-                await msg.reply_text("Sticker ban gaya! Auto-save fail hua. Is sticker par reply karke /own bhejo.")
-        except Exception:
-            log.exception("Reply-photo quick sticker failed")
-            await msg.reply_text("Photo sticker nahi ban paaya. Ek normal photo try karo.")
-        return
-
-    if not text and replied:
-        text = replied.text or replied.caption or ""
-    if not text:
+    replied = getattr(msg, "reply_to_message", None)
+    if not replied:
         return await msg.reply_text(
-            "🎨 <b>DISHA QUICK STICKERS</b>\n"
-            "<code>/q Hello</code> — gradient text sticker\n"
-            "<code>/q r</code> — replied user ka avatar + name + message quote sticker\n"
-            "<code>/q red Hello</code> — colour style\n"
-            "Photo par <code>/q</code> reply — photo sticker\n"
-            "Generated stickers automatically save to your Static pack.",
-            parse_mode="HTML",
+            "Reply to a text, photo, video or GIF with /q.\n"
+            "Use /q blue, /q r or /q r blue for options."
         )
     try:
-        data = render_text_sticker(text, colors, rounded)
-        sent = await msg.reply_sticker(data, emoji="✨")
-        saved = await _save_to_personal_pack(context, user, sent.sticker)
-        if saved and saved.get("needs_start"):
-            await msg.reply_text("Sticker ban gaya! Pack save karne ke liye Disha PM mein /start bhejo, phir /own use karo.")
-        elif saved and saved.get("limit_reached"):
-            await msg.reply_text("Tumhara Static Pack Telegram ki 120-sticker limit tak pahunch gaya hai.")
-        elif saved:
-            await msg.reply_text(
-                _pack_success_text(saved),
-                disable_web_page_preview=True,
-            )
-        else:
-            await msg.reply_text("Sticker ban gaya, lekin pack save nahi hua. Disha PM mein /start karke /own retry karo.")
+        include_reply, bubble_color = _parse_q_args(getattr(context, "args", None))
+        data = await _make_quote_sticker(context, replied,
+                                         include_reply_preview=include_reply,
+                                         bubble_color=bubble_color)
+        await msg.reply_sticker(data, emoji="💬")
+    except ValueError as exc:
+        if str(exc) == "Unsupported Q options":
+            return await msg.reply_text("Use only /q, /q blue, /q r or /q r blue.")
+        log.warning("Q media/render input rejected: %s", exc, exc_info=True)
+        await msg.reply_text("That photo or video frame could not be converted. Try another media message.")
     except Exception:
-        log.exception("Quick sticker generation failed")
-        await msg.reply_text("Sticker create nahi ho paaya. Thoda chhota text try karo.")
-
+        log.exception("Q sticker generation failed")
+        await msg.reply_text("Quote sticker could not be created. Try again.")
 
 
 async def _source_sticker(msg):
@@ -547,36 +553,30 @@ async def sticker_help(update, context):
 
 
 async def install_sticker_studio(application):
-    """Register handlers and publish a separate, discoverable Sticker Studio command box."""
+    """Install the quote and pack commands; /own is the only pack-save handler."""
     handlers = {
-        "q": q_command,
-        "sticker": sticker_command,
-        "kang": kang_command,
-        "own": kang_command,
-        "addsticker": kang_command,
-        "pack": pack_command,
-        "delsticker": delsticker_command,
+        "q": q_command, "sticker": sticker_command, "own": kang_command,
+        "pack": pack_command, "delsticker": delsticker_command,
         "stickerhelp": sticker_help,
     }
     for name, callback in handlers.items():
         application.add_handler(CommandHandler(name, callback))
     try:
         additions = [
-            BotCommand("q", "create a text sticker"),
+            BotCommand("q", "make a quote sticker from a replied message"),
             BotCommand("sticker", "convert a replied photo to a sticker"),
-            BotCommand("kang", "save a static sticker to your pack"),
-            BotCommand("own", "save replied sticker to your personal pack"),
-            BotCommand("addsticker", "add a static sticker to your pack"),
+            BotCommand("own", "save a replied sticker to your personal pack"),
             BotCommand("pack", "open your personal sticker pack"),
             BotCommand("delsticker", "remove a sticker from your pack"),
-            BotCommand("stickerhelp", "open the Sticker Studio help box"),
+            BotCommand("stickerhelp", "open Sticker Studio help"),
         ]
         for scope in (BotCommandScopeDefault(), BotCommandScopeAllPrivateChats(), BotCommandScopeAllGroupChats()):
             existing = await application.bot.get_my_commands(scope=scope)
-            known = {command.command for command in existing}
+            known = {item.command for item in existing}
+            cleaned = [item for item in existing if item.command not in {"kang", "addsticker", "qs"}]
             await application.bot.set_my_commands(
-                list(existing) + [item for item in additions if item.command not in known],
+                cleaned + [item for item in additions if item.command not in known],
                 scope=scope,
             )
     except Exception:
-        log.exception("Could not publish Sticker Studio commands")
+        log.warning("Could not publish Sticker Studio commands", exc_info=True)

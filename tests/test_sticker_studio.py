@@ -1,4 +1,11 @@
 from io import BytesIO
+import asyncio
+from types import SimpleNamespace
+import pytest
+import sticker_studio
+import ui.render as renderer
+from sticker_studio import _parse_q_args
+from ui.render import _clean_quote_text
 
 from PIL import Image, ImageDraw, ImageFont
 
@@ -98,3 +105,117 @@ def test_pack_confirmation_distinguishes_creation_from_addition():
     assert "2-3 mins" in created
     assert "4 stickers" in added
     assert "New Static pack" not in added
+
+    
+@pytest.mark.parametrize(
+    ("args", "reply_context", "blue"),
+    [([], False, False), (["blue"], False, True), (["r"], True, False),
+     (["r", "blue"], True, True), (["R", " BLUE "], True, True),
+     (["  r   blue  "], True, True)],
+)
+def test_q_parser_modes_case_and_spacing(args, reply_context, blue):
+    include_reply, color = _parse_q_args(args)
+    assert include_reply is reply_context
+    assert (color is not None) is blue
+
+
+def test_q_parser_rejects_unrelated_options():
+    with pytest.raises(ValueError):
+        _parse_q_args(["gradient", "red"])
+
+
+def test_stylized_latin_unicode_is_normalized():
+    assert _clean_quote_text("𝐀ᴅɪᴛʏᴀ") == "Aditya"
+    assert _clean_quote_text("𝐒ᴀɴᴊᴀɴᴀ") == "Sanjana"
+
+
+def test_unsupported_script_and_emoji_never_abort_quote(monkeypatch, tmp_path):
+    monkeypatch.setattr(renderer, "EMOJI_DIR", tmp_path)
+    renderer._EMOJI_CACHE.clear()
+    data = renderer.render_quote_sticker("Hello 🪿 مرحبا", "𝐀ᴅɪᴛʏᴀ")
+    image = Image.open(BytesIO(data))
+    assert image.format == "WEBP"
+
+
+def test_q_r_without_parent_falls_back_to_normal_quote(monkeypatch):
+    captured = {}
+    async def fake_make(context, replied, **kwargs):
+        captured.update(kwargs)
+        return b"sticker"
+    monkeypatch.setattr(sticker_studio, "_make_quote_sticker", fake_make)
+
+    class Message:
+        reply_to_message = SimpleNamespace(text="Current reply", reply_to_message=None)
+        async def reply_text(self, text, **kwargs): self.error = text
+        async def reply_sticker(self, data, **kwargs): self.sent = data
+
+    msg = Message()
+    update = SimpleNamespace(
+        effective_message=msg, effective_user=SimpleNamespace(id=1),
+    )
+    context = SimpleNamespace(args=["r"])
+    asyncio.run(sticker_studio.q_command(update, context))
+    assert captured["include_reply_preview"] is True
+    assert msg.sent == b"sticker"
+
+
+def test_photo_caption_is_ignored_and_image_only_path_is_used(monkeypatch):
+    captured = {}
+    async def fake_download(context, file_id):
+        return b"photo-bytes"
+    def fake_render(*args, **kwargs):
+        captured.update(kwargs)
+        return b"photo-sticker"
+    monkeypatch.setattr(sticker_studio, "_telegram_file_bytes", fake_download)
+    monkeypatch.setattr(sticker_studio, "render_quote_card", fake_render)
+    target = SimpleNamespace(
+        photo=[SimpleNamespace(file_id="photo-id")],
+        caption="CAPTION MUST BE IGNORED",
+        from_user=SimpleNamespace(full_name="Do not render sender"),
+        animation=None, video=None, video_note=None,
+    )
+    context = SimpleNamespace(bot=SimpleNamespace(), bot_data={})
+    result = asyncio.run(sticker_studio._make_quote_sticker(context, target))
+    assert result == b"photo-sticker"
+    assert captured["image_only"] is True
+    assert captured["photo_bytes"] == b"photo-bytes"
+    assert args_not_in_capture(captured, "CAPTION MUST BE IGNORED")
+
+
+def args_not_in_capture(captured, value):
+    return value not in repr(captured)
+
+
+def test_q_never_saves_to_a_sticker_pack(monkeypatch):
+    async def fake_make(*args, **kwargs): return b"generated"
+    async def forbidden_save(*args, **kwargs):
+        raise AssertionError("/q must never save to a sticker pack")
+    monkeypatch.setattr(sticker_studio, "_make_quote_sticker", fake_make)
+    monkeypatch.setattr(sticker_studio, "_save_to_personal_pack", forbidden_save)
+
+    class Message:
+        reply_to_message = SimpleNamespace(text="Hello")
+        async def reply_text(self, text, **kwargs): self.error = text
+        async def reply_sticker(self, data, **kwargs): self.sent = data
+
+    msg = Message()
+    update = SimpleNamespace(
+        effective_message=msg, effective_user=SimpleNamespace(id=1),
+    )
+    asyncio.run(sticker_studio.q_command(update, SimpleNamespace(args=[])))
+    assert msg.sent == b"generated"
+
+
+def test_q_registers_only_one_quote_handler_and_only_own_saves():
+    class FakeBot:
+        async def get_my_commands(self, **kwargs): return []
+        async def set_my_commands(self, *args, **kwargs): pass
+    class FakeApp:
+        def __init__(self): self.handlers=[]; self.bot=FakeBot()
+        def add_handler(self, handler): self.handlers.append(handler)
+    app=FakeApp()
+    asyncio.run(sticker_studio.install_sticker_studio(app))
+    commands=[next(iter(h.commands)) for h in app.handlers if getattr(h, "commands", None)]
+    assert commands.count("q") == 1
+    assert "own" in commands
+    assert "kang" not in commands and "addsticker" not in commands and "qs" not in commands
