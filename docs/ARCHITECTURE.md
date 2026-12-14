@@ -1,8 +1,8 @@
-# Disha — Architecture and Production Readiness
+# Sam — Architecture and Production Readiness
 
 ## Product scope
 
-Disha is a Telegram companion for private and group chats. Its capabilities include conversational AI, image understanding, sticker creation and personal sticker packs, group utilities, moderation, virtual economy, games, progress tracking, and saved friend tags.
+Sam is a Telegram companion for private and group chats. Its capabilities include conversational AI, image understanding, sticker creation and personal sticker packs, group utilities, moderation, virtual economy, games, progress tracking, and saved friend tags.
 
 The Telegram Bot API is the product interface. Vercel hosts the FastAPI webhook and scheduled endpoint. Groq provides model inference. PostgreSQL is the required durable production store; SQLite is suitable only for local development.
 
