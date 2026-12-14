@@ -281,7 +281,7 @@ def _draw_rich_line(draw, xy, text, size, fill, cache, emoji_layer):
     return x
 
 
-def _clean_quote_text(value):
+def normalize_and_shape_text(value):
     """Normalize compatibility-styled Latin without deleting message content."""
     value = unicodedata.normalize(
         "NFKC", (value or "").replace("\r", "").replace("\x00", "")
@@ -298,6 +298,10 @@ def _clean_quote_text(value):
     value = re.sub(r"[ \t]+", " ", value)
     value = re.sub(r"\n[ \t]*\n(?:[ \t]*\n)+", "\n\n", value)
     return value.strip(" \n\t")
+
+
+# Backward-compatible private alias used by the existing Q tests.
+_clean_quote_text = normalize_and_shape_text
 
 
 def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
