@@ -119,6 +119,107 @@ def test_q_parser_modes_case_and_spacing(args, reply_context, blue):
     assert (color is not None) is blue
 
 
+@pytest.mark.parametrize(
+    ("args", "output", "crop", "anonymize"),
+    [
+        (["p"], "photo", False, False),
+        (["i"], "document", False, False),
+        (["r", "pink", "c", "anon"], "sticker", True, True),
+    ],
+)
+def test_q_options_support_png_crop_and_anonymity(args, output, crop, anonymize):
+    options = sticker_studio._parse_q_options(args)
+    assert options["output"] == output
+    assert options["crop_media"] is crop
+    assert options["anonymize"] is anonymize
+
+
+def test_q_png_conversion_returns_valid_png():
+    source = BytesIO()
+    Image.new("RGBA", (24, 24), (80, 120, 200, 255)).save(source, format="WEBP")
+    data = sticker_studio._quote_png_bytes(source.getvalue())
+    assert data.startswith(b"\\x89PNG\\r\\n\\x1a\\n")
+    with Image.open(BytesIO(data)) as image:
+        assert image.format == "PNG"
+        assert image.size == (24, 24)
+
+
+def test_anonymous_quote_payload_does_not_retain_sender():
+    target = SimpleNamespace(
+        from_user=SimpleNamespace(id=77, full_name="Private Person"),
+        text="Keep the message, hide the author",
+        photo=None, animation=None, video=None, video_note=None,
+        reply_to_message=None,
+    )
+    payload = sticker_studio.extract_quote_payload(target, anonymize=True)
+    assert payload["sender"] is None
+    assert payload["sender_name"] == "Anonymous"
+    assert payload["message_text"] == "Keep the message, hide the author"
+
+
+def test_q_crop_option_reaches_media_renderer(monkeypatch):
+    captured = {}
+    async def fake_download(context, file_id, **kwargs):
+        return b"photo-bytes"
+    def fake_render(*args, **kwargs):
+        captured.update(kwargs)
+        return b"cropped-sticker"
+    monkeypatch.setattr(sticker_studio, "_telegram_file_bytes", fake_download)
+    monkeypatch.setattr(sticker_studio, "render_quote_card", fake_render)
+    target = SimpleNamespace(
+        photo=[SimpleNamespace(file_id="photo-id")],
+        animation=None, video=None, video_note=None,
+    )
+    context = SimpleNamespace(bot=SimpleNamespace(), bot_data={})
+    result = asyncio.run(sticker_studio._make_quote_sticker(
+        context, target, crop_media=True
+    ))
+    assert result == b"cropped-sticker"
+    assert captured["crop_media"] is True
+
+
+def test_q_command_photo_output_uses_png(monkeypatch):
+    captured = {}
+    async def fake_make(*args, **kwargs):
+        captured.update(kwargs)
+        source = BytesIO()
+        Image.new("RGBA", (20, 20), (255, 0, 0, 255)).save(source, format="WEBP")
+        return source.getvalue()
+    monkeypatch.setattr(sticker_studio, "_make_quote_sticker", fake_make)
+
+    class Message:
+        reply_to_message = SimpleNamespace(text="quoted")
+        async def reply_text(self, text, **kwargs): self.error = text
+        async def reply_photo(self, photo, **kwargs): self.photo = photo
+        async def reply_sticker(self, *args, **kwargs): raise AssertionError("photo mode must not send a sticker")
+    msg = Message()
+    update = SimpleNamespace(effective_message=msg, effective_user=SimpleNamespace(id=9))
+    asyncio.run(sticker_studio.q_command(update, SimpleNamespace(args=["p", "anon"])))
+    assert msg.photo.startswith(b"\\x89PNG\\r\\n\\x1a\\n")
+    assert captured["anonymize"] is True
+
+
+def test_q_command_document_output_uses_png(monkeypatch):
+    async def fake_make(*args, **kwargs):
+        source = BytesIO()
+        Image.new("RGBA", (20, 20), (0, 120, 255, 255)).save(source, format="WEBP")
+        return source.getvalue()
+    monkeypatch.setattr(sticker_studio, "_make_quote_sticker", fake_make)
+
+    class Message:
+        reply_to_message = SimpleNamespace(text="quoted")
+        async def reply_text(self, text, **kwargs): self.error = text
+        async def reply_document(self, document, **kwargs):
+            self.document = document
+            self.filename = kwargs.get("filename")
+        async def reply_sticker(self, *args, **kwargs): raise AssertionError("document mode must not send a sticker")
+    msg = Message()
+    update = SimpleNamespace(effective_message=msg, effective_user=SimpleNamespace(id=9))
+    asyncio.run(sticker_studio.q_command(update, SimpleNamespace(args=["i"])))
+    assert msg.document.startswith(b"\\x89PNG\\r\\n\\x1a\\n")
+    assert msg.filename == "quote.png"
+
+
 def test_q_parser_rejects_unrelated_options():
     with pytest.raises(ValueError):
         _parse_q_args(["gradient", "red"])
