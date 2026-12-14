@@ -323,7 +323,7 @@ def test_raqm_fallback_uses_basic_layout_when_unavailable(monkeypatch, tmp_path)
     calls = {}
     def fake_truetype(path, size, layout_engine=None):
         calls["layout"] = layout_engine
-        return ImageFont.load_default()
+        return object()
     monkeypatch.setattr(renderer.ImageFont, "truetype", fake_truetype)
     renderer._load_font(font_path, 18)
     assert calls["layout"] == ImageFont.Layout.BASIC
