@@ -11,7 +11,7 @@ from telegram import (
 )
 from telegram.ext import CommandHandler
 from telegram.error import NetworkError, RetryAfter, TimedOut
-from ui.render import render_quote_sticker as render_quote_card
+from ui.render import render_quote_sticker as render_quote_card, render_quote_sticker
 
 log = logging.getLogger("disha.stickers")
 
