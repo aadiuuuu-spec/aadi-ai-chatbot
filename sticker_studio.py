@@ -196,13 +196,17 @@ def _parse_q_options(args):
             tokens.extend(str(value).strip().lower().split())
 
     flags = {"r", "p", "i", "c", "anon"}
-    if any(tokens.count(flag) > 1 for flag in flags):
+    scale_tokens = [token for token in tokens if re.fullmatch(r"s(?:[0-9]+(?:\\.[0-9]+)?|\\.[0-9]+)", token)]
+    if any(tokens.count(flag) > 1 for flag in flags) or len(scale_tokens) > 1:
         raise ValueError("Unsupported Q options")
     output_flags = [flag for flag in ("p", "i") if flag in tokens]
-    colors = [token for token in tokens if token not in flags]
-    if len(output_flags) > 1 or len(colors) > 1 or any(color not in COLORS for color in colors):
+    colors = [token for token in tokens if token not in flags and token not in scale_tokens]
+    if len(output_flags) > 1 or len(colors) > 1:
         raise ValueError("Unsupported Q options")
 
+    scale = float(scale_tokens[0][1:]) if scale_tokens else 1.0
+    if not 0.5 <= scale <= 2.0:
+        raise ValueError("Quote scale must be between s0.5 and s2.")
     bubble_color = None
     if colors:
         color = colors[0]
@@ -217,7 +221,7 @@ def _parse_q_options(args):
         "bubble_color": bubble_color,
         "output": "photo" if "p" in tokens else "document" if "i" in tokens else "sticker",
         "crop_media": "c" in tokens,
-        "anonymize": "anon" in tokens,
+        "anonymize": "anon" in tokens,\n        "scale": scale,
     }
 
 
@@ -225,6 +229,40 @@ def _parse_q_args(args):
     """Backward-compatible parser for reply context and one named bubble colour."""
     options = _parse_q_options(args)
     return options["include_reply_preview"], options["bubble_color"]
+
+
+def _scale_quote_webp(webp_data, scale=1.0):
+    """Scale the visible quote content while keeping a centered 512px canvas."""
+    if scale == 1.0:
+        return webp_data
+    try:
+        with Image.open(io.BytesIO(webp_data)) as source:
+            source.load()
+            image = source.convert("RGBA")
+            bounds = image.getchannel("A").getbbox()
+            if not bounds:
+                return webp_data
+            content = image.crop(bounds)
+            width, height = content.size
+            factor = min(scale, 480 / max(width, height))
+            size = (max(1, round(width * factor)), max(1, round(height * factor)))
+            content = content.resize(size, Image.Resampling.LANCZOS)
+            canvas = Image.new("RGBA", (512, 512), (0, 0, 0, 0))
+            canvas.alpha_composite(content, ((512 - size[0]) // 2, (512 - size[1]) // 2))
+            output = io.BytesIO()
+            canvas.save(output, format="WEBP", quality=88, method=6)
+            data = output.getvalue()
+            if len(data) > 512 * 1024:
+                output = io.BytesIO()
+                canvas.save(output, format="WEBP", quality=72, method=6)
+                data = output.getvalue()
+            if len(data) > 512 * 1024:
+                raise ValueError("size_limit: scaled quote exceeds Telegram's 512 KB limit")
+            return data
+    except (OSError, ValueError) as exc:
+        if isinstance(exc, ValueError) and str(exc).startswith("size_limit:"):
+            raise
+        raise ValueError("scale: quote image could not be resized") from exc
 
 
 def _quote_png_bytes(webp_data):
@@ -402,12 +440,12 @@ async def render_quote_output(payload, assets, bubble_color=None, crop_media=Fal
     log.info("Q stage=render complete kind=text bytes=%d", len(data))
     return data
 
-async def _make_quote_sticker(context, replied, include_reply_preview=False, bubble_color=None, crop_media=False, anonymize=False):
+async def _make_quote_sticker(context, replied, include_reply_preview=False, bubble_color=None, crop_media=False, anonymize=False, scale=1.0):
     """Run the Q payload -> assets -> renderer pipeline."""
     payload = extract_quote_payload(replied, include_reply_preview=include_reply_preview, anonymize=anonymize)
     log.info("Q stage=payload normalized kind=%s", payload["kind"])
     assets = await fetch_media_assets(context, payload)
-    return await render_quote_output(payload, assets, bubble_color, crop_media=crop_media)
+    data = await render_quote_output(payload, assets, bubble_color, crop_media=crop_media)\n    return _scale_quote_webp(data, scale)
 
 
 async def q_command(update, context):
@@ -429,7 +467,7 @@ async def q_command(update, context):
         return await msg.reply_text(
             "Reply to a text, photo, video or GIF with /q.\n"
             "Options: r = parent preview, p = PNG photo, i = PNG file, "
-            "c = crop media, anon = hide sender identity."
+            "c = crop media, anon = hide sender identity, s1.5 = scale quote content."
         )
     include_reply_preview = options["include_reply_preview"]
     if include_reply_preview and not getattr(replied, "reply_to_message", None):
@@ -443,7 +481,7 @@ async def q_command(update, context):
         data = await _make_quote_sticker(
             context, replied, include_reply_preview=include_reply_preview,
             bubble_color=bubble_color, crop_media=options["crop_media"],
-            anonymize=options["anonymize"],
+            anonymize=options["anonymize"], scale=options["scale"],
         )
     except ValueError as exc:
         stage = str(exc).split(":", 1)[0]
@@ -658,7 +696,7 @@ async def sticker_help(update, context):
         "Reply to a message and send /q to create a quote sticker. "
         "/q r adds the parent-message preview; /q pink changes the bubble colour. "
         "/q p sends a PNG image, /q i sends a PNG file, /q c crops replied media, "
-        "and /q anon hides the sender identity. Options can be combined, for example /q r pink anon or /q #3366ff.\n\n"
+        "and /q anon hides the sender identity. /q s1.5 scales the visible quote. Options can be combined, for example /q r pink anon or /q #3366ff.\n\n"
         "<b>Photo stickers</b>\n"
         "Reply to a photo and send /q to create a photo-based quote sticker. "
         "/sticker creates a static sticker from a replied photo and attempts to save it to your personal pack automatically.\n\n"
