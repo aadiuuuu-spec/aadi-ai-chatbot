@@ -1180,33 +1180,69 @@ async def send_auto_number_games(bot, force=False):
     return stats
 
 async def profile(update,ctx):
-    r=touch(update.effective_user)
-    await update.message.reply_text(small_caps_html(f"👤 <b>{html.escape(r['name'] or 'User')}</b>\n💰 {r['coins']}\n⭐ Level {r['level']}\n✨ XP {r['xp']}\n🔥 Streak {r['streak']}\n💀 Game eliminations {r['kills']} · ☠️ {r['deaths']}"),parse_mode="HTML")
+    r = touch(update.effective_user)
+    sections = [
+        ("Account", [("Name", r["name"] or "User"), ("Telegram ID", update.effective_user.id)]),
+        ("Progress", [("Level", r["level"]), ("Experience", r["xp"]), ("Daily streak", f"{r['streak']} day(s)")]),
+        ("Economy", [("Coin balance", f"{r['coins']:,} coins")]),
+        ("Game statistics", [("Wins / eliminations", r["kills"]), ("Losses / knockouts", r["deaths"])]),
+    ]
+    report = professional_report("PLAYER PROFILE", sections, "Profile statistics are based on Sam's saved account data.")
+    await update.effective_message.reply_text(small_caps_html(report), parse_mode=ParseMode.HTML)
+
 
 async def bal(update,ctx):
-    r=touch(update.effective_user); await update.message.reply_text(small_caps_html(f"💰 You have <b>{r['coins']}</b> coins."),parse_mode="HTML")
+    r = touch(update.effective_user)
+    report = professional_report("WALLET OVERVIEW", [
+        ("Account", [("Name", r["name"] or "User"), ("Telegram ID", update.effective_user.id)]),
+        ("Balance", [("Available coins", f"{r['coins']:,}")]),
+    ], "Virtual coins are for in-bot features only.")
+    await update.effective_message.reply_text(small_caps_html(report), parse_mode=ParseMode.HTML)
+
 
 async def level_cmd(update,ctx):
-    r=touch(update.effective_user); need=500+(r["level"]-1)*250
-    await update.message.reply_text(small_caps_html(f"⭐ Level <b>{r['level']}</b> · ✨ XP <b>{r['xp']}/{need}</b>"),parse_mode="HTML")
+    r = touch(update.effective_user)
+    need = 500 + (r["level"] - 1) * 250
+    report = professional_report("LEVEL & EXPERIENCE", [
+        ("Current progress", [("Level", r["level"]), ("XP", f"{r['xp']:,} / {need:,}"), ("XP to next level", max(0, need-r["xp"]))]),
+    ])
+    await update.effective_message.reply_text(small_caps_html(report), parse_mode=ParseMode.HTML)
+
 
 async def streak_cmd(update,ctx):
-    r=touch(update.effective_user); await update.message.reply_text(small_caps_html(f"🔥 Your streak: <b>{r['streak']}</b> day(s)"),parse_mode="HTML")
+    r = touch(update.effective_user)
+    report = professional_report("ACTIVITY STREAK", [
+        ("Consistency", [("Current streak", f"{r['streak']} day(s)")]),
+    ], "Keep using the daily feature to maintain your streak.")
+    await update.effective_message.reply_text(small_caps_html(report), parse_mode=ParseMode.HTML)
+
 
 async def rank_cmd(update,ctx):
-    r=touch(update.effective_user)
-    with conn() as c: pos=c.execute("SELECT COUNT(*)+1 AS p FROM users WHERE coins>?",(r["coins"],)).fetchone()["p"]
-    await update.message.reply_text(small_caps_html(f"🏅 Your coin rank: <b>#{pos}</b>"),parse_mode="HTML")
+    r = touch(update.effective_user)
+    with conn() as c:
+        pos = c.execute("SELECT COUNT(*)+1 AS p FROM users WHERE coins>?", (r["coins"],)).fetchone()["p"]
+    report = professional_report("COMMUNITY RANK", [
+        ("Leaderboard position", [( "Coin rank", f"#{pos}"), ("Coin balance", f"{r['coins']:,}")]),
+    ])
+    await update.effective_message.reply_text(small_caps_html(report), parse_mode=ParseMode.HTML)
+
 
 async def leaderboard(update,ctx):
     touch(update.effective_user)
-    with conn() as c: rows=c.execute("SELECT name,level,xp FROM users ORDER BY level DESC,xp DESC LIMIT 10").fetchall()
-    await update.message.reply_text(small_caps_html("🏆 TOP LEVELS\n\n"+"\n".join(f"{i}. {html.escape(r['name'] or 'User')} — Lv {r['level']} ({r['xp']} XP)" for i,r in enumerate(rows,1))))
+    with conn() as c:
+        rows = c.execute("SELECT name,level,xp FROM users ORDER BY level DESC,xp DESC LIMIT 10").fetchall()
+    entries = [(f"#{i}", f"{row['name'] or 'User'} · Level {row['level']} · {row['xp']:,} XP") for i,row in enumerate(rows,1)]
+    report = professional_report("TOP PLAYER LEADERBOARD", [("Top 10 by level and XP", entries or [("Status", "No player records yet")])])
+    await update.effective_message.reply_text(small_caps_html(report), parse_mode=ParseMode.HTML)
+
 
 async def top(update,ctx):
     touch(update.effective_user)
-    with conn() as c: rows=c.execute("SELECT name,coins FROM users ORDER BY coins DESC LIMIT 10").fetchall()
-    await update.message.reply_text(small_caps_html("🏆 TOP COINS\n\n"+"\n".join(f"{i}. {html.escape(r['name'] or 'User')} — {r['coins']} 💰" for i,r in enumerate(rows,1))))
+    with conn() as c:
+        rows = c.execute("SELECT name,coins FROM users ORDER BY coins DESC LIMIT 10").fetchall()
+    entries = [(f"#{i}", f"{row['name'] or 'User'} · {row['coins']:,} coins") for i,row in enumerate(rows,1)]
+    report = professional_report("TOP WALLET LEADERBOARD", [("Top 10 by coin balance", entries or [("Status", "No player records yet")])])
+    await update.effective_message.reply_text(small_caps_html(report), parse_mode=ParseMode.HTML)
 
 async def daily(update,ctx):
     r=touch(update.effective_user); now=time.time()
