@@ -157,6 +157,28 @@ def test_anonymous_quote_payload_does_not_retain_sender():
     assert payload["message_text"] == "Keep the message, hide the author"
 
 
+def test_anonymous_reply_preview_does_not_expose_parent_sender():
+    parent = SimpleNamespace(
+        text="Parent context",
+        caption=None,
+        photo=None,
+        from_user=SimpleNamespace(full_name="Parent Private Name"),
+    )
+    target = SimpleNamespace(
+        from_user=SimpleNamespace(id=77, full_name="Private Person"),
+        text="Quoted reply",
+        photo=None, animation=None, video=None, video_note=None,
+        reply_to_message=parent,
+    )
+    payload = sticker_studio.extract_quote_payload(
+        target, include_reply_preview=True, anonymize=True
+    )
+    assert payload["sender"] is None
+    assert payload["sender_name"] == "Anonymous"
+    assert "Parent Private Name" not in payload["reply_preview"]
+    assert "Parent context" in payload["reply_preview"]
+
+
 def test_q_crop_option_reaches_media_renderer(monkeypatch):
     captured = {}
     async def fake_download(context, file_id, **kwargs):
