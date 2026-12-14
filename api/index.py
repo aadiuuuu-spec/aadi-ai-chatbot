@@ -17,7 +17,7 @@ from sticker_studio import install_sticker_studio
 # Avoid logging Telegram API request URLs, which contain the bot token.
 logging.getLogger("httpx").setLevel(logging.WARNING)
 
-log = logging.getLogger("disha.webhook")
+log = logging.getLogger("sam.webhook")
 app = FastAPI(title="Sam Telegram Bot")
 telegram_app = None
 init_lock = asyncio.Lock()
