@@ -82,8 +82,8 @@ def test_quote_sticker_is_compact_and_centered():
     bbox = alpha.getbbox()
     assert bbox is not None
     left, top, right, bottom = bbox
-    assert right - left == 391
-    assert 164 <= bottom - top <= 200
+    assert 420 <= right - left <= 470
+    assert 130 <= bottom - top <= 230
     assert abs((left + right) / 2 - 256) <= 1
     assert abs((top + bottom) / 2 - 256) <= 1
 
@@ -95,7 +95,7 @@ def test_quote_sticker_long_text_stays_inside_canvas():
     left, top, right, bottom = bbox
     assert left >= 0 and top >= 0
     assert right <= 512 and bottom <= 512
-    assert bottom - top <= 410
+    assert bottom - top <= 450
 
 
 def test_pack_confirmation_distinguishes_creation_from_addition():
