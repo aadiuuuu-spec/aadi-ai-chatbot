@@ -286,7 +286,7 @@ def test_q_command_combines_cached_messages_and_reply_context(monkeypatch):
     )
     asyncio.run(sticker_studio.q_command(update, context))
     assert captured["plain_text"] == (
-        "Earlier: First cached line\\nMiddle: Second cached line\\nTarget: Target message"
+        "Earlier: First cached line\nMiddle: Second cached line\nTarget: Target message"
     )
     assert captured["include_reply_preview"] is True
     assert captured["sender_name_override"] == "Conversation · 3 messages"
