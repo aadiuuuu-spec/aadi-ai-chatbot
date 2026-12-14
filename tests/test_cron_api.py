@@ -24,15 +24,17 @@ def test_cron_passes_force_and_returns_delivery_metrics(monkeypatch):
     monkeypatch.setenv("CRON_SECRET", "test-secret")
     bot = object()
     lifecycle = {"initialized": 0, "shutdown": 0}
-    app = type(
-        "FakeApplication",
-        (),
-        {
-            "bot": bot,
-            "initialize": lambda self: _increment(lifecycle, "initialized"),
-            "shutdown": lambda self: _increment(lifecycle, "shutdown"),
-        },
-    )()
+    class FakeApplication:
+        def __init__(self):
+            self.bot = bot
+
+        async def initialize(self):
+            _increment(lifecycle, "initialized")
+
+        async def shutdown(self):
+            _increment(lifecycle, "shutdown")
+
+    app = FakeApplication()
 
     async def send_games(received_bot, force=False):
         assert received_bot is bot
