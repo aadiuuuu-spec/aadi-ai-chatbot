@@ -1171,6 +1171,7 @@ async def send_auto_number_games(bot, force=False):
                 )):
                     c.execute("DELETE FROM active_groups WHERE chat_id=?", (chat_id,))
                     log.warning("Deactivated unreachable group %s after Telegram rejected delivery", chat_id)
+            stats["failed"] += 1
             log.exception("Could not send automatic number game to group %s",chat_id)
             continue
         # Save the cooldown only after Telegram confirms successful delivery.
