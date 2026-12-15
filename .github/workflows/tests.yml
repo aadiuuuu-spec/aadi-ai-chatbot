@@ -33,5 +33,8 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: decorative-name-render-preview
-          path: |\n            artifacts/decorative-name-render.webp\n            artifacts/q-*.png\n            artifacts/codepoint-font-audit.txt
+          path: |
+            artifacts/decorative-name-render.webp
+            artifacts/q-*.png
+            artifacts/codepoint-font-audit.txt
           if-no-files-found: ignore
