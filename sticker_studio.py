@@ -889,6 +889,7 @@ async def sticker_help(update, context):
         "<b>Before using pack commands</b>\n"
         "Open Sam in a private chat and send /start before your first personal-pack operation. "
         "Personal-pack saving currently supports static stickers; animated and video stickers are not supported by this workflow.\n\n"
+        "For /q r and /qr, group message text, sender details and reply links are retained for up to 7 days to build parent previews. "
         "Use /help for the complete command guide."
     )
     await update.effective_message.reply_text(
