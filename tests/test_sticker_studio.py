@@ -1049,4 +1049,4 @@ def test_rich_body_wraps_overlong_word_after_flushing_previous_word(monkeypatch)
 ])
 def test_sender_name_normalization_preserves_literal_t(name):
     assert renderer.normalize_and_shape_text(name) == name
-\n
+
