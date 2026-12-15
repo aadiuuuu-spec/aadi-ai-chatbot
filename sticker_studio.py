@@ -733,6 +733,9 @@ async def sticker_help(update, context):
     """Show supported Sticker Studio commands and their requirements."""
     message = (
         "<b>SAM STICKER STUDIO</b>\n\n"
+        "<b>Text stickers</b>\n"
+        "/q Hello creates a text sticker; /q pink Hello and /q red,blue,green Hello apply colour styles. "
+        "/q r Hello creates a rounded text sticker.\n\n"
         "<b>Quote stickers</b>\n"
         "Reply to a message and send /q to create a quote sticker. "
         "/q r adds the parent-message preview; /q pink changes the bubble colour. "
