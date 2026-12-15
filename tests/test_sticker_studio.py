@@ -372,8 +372,51 @@ def test_q_registers_only_one_quote_handler_and_only_own_saves():
     asyncio.run(sticker_studio.install_sticker_studio(app))
     commands=[next(iter(h.commands)) for h in app.handlers if getattr(h, "commands", None)]
     assert commands.count("q") == 1
+    assert commands.count("qr") == 1
     assert "own" in commands
     assert "kang" not in commands and "addsticker" not in commands and "qs" not in commands
+
+
+def test_qr_is_reply_only_and_routes_to_quote_pipeline(monkeypatch):
+    called = {}
+    async def fake_q(update, context):
+        called["yes"] = True
+    monkeypatch.setattr(sticker_studio, "q_command", fake_q)
+
+    class Message:
+        reply_to_message = SimpleNamespace(text="quoted source")
+        async def reply_text(self, text, **kwargs):
+            self.error = text
+
+    update = SimpleNamespace(effective_message=Message())
+    asyncio.run(sticker_studio.qr_command(update, SimpleNamespace(args=[])))
+    assert called["yes"] is True
+
+
+def test_qr_without_reply_explains_required_reply():
+    class Message:
+        reply_to_message = None
+        async def reply_text(self, text, **kwargs):
+            self.sent = text
+
+    msg = Message()
+    update = SimpleNamespace(effective_message=msg)
+    asyncio.run(sticker_studio.qr_command(update, SimpleNamespace(args=[])))
+    assert "Reply to a message" in msg.sent
+
+
+def test_quote_renderer_preserves_explicit_blank_lines_and_trailing_newline():
+    value = "first line\\n\\nthird line\\n"
+    assert renderer.normalize_body_text(value) == value
+    lines = renderer._wrap_rich(value, 24, 390, {})
+    assert lines == ["first line", "", "third line", ""]
+
+
+def test_quote_renderer_supports_more_than_twelve_lines():
+    value = "\\n".join(f"Line {index}" for index in range(14))
+    image = open_webp(renderer.render_quote_sticker(value, "Member"))
+    assert image.getchannel("A").getbbox() is not None
+
 
 def test_quote_card_is_content_sized_and_short_text_is_readable():
     image = open_webp(render_q_card("Hello", "Aditya"))
