@@ -163,6 +163,9 @@ def _script_font(cluster, size, cache):
         if ch not in ("\u200d", "\ufe0e", "\ufe0f")
         and unicodedata.category(ch) not in {"Cf"}
     ]
+    marks_only = not visible and any(
+        unicodedata.category(ch) in {"Mn", "Mc", "Me"} for ch in cluster
+    )
     codepoints = [ord(ch) for ch in bases]
     devanagari = any(0x0900 <= cp <= 0x097F or 0xA8E0 <= cp <= 0xA8FF for cp in codepoints)
     meetei = any(0xABC0 <= cp <= 0xABFF for cp in codepoints)
@@ -199,7 +202,8 @@ def _script_font(cluster, size, cache):
                 cache[key] = None
         font = cache[key]
         if font is not None and (
-            _font_has_glyph(font, cluster)
+            marks_only
+            or _font_has_glyph(font, cluster)
             or (bases and _font_has_glyph(font, "".join(bases)))
         ):
             return font
@@ -602,7 +606,9 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
     body_lines = _wrap_rich(body, body_size, body_inner_width, cache)
     preview_lines = _wrap_rich(preview, 16, card_width - 52, cache)[:2] if preview else []
     preview_line_height, preview_height = _preview_dimensions(preview_lines, 16, cache)
-    sender_lines = _wrap_rich(sender_name, name_size, card_width - 48, cache)[:3]
+    sender_lines = _wrap_rich(
+        sender_name, name_size, card_width - 48, cache, bidi=not sender_ltr,
+    )[:3]
 
     body_line_height = body_size + 4
     header_height = max(62, 24 + len(sender_lines) * (name_size + 3) + (14 if subtitle_text else 0))
