@@ -689,7 +689,8 @@ MENU_PAGES = {
         "🧩 <b>GAMES & PUZZLES</b>\n\n"
         "/puzzle — Get a puzzle and answer in the chat.\n"
         "/tictactoe — Reply to another member to start Tic-Tac-Toe.\n"
-        "/couples — Create a match card from two active group members and available profile photos.\n"\n        "The compatibility score is random and just for fun. At least two members must have chatted in the group since tracking began.\n"
+        "/couples — Create a match card from two active group members and available profile photos.\n"
+        "The compatibility score is random and just for fun. At least two members must have chatted in the group since tracking began.\n"
         "/g number — Submit a guess in the active number event.\n"
         "/truth [en|hi] — Get a conversation question.\n"
         "/dare [en|hi] — Get a safe, chat-only prompt.\n"
@@ -3179,7 +3180,8 @@ async def set_sam_commands(application):
         log.debug("Could not resolve the Telegram bot username during startup", exc_info=True)
     # Retain curated descriptions and include every registered command where possible.
     commands = [
-        ("start", "sᴛᴀʀᴛ sᴀᴍ ᴀɴᴅ ᴏᴘᴇɴ ᴛʜᴇ ᴍᴀɪɴ ᴍᴇɴᴜ"),\n        ("menu", "ᴏᴘᴇɴ sᴀᴍ ғᴇᴀᴛᴜʀᴇ ᴍᴇɴᴜ"),
+        ("start", "sᴛᴀʀᴛ sᴀᴍ ᴀɴᴅ ᴏᴘᴇɴ ᴛʜᴇ ᴍᴀɪɴ ᴍᴇɴᴜ"),
+        ("menu", "ᴏᴘᴇɴ sᴀᴍ ғᴇᴀᴛᴜʀᴇ ᴍᴇɴᴜ"),
         ("myid", "sʜᴏᴡ ʏᴏᴜʀ ᴛᴇʟᴇɢʀᴀᴍ ɪᴅ"),
         ("groupinfo", "sʜᴏᴡ ɢʀᴏᴜᴘ ᴅᴇᴛᴀɪʟs"),
         ("afk", "mᴀʀᴋ ʏᴏᴜʀsᴇʟғ ᴀᴡᴀʏ"),
