@@ -310,11 +310,12 @@ def conn():
 def get_group_message(chat_id, message_id):
     """Return one retained group message, expiring records older than seven days."""
     with conn() as c:
-        return c.execute(
+        row = c.execute(
             "SELECT chat_id,msg_id,reply_to_id,user_id,name,text,created_at "
             "FROM group_messages WHERE chat_id=? AND msg_id=? AND created_at>=?",
             (int(chat_id), int(message_id), time.time() - 7 * 86400),
         ).fetchone()
+        return dict(row) if row else None
 
 
 def remember_group_message(update, ctx):
