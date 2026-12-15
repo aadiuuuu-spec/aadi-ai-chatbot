@@ -2644,174 +2644,116 @@ def _couple_visual_name(value, font, max_width=420):
 
 
 def build_couple_card(first_name, second_name, first_photo, second_photo, percent, caption):
-    """Render a polished, font-safe editorial match card."""
-    from PIL import Image, ImageDraw, ImageFont, ImageOps, ImageFilter
-    import unicodedata
+    """Render a wordless neon couple thumbnail; only the two live avatars vary."""
+    from PIL import Image, ImageDraw, ImageFilter, ImageOps
+    import io, math, random
 
     W, H = 1280, 960
-    paper = (246, 242, 235)
-    panel = (255, 252, 247)
-    ink = (43, 35, 39)
-    muted = (125, 111, 108)
-    wine = (105, 35, 55)
-    rose = (183, 119, 126)
-    blush = (235, 218, 211)
-    rule = (218, 207, 196)
+    # Deep violet radial background with a subtle magenta horizon.
+    pixels = Image.new("RGB", (W, H))
+    px = pixels.load()
+    for y in range(H):
+        for x in range(W):
+            dx=(x-W*0.5)/(W*0.72); dy=(y-H*0.48)/(H*0.78)
+            glow=max(0.0,1.0-math.sqrt(dx*dx+dy*dy))
+            horizon=max(0.0,1.0-abs(y-H*0.78)/(H*0.38))
+            px[x,y]=(int(3+15*glow+8*horizon),int(2+3*glow),int(12+28*glow+12*horizon))
+    canvas=pixels.convert("RGBA")
+    glow_layer=Image.new("RGBA",(W,H),(0,0,0,0))
+    gd=ImageDraw.Draw(glow_layer)
+    gd.ellipse((230,210,1050,850),fill=(155,20,255,24))
+    gd.ellipse((400,650,880,1100),fill=(255,20,160,30))
+    glow_layer=glow_layer.filter(ImageFilter.GaussianBlur(100))
+    canvas=Image.alpha_composite(canvas,glow_layer)
 
-    canvas = Image.new("RGB", (W, H), paper)
-    d = ImageDraw.Draw(canvas)
+    # Star field and drifting petals; no lettering or numeric marks.
+    d=ImageDraw.Draw(canvas)
+    rng=random.Random(20261215)
+    for _ in range(150):
+        x=rng.randrange(W); y=rng.randrange(H)
+        r=rng.choice((1,1,2,3))
+        color=rng.choice(((255,160,245,180),(190,150,255,170),(255,90,205,150),(255,255,255,130)))
+        d.ellipse((x-r,y-r,x+r,y+r),fill=color)
+    for _ in range(28):
+        x=rng.randrange(W); y=rng.randrange(H); r=rng.randrange(5,13)
+        d.ellipse((x-r,y-r*1.8,x+r,y+r*1.8),fill=(255,35,175,100))
 
-    serif = ["/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf",
-             "/usr/share/fonts/truetype/liberation2/LiberationSerif-Regular.ttf"]
-    serif_bold = ["/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf",
-                  "/usr/share/fonts/truetype/liberation2/LiberationSerif-Bold.ttf"]
-    sans = ["/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-            "/usr/share/fonts/truetype/liberation2/LiberationSans-Regular.ttf"]
-    sans_bold = ["/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
-                 "/usr/share/fonts/truetype/liberation2/LiberationSans-Bold.ttf"]
+    # Floral silhouettes frame the edges without crowding the avatars.
+    for cx,cy,scale in [(35,35,1.0),(1240,25,1.0),(25,900,1.15),(1250,900,1.1),(180,80,.65),(1100,90,.7)]:
+        for a in range(5):
+            ang=2*math.pi*a/5
+            ox=math.cos(ang)*22*scale; oy=math.sin(ang)*22*scale
+            d.ellipse((cx+ox-13*scale,cy+oy-19*scale,cx+ox+13*scale,cy+oy+19*scale),fill=(210,35,155,125))
+        d.ellipse((cx-9*scale,cy-9*scale,cx+9*scale,cy+9*scale),fill=(255,170,235,220))
 
-    def get_font(paths, size):
-        for path in paths:
-            try:
-                return ImageFont.truetype(path, size)
-            except Exception:
-                continue
-        return ImageFont.load_default()
-
-    def fit_font(text, paths, size, width, minimum=14):
-        while size > minimum:
-            candidate = get_font(paths, size)
-            box = d.textbbox((0, 0), text, font=candidate)
-            if box[2] - box[0] <= width:
-                return candidate
-            size -= 1
-        return get_font(paths, minimum)
-
-    names = [safe_name(first_name, "MEMBER 01"), safe_name(second_name, "MEMBER 02")]
-    photos = [first_photo, second_photo]
-
-    # Editorial frame and masthead.
-    d.rounded_rectangle((26, 25, W-26, H-25), radius=22, outline=rule, width=2)
-    d.text((70, 65), "S A M   /   SOCIAL CLUB", font=get_font(sans_bold, 14), fill=wine)
-    d.text((W-70, 65), "THE MATCH EDITION     NO. 01", font=get_font(sans, 12), fill=muted, anchor="ra")
-    d.line((70, 96, W-70, 96), fill=rule, width=2)
-
-    d.text((W//2, 151), "The Pairing", font=get_font(serif, 62), fill=ink, anchor="mm")
-    d.text((W//2, 207), "TWO MEMBERS. ONE UNEXPECTED MATCH.", font=get_font(sans_bold, 13), fill=muted, anchor="mm")
-    d.line((500, 235, 780, 235), fill=rose, width=3)
-
-    card_boxes = [(72, 274, 570, 724), (710, 274, 1208, 724)]
-    photo_boxes = [(94, 296, 548, 630), (732, 296, 1186, 630)]
-
-    for idx, (name, raw, box, photo_box) in enumerate(zip(names, photos, card_boxes, photo_boxes)):
-        x0, y0, x1, y1 = box
-        shadow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-        sd = ImageDraw.Draw(shadow)
-        sd.rounded_rectangle((x0+4, y0+8, x1+4, y1+8), radius=22, fill=(42, 28, 32, 36))
-        canvas = Image.alpha_composite(canvas.convert("RGBA"), shadow.filter(ImageFilter.GaussianBlur(13)))
-        d = ImageDraw.Draw(canvas)
-        d.rounded_rectangle(box, radius=22, fill=panel+(255,), outline=rule+(255,), width=2)
-
-        px0, py0, px1, py1 = photo_box
-        target = (px1-px0, py1-py0)
-        avatar = None
+    # Avatar portraits in two luminous circular frames.
+    centers=[(330,390),(950,390)]
+    for idx,(center,raw) in enumerate(zip(centers,(first_photo,second_photo))):
+        cx,cy=center
+        frame_glow=Image.new("RGBA",(W,H),(0,0,0,0))
+        fd=ImageDraw.Draw(frame_glow)
+        color=(130,105,255,255) if idx==0 else (255,55,190,255)
+        fd.ellipse((cx-190,cy-190,cx+190,cy+190),outline=color,width=18)
+        frame_glow=frame_glow.filter(ImageFilter.GaussianBlur(22))
+        canvas=Image.alpha_composite(canvas,frame_glow)
+        avatar_size=330
+        avatar=Image.new("RGB",(avatar_size,avatar_size),(18,10,32))
         if raw:
             try:
-                avatar = Image.open(io.BytesIO(raw)).convert("RGB")
-                avatar = ImageOps.fit(avatar, target, method=Image.Resampling.LANCZOS, centering=(0.5, 0.38))
+                source=Image.open(io.BytesIO(raw)).convert("RGB")
+                avatar=ImageOps.fit(source,(avatar_size,avatar_size),method=Image.Resampling.LANCZOS,centering=(0.5,0.42))
             except Exception:
-                avatar = None
+                pass
+        else:
+            # Elegant abstract avatar placeholder when Telegram photo is unavailable.
+            ad=ImageDraw.Draw(avatar)
+            ad.ellipse((100,48,230,178),fill=(105,70,145))
+            ad.ellipse((55,165,275,390),fill=(65,42,105))
+            ad.ellipse((90,35,240,185),outline=(220,175,255),width=5)
+        mask=Image.new("L",(avatar_size,avatar_size),0)
+        ImageDraw.Draw(mask).ellipse((0,0,avatar_size-1,avatar_size-1),fill=255)
+        canvas.paste(avatar,(cx-avatar_size//2,cy-avatar_size//2),mask)
+        d=ImageDraw.Draw(canvas)
+        d.ellipse((cx-174,cy-174,cx+174,cy+174),outline=(255,255,255,245),width=5)
+        d.ellipse((cx-190,cy-190,cx+190,cy+190),outline=color,width=8)
 
-        if avatar is None:
-            # Designed monogram fallback, not a fake portrait.
-            # Editorial monogram tile: visually intentional, not an empty avatar.
-            top_color = (238, 220, 214) if idx == 0 else (224, 213, 222)
-            bottom_color = (214, 177, 180) if idx == 0 else (190, 174, 196)
-            avatar = Image.new("RGB", target, top_color)
-            ap = avatar.load()
-            for yy in range(target[1]):
-                t = yy / max(1, target[1] - 1)
-                color = tuple(round(top_color[k] * (1-t) + bottom_color[k] * t) for k in range(3))
-                for xx in range(target[0]):
-                    ap[xx, yy] = color
-            ad = ImageDraw.Draw(avatar)
-            cx, cy = target[0] // 2, 145
-            for radius, outline, width in (
-                (122, (255, 244, 238), 3),
-                (104, (255, 244, 238), 2),
-                (84, (255, 244, 238), 1),
-            ):
-                ad.ellipse((cx-radius, cy-radius, cx+radius, cy+radius), outline=outline, width=width)
-            # Build a readable visual monogram from compatibility-normalized glyphs.
-            # The original Telegram display name remains untouched in names and captions;
-            # this conversion is used only for drawing because common Pillow fonts
-            # cannot render many mathematical/ornamental Unicode alphabets.
-            visual_name = unicodedata.normalize("NFKC", name)
-            visual_name = "".join(
-                ch for ch in visual_name
-                if not unicodedata.combining(ch)
-                and unicodedata.category(ch) not in {"Cc", "Cs", "Cf"}
-            )
-            monogram_font = get_font(serif_bold, 82)
-            visual_name = _couple_visual_name(visual_name, monogram_font, 300)
-            initials = [part[0] for part in visual_name.split()[:2] if part]
-            initial = "".join(initials).upper() or "M"
-            ad.text((cx, cy), initial, font=get_font(serif_bold, 82), fill=(255, 250, 246), anchor="mm")
-            ad.line((cx-72, 274, cx+72, 274), fill=(255, 242, 236), width=2)
-            ad.text((cx, 302), "PHOTO UNAVAILABLE", font=get_font(sans_bold, 11), fill=(255, 248, 244), anchor="mm")
+        # Crown ornament above each avatar, built from vector shapes.
+        crown_y=cy-218
+        d.line((cx-88,crown_y+45,cx+88,crown_y+45),fill=(255,205,250,255),width=7)
+        pts=[(cx-88,crown_y+43),(cx-75,crown_y-20),(cx-28,crown_y+15),(cx,crown_y-48),(cx+30,crown_y+15),(cx+76,crown_y-20),(cx+88,crown_y+43)]
+        d.line(pts,fill=color,width=8,joint="curve")
+        for qx,qy in pts[1:-1]:
+            d.ellipse((qx-7,qy-7,qx+7,qy+7),fill=(255,235,255,255))
 
-        mask = Image.new("L", target, 0)
-        ImageDraw.Draw(mask).rounded_rectangle((0, 0, target[0]-1, target[1]-1), radius=13, fill=255)
-        canvas.paste(avatar, (px0, py0), mask)
-        d = ImageDraw.Draw(canvas)
+    # Glowing heart connection between the two profile rings.
+    heart=Image.new("RGBA",(W,H),(0,0,0,0))
+    hd=ImageDraw.Draw(heart)
+    path=[(545,390),(565,350),(600,350),(640,395),(680,350),(715,350),(735,390),(640,485),(545,390)]
+    hd.line(path,fill=(255,35,190,255),width=14,joint="curve")
+    heart=heart.filter(ImageFilter.GaussianBlur(18))
+    canvas=Image.alpha_composite(canvas,heart)
+    d=ImageDraw.Draw(canvas)
+    d.line(path,fill=(255,145,235,255),width=7,joint="curve")
+    d.line((500,415,550,415),fill=(255,80,205,230),width=5)
+    d.line((730,415,780,415),fill=(255,80,205,230),width=5)
 
-        # Keep the exact Telegram name in data/captions, but create a font-safe
-        # visual rendering for the bitmap. NFKC maps ornamental mathematical
-        # alphabets to readable Latin characters; combining decoration is omitted
-        # only in this visual fallback so the image never shows tofu squares.
-        visual_name = unicodedata.normalize("NFKC", name)
-        visual_name = "".join(
-            ch for ch in visual_name
-            if not unicodedata.combining(ch)
-            and unicodedata.category(ch) not in {"Cc", "Cs", "Cf"}
-        ).strip() or "Member"
-        name_font = fit_font(visual_name, sans_bold, 30, x1 - x0 - 56, 17)
-        visual_name = _couple_visual_name(visual_name, name_font, x1 - x0 - 56)
-        name_font = fit_font(visual_name, sans_bold, 30, x1 - x0 - 56, 17)
-        d.text(
-            ((x0 + x1) // 2, 669),
-            visual_name,
-            font=name_font,
-            fill=ink,
-            anchor="mm",
-        )
-        d = ImageDraw.Draw(canvas)
-        d.line((x0+155, 697, x1-155, 697), fill=rule, width=1)
-        d.text(((x0+x1)//2, 709), "MEMBER 0" + str(idx+1), font=get_font(sans_bold, 10), fill=muted, anchor="mm")
-
-    # Center link is drawn with vector strokes to avoid unsupported glyphs.
-    d = ImageDraw.Draw(canvas)
-    d.line((570, 464, 615, 464), fill=rose, width=3)
-    d.line((665, 464, 710, 464), fill=rose, width=3)
-    d.ellipse((614, 413, 666, 465), fill=paper, outline=wine, width=3)
-    d.line((630, 439, 650, 439), fill=wine, width=3)
-    d.line((640, 429, 640, 449), fill=wine, width=3)
-
-    # Score panel: large score, readable progress and a short caption.
-    d.rounded_rectangle((72, 758, 1208, 906), radius=20, fill=wine)
-    d.text((112, 793), "COMPATIBILITY", font=get_font(sans_bold, 12), fill=(244, 220, 211))
-    d.text((112, 852), f"{max(0, min(100, int(percent)))}%", font=get_font(serif, 49), fill=(255, 247, 238), anchor="lm")
-
-    bx0, by, bx1 = 365, 850, 1110
-    d.rounded_rectangle((bx0, by-7, bx1, by+7), radius=7, fill=(153, 91, 105))
-    filled = bx0 + int((bx1-bx0) * max(0, min(100, int(percent))) / 100)
-    if filled > bx0:
-        d.rounded_rectangle((bx0, by-7, filled, by+7), radius=7, fill=(248, 221, 199))
-    d.text((1110, 802), "JUST FOR FUN", font=get_font(sans_bold, 10), fill=(244, 220, 211), anchor="ra")
-    clean_caption = safe_name(" ".join(str(caption or "").split()), "A SURPRISING PAIR")
-    d.text((1110, 884), clean_caption, font=fit_font(clean_caption, sans, 14, 700, 10), fill=(255, 239, 228), anchor="ra")
-
-    d.text((W//2, 932), "SAM  /  GROUP CONNECTIONS", font=get_font(sans_bold, 10), fill=muted, anchor="mm")
+    # Moonlit couple silhouette at the bottom, purely decorative.
+    moon=Image.new("RGBA",(W,H),(0,0,0,0))
+    md=ImageDraw.Draw(moon)
+    md.ellipse((520,650,760,890),fill=(245,115,255,125))
+    moon=moon.filter(ImageFilter.GaussianBlur(35))
+    canvas=Image.alpha_composite(canvas,moon)
+    d=ImageDraw.Draw(canvas)
+    d.ellipse((545,675,735,865),fill=(235,170,255,65),outline=(255,190,255,110),width=3)
+    d.ellipse((590,760,675,845),fill=(9,5,20,255))
+    d.ellipse((650,745,720,830),fill=(9,5,20,255))
+    d.ellipse((604,728,662,790),fill=(9,5,20,255))
+    d.ellipse((663,713,713,770),fill=(9,5,20,255))
+    d.polygon([(545,960),(555,845),(610,800),(660,820),(710,800),(765,845),(785,960)],fill=(8,5,18,255))
+    d.ellipse((0,920,1280,1080),fill=(6,3,15,255))
+    # Final neon border. Intentionally no text anywhere on the image.
+    d=ImageDraw.Draw(canvas)
+    d.rounded_rectangle((12,12,W-12,H-12),radius=34,outline=(180,75,255,100),width=3)
     return canvas.convert("RGB")
 
 async def couple(update,ctx):
