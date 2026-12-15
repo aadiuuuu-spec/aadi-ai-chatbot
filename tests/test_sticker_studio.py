@@ -273,9 +273,15 @@ def test_q_parser_rejects_unrelated_options():
         _parse_q_args(["gradient", "red"])
 
 
-def test_stylized_latin_unicode_is_normalized():
-    assert _clean_quote_text("𝐀ᴅɪᴛʏᴀ") == "Aditya"
-    assert _clean_quote_text("𝐒ᴀɴᴊᴀɴᴀ") == "Sanjana"
+def test_stylized_latin_unicode_is_preserved_exactly():
+    value = "𝐀ᴅɪᴛʏᴀ"
+    assert _clean_quote_text(value) == value
+    assert renderer.normalize_body_text(value) == value
+
+
+def test_quote_body_keeps_combining_marks_and_decorative_name_sequence():
+    value = "❗️ ⎯꯭‌𝐀⃪ᴅ‌𝛊፝֟ʈʏ⃖ʌ‌ا‌ا🍁ᚚᚖᚗ"
+    assert renderer.normalize_body_text(value) == value
 
 
 def test_unsupported_script_and_emoji_never_abort_quote(monkeypatch, tmp_path):
