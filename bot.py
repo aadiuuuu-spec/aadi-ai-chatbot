@@ -2108,15 +2108,24 @@ def render_member_event_card(member, group_name, joined, custom_welcome, avatar_
         fitted_name_font = load_font(fitted_name_font.size - 2, True)
     d.text((610, 270), name, font=fitted_name_font, fill=(255, 255, 255, 255))
 
+    def fit_font(text, base_size, max_width, minimum=16):
+        fitted = base_size
+        font = load_font(fitted)
+        while fitted > minimum and d.textbbox((0, 0), text, font=font)[2] > max_width:
+            fitted -= 1
+            font = load_font(fitted)
+        return font
+
     username = "@" + member.username if getattr(member, "username", None) else "Telegram member"
-    d.text((612, 365), username[:48], font=body_font, fill=(190, 199, 220, 255))
+    username = username[:64]
+    d.text((612, 365), username, font=fit_font(username, 27, 780), fill=(190, 199, 220, 255))
     d.rounded_rectangle((612, 425, 1400, 427), radius=2, fill=(255, 255, 255, 35))
 
     message = (custom_welcome or "Glad to have you here!") if joined else "Thanks for being part of the group!"
     message = " ".join(str(message).split())
-    if len(message) > 92:
-        message = message[:89].rstrip() + "…"
-    d.text((612, 456), message, font=body_font, fill=(229, 233, 244, 255))
+    if len(message) > 100:
+        message = message[:97].rstrip() + "…"
+    d.text((612, 456), message, font=fit_font(message, 27, 780), fill=(229, 233, 244, 255))
 
     group_label = ("GROUP  ·  " + (group_name or "Telegram group")).strip()
     if len(group_label) > 58:
