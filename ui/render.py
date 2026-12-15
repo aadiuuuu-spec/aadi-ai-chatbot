@@ -8,6 +8,8 @@ import re
 import unicodedata
 from pathlib import Path
 
+from fontTools.ttLib import TTFont
+
 from PIL import Image, ImageChops, ImageDraw, ImageFont, ImageOps, features
 
 try:
@@ -36,6 +38,7 @@ MATH_FONT = FONT_DIR / "NotoSansMath-Regular.ttf"
 UNICODE_FALLBACK_FONT = LATIN_FONT
 EMOJI_DIR = Path(__file__).resolve().parents[1] / "assets" / "emoji"
 _EMOJI_CACHE = {}
+_FONT_CMAP_CACHE = {}
 _RAQM_WARNING_EMITTED = False
 
 
@@ -301,22 +304,38 @@ def _emoji_png(cluster):
 
 
 def _font_has_glyph(font, text):
-    """Check every visible code point against several missing-glyph sentinels."""
+    """Use OpenType cmap coverage; zero-advance combining marks have empty masks."""
     if not text or text.isspace():
         return True
+    path = getattr(font, "path", None)
+    if path:
+        try:
+            key = str(Path(path).resolve())
+            if key not in _FONT_CMAP_CACHE:
+                ttfont = TTFont(key, lazy=True)
+                _FONT_CMAP_CACHE[key] = ttfont.getBestCmap() or {}
+                ttfont.close()
+            cmap = _FONT_CMAP_CACHE[key]
+            for char in text:
+                if unicodedata.category(char) == "Cf" or char in ("\ufe0e", "\ufe0f"):
+                    continue
+                glyph_name = cmap.get(ord(char))
+                if not glyph_name or glyph_name == ".notdef":
+                    return False
+            return True
+        except (OSError, KeyError, ValueError, TypeError):
+            log.exception("OpenType cmap lookup failed for %s", path)
+            return False
+    # File-less test doubles and Pillow's embedded default font.
     try:
         missing = set()
         for sentinel in ("\U0010FFFF", "\u0378", "\uFFFF"):
-            try:
-                mask = font.getmask(sentinel)
-                signature = (getattr(mask, "size", None), bytes(mask))
-                if signature[1]:
-                    missing.add(signature)
-            except (OSError, ValueError, TypeError):
-                continue
+            mask = font.getmask(sentinel)
+            signature = (getattr(mask, "size", None), bytes(mask))
+            if signature[1]:
+                missing.add(signature)
         for char in text:
-            category = unicodedata.category(char)
-            if category == "Cf" or char in ("\ufe0e", "\ufe0f"):
+            if unicodedata.category(char) in {"Cf", "Mn", "Me"} or char in ("\ufe0e", "\ufe0f"):
                 continue
             actual = font.getmask(char)
             signature = (getattr(actual, "size", None), bytes(actual))
