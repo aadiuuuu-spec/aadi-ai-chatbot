@@ -689,7 +689,7 @@ MENU_PAGES = {
         "🧩 <b>GAMES & PUZZLES</b>\n\n"
         "/puzzle — Get a puzzle and answer in the chat.\n"
         "/tictactoe — Reply to another member to start Tic-Tac-Toe.\n"
-        "/couple — Generate a playful random pair from the group.\n"
+        "/couples — Generate a playful random pair from the group.\n"
         "/g number — Submit a guess in the active number event.\n"
         "/truth [en|hi] — Get a conversation question.\n"
         "/dare [en|hi] — Get a safe, chat-only prompt.\n"
@@ -727,7 +727,7 @@ MENU_PAGES = {
         "<b>Community:</b> /afk · /back · /save · /get · /notes · /groupinfo\n"
         "<b>Profile:</b> /profile · /bal · /level · /xp · /rank · /streak · /leaderboard · /top\n"
         "<b>Economy:</b> /daily · /work · /give · /rob · /protect\n"
-        "<b>Games:</b> /g · /couple · /puzzle · /tictactoe · /kill · /revive · /truth · /dare · /game · /join · /endgame\n"
+        "<b>Games:</b> /g · /couples · /puzzle · /tictactoe · /kill · /revive · /truth · /dare · /game · /join · /endgame\n"
         "<b>Friends:</b> /addf · /tag · /t · /ctag · /delf · /allf · /friend · /friends · /setemoji\n"
         "<b>Group tools:</b> /groupinfo · /admin · /admins · /report · /kick · /ban · /unban · /mute · /unmute · /warn · /warnings · /resetwarns · /promote · /demote · /pin · /unpin · /purge · /rules · /setrules · /filters · /delfilters · /filterlist · /addblacklist · /removeblock · /blocklist · /approve · /unapprove · /setwelcome · /delsetwelcome\n"
         "<b>Stickers:</b> /q · /sticker · /own · /pack · /stickerhelp\n"
@@ -823,7 +823,7 @@ async def help_cmd(update, ctx):
         "/daily — Claim a daily reward. /work — Earn coins.\n"
         "/give 100 — Reply to transfer coins. /rob — Fictional in-bot coin challenge. /protect 1, 24 or 48 — Game protection (400 coins).\n\n"
         "<b>🎮 Games</b>\n"
-        "/g 456 — Guess in the active group event. /couple — Random group pair. /puzzle — Get a puzzle.\n"
+        "/g 456 — Guess in the active group event. /couples — Random group pair. /puzzle — Get a puzzle.\n"
         "/tictactoe — Reply to a member to start. /truth en or /dare hi — Safe prompts. Reply to a message with /tr for Hinglish translation.\n"
         "/game — Show a quick prompt. /join — Currently inactive; no joinable game session is implemented. /endgame — Admins clear active in-memory group games. /kill and /revive — Fictional in-bot elimination game; no real-world effect.\n\n"
         "<b>👥 Friends</b>\n"
@@ -2546,28 +2546,27 @@ COUPLE_CAPTIONS = [
 ]
 
 def build_couple_card(first_name, second_name, first_photo, second_photo, percent, caption):
-    """Render a polished, premium editorial-style compatibility card."""
+    """Render a refined magazine-style match card with real member portraits."""
     from PIL import Image, ImageDraw, ImageFont, ImageOps, ImageFilter
-    W, H = 1200, 900
-    base = Image.new("RGB", (W, H))
-    gradient_draw = ImageDraw.Draw(base)
-    # Draw one horizontal line per row (fast; avoids a million Python pixel writes).
-    top, bottom = (19, 22, 31), (37, 28, 38)
-    for y in range(H):
-        t = y / max(1, H - 1)
-        c = tuple(int(top[i] * (1-t) + bottom[i] * t) for i in range(3))
-        gradient_draw.line((0, y, W, y), fill=c)
-    im = base.convert("RGBA")
-    glow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    gd = ImageDraw.Draw(glow)
-    gd.ellipse((-240, -260, 490, 470), fill=(143, 61, 82, 82))
-    gd.ellipse((790, 430, 1450, 1100), fill=(185, 143, 91, 46))
-    im = Image.alpha_composite(im, glow.filter(ImageFilter.GaussianBlur(115)))
-    d = ImageDraw.Draw(im)
+
+    W, H = 1280, 960
+    # Warm paper, ink and restrained wine-red palette.
+    paper = (241, 236, 228)
+    ink = (35, 31, 34)
+    muted = (119, 108, 104)
+    wine = (105, 39, 57)
+    rose = (181, 111, 119)
+    line = (211, 199, 186)
+    canvas = Image.new("RGB", (W, H), paper)
+    d = ImageDraw.Draw(canvas)
 
     serif_paths = [
         "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf",
         "/usr/share/fonts/truetype/liberation2/LiberationSerif-Regular.ttf",
+    ]
+    serif_bold_paths = [
+        "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf",
+        "/usr/share/fonts/truetype/liberation2/LiberationSerif-Bold.ttf",
     ]
     sans_paths = [
         "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
@@ -2577,88 +2576,96 @@ def build_couple_card(first_name, second_name, first_photo, second_photo, percen
         "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
         "/usr/share/fonts/truetype/liberation2/LiberationSans-Bold.ttf",
     ]
+
     def font(paths, size):
         for path in paths:
             try:
                 return ImageFont.truetype(path, size)
             except Exception:
-                continue
+                pass
         return ImageFont.load_default()
 
-    ivory = (247, 240, 231, 255)
-    muted = (190, 176, 168, 255)
-    rose = (218, 151, 157, 255)
-    gold = (207, 174, 122, 255)
-    panel = (255, 255, 255, 13)
+    def fit_font(draw, text, paths, size, max_width, minimum=18):
+        while size > minimum:
+            candidate = font(paths, size)
+            box = draw.textbbox((0, 0), text, font=candidate)
+            if box[2] - box[0] <= max_width:
+                return candidate
+            size -= 1
+        return font(paths, minimum)
 
-    # Double frame and precise editorial grid.
-    d.rounded_rectangle((24, 24, W-24, H-24), radius=28, outline=(207,174,122,150), width=2)
-    d.rounded_rectangle((39, 39, W-39, H-39), radius=21, outline=(255,255,255,32), width=1)
-    d.text((W//2, 83), "S A M   /   SOCIAL MATCH", font=font(bold_paths, 16), fill=gold, anchor="mm")
-    d.line((470, 119, 730, 119), fill=(207,174,122,180), width=1)
-    d.text((W//2, 171), "The chemistry report", font=font(serif_paths, 54), fill=ivory, anchor="mm")
-    d.text((W//2, 222), "TWO PROFILES. ONE UNEXPECTED CONNECTION.", font=font(sans_paths, 13), fill=muted, anchor="mm")
+    # Fine outer rules and masthead.
+    d.rounded_rectangle((25, 25, W-25, H-25), radius=20, outline=line, width=2)
+    d.text((72, 68), "S A M   /   SOCIAL CLUB", font=font(bold_paths, 15), fill=wine)
+    d.text((W-72, 68), "THE MATCH EDITION     Nº 01", font=font(sans_paths, 13), fill=muted, anchor="ra")
+    d.line((72, 101, W-72, 101), fill=line, width=2)
 
-    # Portrait panels with soft shadow and circular photo crops.
-    centers = [(300, 493), (900, 493)]
+    d.text((W//2, 159), "THE PAIRING", font=font(serif_paths, 66), fill=ink, anchor="mm")
+    d.text((W//2, 213), "TWO MEMBERS  /  ONE UNEXPECTED MATCH", font=font(bold_paths, 13), fill=muted, anchor="mm")
+    d.line((500, 246, 780, 246), fill=rose, width=2)
+
     names = [str(first_name or "Member").strip(), str(second_name or "Member").strip()]
     photos = [first_photo, second_photo]
-    for (cx, cy), raw, name in zip(centers, photos, names):
-        shadow = Image.new("RGBA", (W, H), (0,0,0,0))
-        sh = ImageDraw.Draw(shadow)
-        sh.ellipse((cx-158, cy-151, cx+158, cy+165), fill=(0,0,0,125))
-        im = Image.alpha_composite(im, shadow.filter(ImageFilter.GaussianBlur(20)))
-        d = ImageDraw.Draw(im)
-        d.ellipse((cx-151, cy-151, cx+151, cy+151), fill=(32,29,35,255), outline=gold, width=3)
+    card_boxes = [(82, 286, 548, 733), (732, 286, 1198, 733)]
+    photo_boxes = [(101, 305, 529, 650), (751, 305, 1179, 650)]
+
+    for idx, (name, raw, box, photo_box) in enumerate(zip(names, photos, card_boxes, photo_boxes)):
+        x0, y0, x1, y1 = box
+        # Subtle offset shadow, clean white mat and fine border.
+        shadow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        sd = ImageDraw.Draw(shadow)
+        sd.rounded_rectangle((x0+5, y0+9, x1+5, y1+9), radius=18, fill=(45, 35, 37, 42))
+        canvas = Image.alpha_composite(canvas.convert("RGBA"), shadow.filter(ImageFilter.GaussianBlur(12)))
+        d = ImageDraw.Draw(canvas)
+        d.rounded_rectangle(box, radius=18, fill=(250, 247, 241, 255), outline=(215, 204, 192, 255), width=2)
+
+        px0, py0, px1, py1 = photo_box
+        target_size = (px1-px0, py1-py0)
         avatar = None
         if raw:
             try:
                 avatar = Image.open(io.BytesIO(raw)).convert("RGB")
-                avatar = ImageOps.fit(avatar, (270,270), centering=(0.5,0.34))
+                avatar = ImageOps.fit(avatar, target_size, method=Image.Resampling.LANCZOS, centering=(0.5, 0.38))
             except Exception:
                 avatar = None
         if avatar is None:
-            avatar = Image.new("RGB", (270,270), (70,58,68))
+            # Neutral monogram tile; never fabricate a face when a photo is unavailable.
+            avatar = Image.new("RGB", target_size, (224, 214, 207) if idx == 0 else (218, 207, 204))
             ad = ImageDraw.Draw(avatar)
-            ad.ellipse((86,35,184,133), fill=(194,145,137))
-            ad.rounded_rectangle((42,118,228,300), radius=88, fill=(128,85,98))
-        mask = Image.new("L", (270,270), 0)
-        ImageDraw.Draw(mask).ellipse((0,0,269,269), fill=255)
-        im.paste(avatar, (cx-135,cy-135), mask)
-        d = ImageDraw.Draw(im)
-        d.ellipse((cx-137,cy-137,cx+137,cy+137), outline=(247,240,231,220), width=3)
+            initial = (name[:1] or "?").upper()
+            ad.ellipse((target_size[0]//2-74, 55, target_size[0]//2+74, 203), fill=(174, 137, 132))
+            ad.rounded_rectangle((target_size[0]//2-135, 184, target_size[0]//2+135, target_size[1]+95), radius=110, fill=(113, 76, 85))
+            ad.text((target_size[0]//2, target_size[1]-48), initial, font=font(serif_bold_paths, 32), fill=(255, 248, 240), anchor="mm")
 
-        # Name plate: measured text width prevents long names from clipping.
-        name_size = 31
-        while name_size > 17:
-            nf = font(serif_paths, name_size)
-            bbox = d.textbbox((0,0), name, font=nf)
-            if bbox[2]-bbox[0] <= 410:
-                break
-            name_size -= 1
-        d.rounded_rectangle((cx-225, 675, cx+225, 739), radius=17, fill=(255,255,255,12), outline=(207,174,122,90), width=1)
-        d.text((cx, 707), name, font=nf, fill=ivory, anchor="mm")
-        d.text((cx, 765), "GROUP MEMBER", font=font(bold_paths, 11), fill=muted, anchor="mm")
+        mask = Image.new("L", target_size, 0)
+        ImageDraw.Draw(mask).rounded_rectangle((0, 0, target_size[0]-1, target_size[1]-1), radius=10, fill=255)
+        canvas.paste(avatar, (px0, py0), mask)
+        d = ImageDraw.Draw(canvas)
+        d.text(((x0+x1)//2, 682), name, font=fit_font(d, name, serif_paths, 39, x1-x0-54, 19), fill=ink, anchor="mm")
+        d.text(((x0+x1)//2, 711), "GROUP MEMBER  ·  0" + str(idx+1), font=font(bold_paths, 10), fill=muted, anchor="mm")
 
-    # Central score medallion layered over the gap, deliberately compact.
-    d = ImageDraw.Draw(im)
-    d.ellipse((500, 385, 700, 585), fill=(29,25,34,255), outline=gold, width=3)
-    d.ellipse((512, 397, 688, 573), outline=(255,255,255,45), width=1)
-    d.text((600, 438), "MATCH", font=font(bold_paths, 13), fill=rose, anchor="mm")
-    d.text((600, 493), f"{int(percent)}%", font=font(serif_paths, 57), fill=ivory, anchor="mm")
-    d.text((600, 544), "COMPATIBILITY", font=font(sans_paths, 10), fill=muted, anchor="mm")
+    # Center connector: compact, legible and not laid over either portrait.
+    d = ImageDraw.Draw(canvas)
+    d.ellipse((592, 445, 688, 541), fill=paper, outline=wine, width=3)
+    d.text((640, 492), "×", font=font(serif_paths, 52), fill=wine, anchor="mm")
+    d.line((548, 493, 590, 493), fill=rose, width=2)
+    d.line((690, 493, 732, 493), fill=rose, width=2)
 
-    # Footer caption sits in a dedicated quiet zone.
+    # Score panel with clear hierarchy.
+    d.rounded_rectangle((82, 772, 1198, 904), radius=16, fill=wine)
+    d.text((122, 805), "COMPATIBILITY INDEX", font=font(bold_paths, 12), fill=(236, 210, 204))
+    d.text((122, 850), f"{int(percent)}%", font=font(serif_paths, 47), fill=(255, 246, 237), anchor="lm")
+    bar_x0, bar_y, bar_x1 = 390, 850, 1090
+    d.rounded_rectangle((bar_x0, bar_y-6, bar_x1, bar_y+6), radius=6, fill=(151, 91, 101))
+    fill_end = bar_x0 + int((bar_x1-bar_x0) * max(0, min(100, int(percent))) / 100)
+    if fill_end > bar_x0:
+        d.rounded_rectangle((bar_x0, bar_y-6, fill_end, bar_y+6), radius=6, fill=(245, 218, 194))
+    d.text((1090, 823), "JUST FOR FUN", font=font(bold_paths, 10), fill=(236, 210, 204), anchor="ra")
     clean_caption = " ".join(str(caption or "").split())
-    caption_size = 16
-    caption_font = font(sans_paths, caption_size)
-    max_width = 900
-    while clean_caption and d.textbbox((0,0), clean_caption, font=caption_font)[2] > max_width and caption_size > 12:
-        caption_size -= 1
-        caption_font = font(sans_paths, caption_size)
-    d.line((300, 817, 900, 817), fill=(207,174,122,100), width=1)
-    d.text((W//2, 847), clean_caption, font=caption_font, fill=rose, anchor="mm")
-    return im.convert("RGB")
+    caption_font = fit_font(d, clean_caption, sans_paths, 15, 700, 11)
+    d.text((1090, 875), clean_caption, font=caption_font, fill=(255, 235, 224), anchor="ra")
+    d.text((W//2, 932), "SAM  •  GROUP CONNECTIONS", font=font(bold_paths, 10), fill=muted, anchor="mm")
+    return canvas.convert("RGB")
 
 async def couple(update,ctx):
     msg=update.effective_message
@@ -3012,7 +3019,7 @@ async def group_tools(update,ctx):
             "<b>Moderation:</b> /kick · /ban · /unban · /mute · /unmute · /warn · /warnings · /resetwarns · /promote · /demote\n"
             "<b>Message and group tools:</b> /pin · /unpin · /purge · /d · /rules · /setrules · /filters · /delfilters · /filterlist · /addblacklist · /removeblock · /blocklist · /approve · /unapprove · /setwelcome · /delsetwelcome · /save · /get · /notes\n"
             "<b>Community:</b> /afk · /back · /groupinfo · /myid\n"
-            "<b>Games and fun:</b> /truth · /dare · /game · /join · /endgame · /couple · /g · /puzzle · /tictactoe\n"
+            "<b>Games and fun:</b> /truth · /dare · /game · /join · /endgame · /couples · /g · /puzzle · /tictactoe\n"
             "<b>Translation:</b> Reply to a message with /tr for Hinglish, or add a language such as /tr jp or /tr hindi.\n"
             "<b>Information:</b> /info · /developer · /ping · /admin · /admins · /report\n\n"
             "Some actions require administrator permissions and the bot's required group permissions.",
