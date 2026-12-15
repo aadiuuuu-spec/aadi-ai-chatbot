@@ -489,18 +489,43 @@ def _load_cached_family_font(family, size, cache):
 
 
 def _wrap_rich(text, size, max_width, cache, *, bidi=True):
+    """Wrap at word boundaries; split only a word wider than the whole line."""
     lines = []
     # Accept both real line breaks and escaped line-break text pasted by clients.
     text = (text or "").replace("\\n", "\n")
+
+    def append_word_chunks(word, current):
+        """Append a single overlong word, splitting only at grapheme boundaries."""
+        chunks = []
+        chunk = []
+        for cluster in _clusters(word):
+            candidate = chunk + [cluster]
+            if chunk and _line_width(candidate, size, cache, bidi=bidi) > max_width:
+                chunks.append("".join(chunk))
+                chunk = [cluster]
+            else:
+                chunk = candidate
+        if chunk:
+            chunks.append("".join(chunk))
+        if current:
+            lines.append("".join(current))
+        if len(chunks) > 1:
+            lines.extend(chunks[:-1])
+            return list(_clusters(chunks[-1]))
+        return list(_clusters(chunks[0])) if chunks else []
+
     for paragraph in text.split("\n"):
         current = []
-        for cluster in _clusters(paragraph):
-            candidate = current + [cluster]
+        for word in paragraph.split():
+            word_clusters = _clusters(word)
+            candidate = current + ([" "] if current else []) + word_clusters
             if current and _line_width(candidate, size, cache, bidi=bidi) > max_width:
                 lines.append("".join(current))
-                current = [cluster]
+                current = []
+            if _line_width(word_clusters, size, cache, bidi=bidi) > max_width:
+                current = append_word_chunks(word, current)
             else:
-                current = candidate
+                current.extend(([" "] if current else []) + word_clusters)
         lines.append("".join(current))
     return lines or [""]
 
