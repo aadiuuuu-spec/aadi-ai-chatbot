@@ -37,3 +37,35 @@ def test_quote_name_fallback_maps_unsupported_latin_small_caps():
 
 def test_quote_glyph_check_rejects_a_missing_script_glyph():
     assert renderer._font_has_glyph(FakeFont(), "ꪜ") is False
+
+
+def test_qr_generates_quote_for_anonymous_group_admin(monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+    import sticker_studio
+
+    async def fake_make(context, replied, **kwargs):
+        assert replied.text == "quoted text"
+        return b"generated-sticker"
+
+    monkeypatch.setattr(sticker_studio, "_make_quote_sticker", fake_make)
+
+    class Message:
+        reply_to_message = SimpleNamespace(message_id=10, text="quoted text")
+        chat_id = -100123
+        message_id = 11
+
+        async def reply_sticker(self, data, **kwargs):
+            self.sent = data
+
+        async def reply_text(self, text, **kwargs):
+            self.error = text
+
+    message = Message()
+    update = SimpleNamespace(
+        effective_message=message,
+        effective_user=None,
+        update_id=12345,
+    )
+    asyncio.run(sticker_studio.qr_command(update, SimpleNamespace(args=[])))
+    assert message.sent == b"generated-sticker"
