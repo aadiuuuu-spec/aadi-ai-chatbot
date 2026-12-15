@@ -257,9 +257,13 @@ def _font_safe_cluster(cluster, font):
         # Unicode small-cap Latin letters are not all compatibility-mapped by NFKC.
         unicode_name = unicodedata.name(char, "")
         match = re.fullmatch(r"LATIN LETTER SMALL CAPITAL ([A-Z])", unicode_name)
-        fallback = match.group(1) if match else "·"
-        output.append(fallback if _font_has_glyph(font, fallback) else "·")
-    return "".join(output) or "·"
+        fallback = match.group(1) if match else {
+            "TAI VIET LETTER LOW PO": "P",
+        }.get(unicode_name)
+        if fallback and _font_has_glyph(font, fallback):
+            output.append(fallback)
+        # Omit unsupported decorative marks instead of drawing misleading dots.
+    return "".join(output)
 
 def _measure_cluster(cluster, size, cache):
     if cluster.isspace():
@@ -547,7 +551,7 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
     mask = Image.new("L", (avatar_size,avatar_size), 0)
     ImageDraw.Draw(mask).ellipse((0,0,avatar_size-1,avatar_size-1), fill=255)
     avatar.putalpha(mask)
-    canvas.alpha_composite(avatar, (10, top+card_height-avatar_size+2))
+    canvas.alpha_composite(avatar, (max(4, left-avatar_size+10), top+card_height-avatar_size+2))
 
     draw = ImageDraw.Draw(canvas)
     name_y = top + 18
