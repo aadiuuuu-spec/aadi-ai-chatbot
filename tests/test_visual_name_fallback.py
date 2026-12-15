@@ -126,3 +126,11 @@ def test_name_fallback_preserves_join_controls():
     font = renderer._load_font(renderer.LATIN_FONT, 28)
     assert renderer._font_safe_cluster("\u200c", font) == "\u200c"
     assert renderer._font_safe_cluster("\u200d", font) == "\u200d"
+
+
+def test_decorative_name_combining_marks_stay_with_their_bases():
+    clusters = renderer._clusters(DECORATIVE_TEST_NAME)
+    assert clusters[0].startswith("⎯")
+    assert "꯭" in clusters[0]
+    assert any(cluster.startswith("𝛊") and "፝" in cluster and "֟" in cluster for cluster in clusters)
+    assert any(cluster.startswith("ʏ") and "⃖" in cluster for cluster in clusters)
