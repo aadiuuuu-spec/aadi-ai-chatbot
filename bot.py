@@ -648,7 +648,7 @@ MENU_PAGES = {
         "/g number — Submit a guess in the active number event.\n"
         "/truth [en|hi] — Get a conversation question.\n"
         "/dare [en|hi] — Get a safe, chat-only prompt.\n"
-        "/tr [en|hi] — Get a truth-or-dare style prompt.\n"
+        "/tr [en|hi] — Reply to a message to translate it (default: Hinglish).\n"
         "/game — Show the quick group-game prompt.\n"
         "/join — Currently inactive; no joinable game session is running.\n"
         "/endgame — Admins clear active in-memory group games, including Tic-Tac-Toe.\n"
@@ -682,7 +682,7 @@ MENU_PAGES = {
         "<b>Community:</b> /afk · /back · /save · /get · /notes · /groupinfo\n"
         "<b>Profile:</b> /profile · /bal · /level · /xp · /rank · /streak · /leaderboard · /top\n"
         "<b>Economy:</b> /daily · /work · /give · /rob · /protect\n"
-        "<b>Games:</b> /g · /couple · /puzzle · /tictactoe · /kill · /revive · /truth · /dare · /tr · /game · /join · /endgame\n"
+        "<b>Games:</b> /g · /couple · /puzzle · /tictactoe · /kill · /revive · /truth · /dare · /game · /join · /endgame\n"
         "<b>Friends:</b> /addf · /tag · /t · /ctag · /delf · /allf · /friend · /friends · /setemoji\n"
         "<b>Group tools:</b> /groupinfo · /admin · /admins · /report · /kick · /ban · /unban · /mute · /unmute · /warn · /warnings · /resetwarns · /promote · /demote · /pin · /unpin · /purge · /rules · /setrules · /filters · /delfilters · /filterlist · /addblacklist · /removeblock · /blocklist · /approve · /unapprove · /setwelcome · /delsetwelcome\n"
         "<b>Stickers:</b> /q · /sticker · /own · /pack · /stickerhelp\n"
@@ -2865,7 +2865,7 @@ async def group_tools(update,ctx):
                 GAMES.pop(game_key,None); removed+=1
         message="🎮 <b>GAME ENDED</b>\nActive in-memory group games were cleared." if removed else "ℹ️ No active in-memory group game was found."
         return await msg.reply_text(small_caps_html(message),parse_mode="HTML")
-    if cmd in {"truth","dare","tr"}:
+    if cmd in {"truth","dare"}:
         lang=(args[0].lower() if args else "en")
         truths={"en":["What is one skill you'd like to learn?","What is a small thing that makes your day better?","Which fictional world would you visit?"],
                 "hi":["Tum kaunsi skill seekhna chahoge?","Tumhari favourite yaad kaunsi hai?","Kaunsi fictional duniya visit karna chahoge?"]}
@@ -2881,9 +2881,9 @@ async def group_tools(update,ctx):
         from urllib.parse import quote_plus
         return await msg.reply_text(small_caps_html("🔎 Search: https://www.google.com/search?q="+quote_plus(" ".join(args))),disable_web_page_preview=True)
     if cmd=="game":
-        return await msg.reply_text(small_caps_html("🎮 Quick prompt: use /tr for a random truth-or-dare prompt, or /puzzle for a puzzle."))
+        return await msg.reply_text(small_caps_html("🎮 Quick prompt: use /truth for a conversation question, /dare for a safe prompt, or /puzzle for a puzzle."))
     if cmd=="join":
-        return await msg.reply_text(small_caps_html("ℹ️ There is no active joinable game session right now. Try /tr or /puzzle."))
+        return await msg.reply_text(small_caps_html("ℹ️ There is no active joinable game session right now. Try /truth or /puzzle."))
     if cmd=="ping":
         return await msg.reply_text(small_caps_html("🏓 Pong!"))
     if cmd=="developer":
@@ -2946,6 +2946,69 @@ async def group_text_tools(update,ctx):
     for word,reply in filters_data.items():
         if word in text:
             await msg.reply_text(reply,parse_mode=None); break
+
+async def translate_command(update, ctx):
+    """Translate a replied-to message; default output is natural Roman Hinglish."""
+    msg = update.effective_message
+    if not msg:
+        return
+    target = msg.reply_to_message
+    source = (target.text or target.caption or "").strip() if target else ""
+    if not source:
+        return await msg.reply_text(
+            "Reply to any text message with /tr to translate it into Hinglish.\\n"
+            "Examples: /tr jp · /tr japanese · /tr hindi · /tr french"
+        )
+    if len(source) > 6000:
+        return await msg.reply_text("That message is too long to translate. Please use a message under 6,000 characters.")
+
+    requested = " ".join(ctx.args or []).strip()
+    aliases = {
+        "jp": "Japanese", "ja": "Japanese", "jpn": "Japanese",
+        "hi": "Hindi", "hin": "Hindi", "en": "English", "eng": "English",
+        "bn": "Bengali", "bangla": "Bengali", "ur": "Urdu", "ar": "Arabic",
+        "ko": "Korean", "kr": "Korean", "zh": "Chinese", "cn": "Chinese",
+        "es": "Spanish", "fr": "French", "de": "German", "it": "Italian",
+        "pt": "Portuguese", "ru": "Russian", "tr": "Turkish",
+    }
+    if not requested or requested.lower() in {"hinglish", "hng", "roman hindi"}:
+        language = "natural Roman Hinglish (Hindi written in Latin letters, mixed naturally with common English)"
+        heading = "HINGLISH"
+    else:
+        language = aliases.get(requested.lower(), requested)
+        heading = language.upper()
+
+    if not KEY:
+        return await msg.reply_text("Translation is temporarily unavailable because the translation service is not configured.")
+
+    prompt = (
+        "Translate the source message faithfully into " + language + ". "
+        "Preserve meaning, tone, emojis, names, usernames, URLs, and line breaks. "
+        "Do not answer, explain, summarize, or add commentary. Return only the translated text. "
+        "Keep names and links unchanged.\\n\\nSOURCE MESSAGE:\\n" + source
+    )
+    try:
+        timeout = httpx.Timeout(30.0, connect=6.0)
+        async with httpx.AsyncClient(timeout=timeout) as client:
+            response = await client.post(
+                "https://api.groq.com/openai/v1/chat/completions",
+                headers={"Authorization": f"Bearer {KEY}"},
+                json={"model": MODEL, "temperature": 0.1, "max_tokens": 1800,
+                      "messages": [{"role": "user", "content": prompt}]},
+            )
+            response.raise_for_status()
+            translated = (response.json().get("choices", [{}])[0].get("message", {}).get("content") or "").strip()
+        if not translated:
+            raise ValueError("Empty translation response")
+        return await msg.reply_text(
+            "🌐 <b>" + html.escape(heading) + " TRANSLATION</b>\\n\\n" + html.escape(translated),
+            parse_mode="HTML", disable_web_page_preview=True,
+            reply_to_message_id=target.message_id,
+        )
+    except Exception:
+        log.exception("Translation command failed")
+        return await msg.reply_text("Translation failed right now. Please try again in a moment.")
+
 
 async def safe_group_tools(update, ctx):
     try:
@@ -3115,7 +3178,8 @@ def build_application():
         "delf":delete_friend,"allf":all_friends,"friend":friend_count,"friends":friends_help,
         "setemoji":set_friend_emoji,"admin":admin_list,"admins":admin_list,"report":report_admins}
     for name,fn in commands.items(): app.add_handler(CommandHandler(name,fn))
-    group_names=("kick","mute","unmute","warn","warnings","resetwarns","promote","demote","pin","unpin","purge","rules","filterlist","setrules","filters","delfilters","filterlist","addblacklist","removeblock","blocklist","approve","unapprove","setwelcome","delsetwelcome","endgame","truth","dare","tr","google","game","join","info","developer","ping","commands","save","get","notes")
+    app.add_handler(CommandHandler("tr", translate_command))
+    group_names=("kick","mute","unmute","warn","warnings","resetwarns","promote","demote","pin","unpin","purge","rules","filterlist","setrules","filters","delfilters","filterlist","addblacklist","removeblock","blocklist","approve","unapprove","setwelcome","delsetwelcome","endgame","truth","dare","google","game","join","info","developer","ping","commands","save","get","notes")
     # Keep Telegram command registration deterministic and avoid duplicate handlers.
     for name in unique_command_names(group_names):
         app.add_handler(CommandHandler(name, safe_group_tools))
