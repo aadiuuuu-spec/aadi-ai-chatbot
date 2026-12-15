@@ -324,48 +324,15 @@ def _draw_rich_line(draw, xy, text, size, fill, cache, emoji_layer):
 
 
 def normalize_and_shape_text(value):
-    """Normalize display names and previews, including compatibility-styled Latin."""
-    value = unicodedata.normalize(
-        "NFKC", (value or "").replace("\r", "").replace("\x00", "")
+    """Preserve the user's exact Unicode spelling; sanitize controls only."""
+    value = (value or "").replace("\r", "").replace("\x00", "")
+    value = "".join(
+        char for char in value
+        if char in "\n\t" or unicodedata.category(char) not in {"Cc", "Cs"}
     )
-    normalized = []
-    # Telegram display names often mix mathematical alphabets, phonetic Latin,
-    # combining overlays, and ornamental separators. Normalize the Latin forms
-    # before font selection so the sender name remains readable in every font.
-    special_latin = {
-        0xAADC: "v",  # Tai Viet low-po used as a decorative v
-        0x0288: "t",  # t with retroflex hook
-        0x028F: "y",  # small capital Y
-        0x028C: "a",  # turned v commonly used as a decorative a
-        0x1D6CA: "i",  # mathematical bold small iota used as a decorative i
-        0x0627: "",  # Decorative Arabic alef is a separator in some mixed-style names
-    }
-    for char in value:
-        cp = ord(char)
-        if cp in special_latin:
-            char = special_latin[cp]
-        elif unicodedata.combining(char) or unicodedata.category(char) in {"Cf", "Mn", "Me"}:
-            continue
-        else:
-            decomposed = unicodedata.normalize("NFKD", char)
-            if decomposed and decomposed.isascii() and decomposed.isalnum():
-                char = decomposed
-            else:
-                char_name = unicodedata.name(char, "")
-                if "LATIN LETTER SMALL CAPITAL " in char_name:
-                    letter = char_name.rsplit(" ", 1)[-1]
-                    if len(letter) == 1 and letter.isalpha():
-                        char = letter.lower()
-                elif char_name.startswith("LATIN SMALL LETTER "):
-                    tail = char_name[len("LATIN SMALL LETTER "):]
-                    if tail and tail[0].isalpha():
-                        char = tail[0].lower()
-        normalized.append(char)
-    value = "".join(normalized)
-    value = re.sub(r"[ \t]+", " ", value)
-    value = re.sub(r"\n[ \t]*\n(?:[ \t]*\n)+", "\n\n", value)
-    return value.strip(" \n\t")
-
+    value = re.sub(r"[ \\t]+", " ", value)
+    value = re.sub(r"\\n[ \\t]*\\n(?:[ \\t]*\\n)+", "\\n\\n", value)
+    return value.strip(" \\n\\t")
 
 def normalize_body_text(value):
     """Preserve body typography and whitespace while removing unsafe controls."""
@@ -471,7 +438,7 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
 
     cache = {}
     body = normalize_body_text(text)[:MAX_QUOTE_CHARS] or " "
-    sender_name = normalize_and_shape_text(sender_name or "Telegram User")[:48] or "Telegram User"
+    sender_name = normalize_and_shape_text(sender_name or "Telegram User") or "Telegram User"
     preview = _normalize_preview_text(reply_preview or "")[:180]
 
     body_size = max(
