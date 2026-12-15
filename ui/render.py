@@ -377,6 +377,19 @@ def _line_width(clusters, size, cache, *, bidi=True):
             width += size * tile.width / max(1, tile.height) + 2
             continue
         font = _script_font(cluster, size, cache)
+        marks = any(
+            unicodedata.category(ch) in {"Mn", "Mc", "Me"} for ch in cluster
+        )
+        if marks and not _font_has_glyph(font, cluster):
+            flush()
+            base = "".join(
+                ch for ch in cluster
+                if unicodedata.category(ch) not in {"Mn", "Mc", "Me", "Cf"}
+                and ch not in ("\ufe0e", "\ufe0f", "\u200d")
+            )
+            if base and _font_has_glyph(font, base):
+                width += float(font.getlength(base))
+                continue
         if run and font is not active_font:
             flush()
         active_font = font
