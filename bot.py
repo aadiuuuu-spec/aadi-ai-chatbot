@@ -160,6 +160,17 @@ SYSTEM = (
     "preserve names as names, and translate only the requested content. Do not add "
     "the name Sam to the translated sentence unless it is part of the source text. "
 
+    "BAKA-INSPIRED CHAT FLOW (original Sam personality): Make ordinary Telegram conversation feel spontaneous and responsive. "
+    "For a greeting, greet back simply and, when it fits, ask one natural question. When asked how you are, answer briefly and return the interest naturally. "
+    "Pick up the exact thread: if the user says they arrived after a playful invitation, acknowledge that callback instead of starting a new topic. "
+    "React to the emotional meaning first, then add at most one short follow-up when it genuinely fits. Use varied natural Hinglish, not canned templates. "
+    "A short reply is often better than a paragraph. Do not force a question after every message, and do not repeat the same phrase across turns. "
+    "STICKER DECISION: You may append exactly one machine marker at the very end of your answer when a sticker would genuinely add expression: "
+    "[[SAM_STICKER:laugh]], [[SAM_STICKER:happy]], [[SAM_STICKER:wow]], [[SAM_STICKER:sad]], "
+    "[[SAM_STICKER:excited]], [[SAM_STICKER:shy]], [[SAM_STICKER:wtf]], or [[SAM_STICKER:care]]. "
+    "Use a sticker only for a clear expressive moment, not for routine greetings, factual answers, or every message. Never invent other marker names. "
+    "The marker is hidden from the user by the application. Do not describe the marker. Never select hug, kiss, love, or any physical/intimate sticker. "
+    "Keep reactions and stickers occasional and context-appropriate; text alone is usually enough. "
     "Keep everything age-appropriate and safe. Do not assist harm or wrongdoing. "
     "For unsafe requests, set a brief, natural boundary without scolding or overexplaining."
 )
@@ -535,6 +546,22 @@ async def auto_reaction(bot,kind,cid,reply_id):
         )
     except Exception:
         log.debug("Telegram emoji reaction unavailable for chat %s",cid,exc_info=True)
+
+async def conversation_sticker(bot,kind,cid,reply_id):
+    """Send an occasional, non-intimate expressive sticker chosen by Sam's chat model."""
+    allowed={"laugh","happy","wow","sad","excited","shy","wtf","care"}
+    if kind not in allowed:
+        return False
+    now=time.time()
+    if now-LAST_AUTO_STICKER.get(cid,0)<15:
+        return False
+    LAST_AUTO_STICKER[cid]=now
+    try:
+        await sticker(bot,kind,cid,reply_id)
+        return True
+    except Exception:
+        log.exception("Conversation sticker failed for mood %s",kind)
+        return False
 
 async def add_sticker(update,ctx):
     if update.effective_user.id not in OWNER_IDS: return await update.message.reply_text(small_caps_html("⛔ Owner only."))
@@ -1638,7 +1665,7 @@ async def ai_reply(history,name):
 
             if response.status_code in retryable_statuses:
                 log.warning(
-                    "Groq temporary HTTP %s on attempt %s/3",
+                    "Groq temporary HTTP %s on attempt %s/2",
                     response.status_code,
                     attempt + 1,
                 )
@@ -1663,8 +1690,8 @@ async def ai_reply(history,name):
             ).strip()
 
             if not raw:
-                log.warning("Groq returned an empty assistant response on attempt %s/3", attempt + 1)
-                if attempt < 2:
+                log.warning("Groq returned an empty assistant response on attempt %s/2", attempt + 1)
+                if attempt < 1:
                     await asyncio.sleep(0.5 * (attempt + 1))
                     continue
                 return "Tumhara message mil gaya, lekin jawab abhi generate nahi hua. Ek baar phir poochna. 😅"
@@ -1674,11 +1701,11 @@ async def ai_reply(history,name):
 
         except (httpx.TimeoutException, httpx.TransportError) as exc:
             log.warning(
-                "Groq network/timeout error on attempt %s/3: %s",
+                "Groq network/timeout error on attempt %s/2: %s",
                 attempt + 1,
                 type(exc).__name__,
             )
-            if attempt < 2:
+            if attempt < 1:
                 await asyncio.sleep(0.8 * (attempt + 1))
                 continue
             return "Reply service se connection abhi nahi ban paaya. Thodi der baad phir try karna. 😅"
@@ -1880,11 +1907,22 @@ async def chat_reply(update,ctx):
         await ctx.bot.send_chat_action(chat_id=update.effective_chat.id, action="typing")
         answer=await ai_reply(history,name)
     except Exception:
-        log.exception("Sam chat handler failed while generating or sending a reply")
-        return await msg.reply_text("The response service is temporarily unavailable. Please try again shortly.",parse_mode=None)
+        log.exception("Sam chat handler failed while generating a reply")
+        return await msg.reply_text("Abhi reply generate nahi ho paaya. Ek baar phir bhejna.",parse_mode=None)
+
+    # The model may request one expressive sticker using a private marker.
+    sticker_match=re.search(r"\\[\\[SAM_STICKER:(laugh|happy|wow|sad|excited|shy|wtf|care)\\]\\]\\s*$",answer or "",re.I)
+    sticker_kind=sticker_match.group(1).lower() if sticker_match else None
+    if sticker_match:
+        answer=answer[:sticker_match.start()].rstrip()
+    answer=answer or "Haan, sun rahi hoon."
     save_chat_turns(update.effective_chat.id,update.effective_user.id,msg.text,answer)
-    await msg.reply_text(answer[:4000],parse_mode=None)
-    await auto_reaction(ctx.bot,detect_mood(msg.text),update.effective_chat.id,msg.message_id)
+    sent=await msg.reply_text(answer[:4000],parse_mode=None)
+    if sticker_kind:
+        await conversation_sticker(ctx.bot,sticker_kind,update.effective_chat.id,sent.message_id)
+    mood=detect_mood(msg.text)
+    await auto_reaction(ctx.bot,mood,update.effective_chat.id,msg.message_id)
+    return sent
 
 async def voice_chat_reply(update,ctx):
     msg=update.effective_message
