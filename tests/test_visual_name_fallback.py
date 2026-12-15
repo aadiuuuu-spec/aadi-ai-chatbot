@@ -15,7 +15,7 @@ class FakeMask:
 
 class FakeFont:
     def getmask(self, value):
-        if value in {"\\U0010FFFF", "\\u0378", "\\uFFFF", "ꜱ", "ᴀ", "ᴍ", "ꪜ"}:
+        if value in {"\U0010FFFF", "\u0378", "\uFFFF", "ꜱ", "ᴀ", "ᴍ", "ꪜ"}:
             return FakeMask(b"missing-glyph")
         return FakeMask(value.encode("utf-8"))
 
