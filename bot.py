@@ -2609,7 +2609,7 @@ def build_couple_card(first_name, second_name, first_photo, second_photo, percen
 
     def safe_name(value, fallback):
         raw = unicodedata.normalize("NFKD", str(value or "").strip())
-        special = {0xAADC:"v", 0x0288:"t", 0x028F:"y", 0x028C:"a", 0x0627:"a"}
+        special = {0xAADC:"v", 0x0288:"t", 0x028F:"y", 0x028C:"a", 0x0627:""}
         pieces = []
         for char in raw:
             cp = ord(char)
@@ -2674,15 +2674,28 @@ def build_couple_card(first_name, second_name, first_photo, second_photo, percen
 
         if avatar is None:
             # Designed monogram fallback, not a fake portrait.
-            base = (232, 219, 211) if idx == 0 else (226, 214, 211)
-            avatar = Image.new("RGB", target, base)
+            # Editorial monogram tile: visually intentional, not an empty avatar.
+            top_color = (238, 220, 214) if idx == 0 else (224, 213, 222)
+            bottom_color = (214, 177, 180) if idx == 0 else (190, 174, 196)
+            avatar = Image.new("RGB", target, top_color)
+            ap = avatar.load()
+            for yy in range(target[1]):
+                t = yy / max(1, target[1] - 1)
+                color = tuple(round(top_color[k] * (1-t) + bottom_color[k] * t) for k in range(3))
+                for xx in range(target[0]):
+                    ap[xx, yy] = color
             ad = ImageDraw.Draw(avatar)
-            ad.ellipse((target[0]//2-92, 48, target[0]//2+92, 232), fill=(196, 157, 151))
-            ad.ellipse((target[0]//2-76, 64, target[0]//2+76, 216), outline=(250, 240, 231), width=3)
-            initial = name[0].upper() if name else "?"
-            ad.text((target[0]//2, 140), initial, font=get_font(serif_bold, 88), fill=(255, 249, 242), anchor="mm")
-            ad.line((target[0]//2-65, 263, target[0]//2+65, 263), fill=(177, 132, 132), width=2)
-            ad.text((target[0]//2, 293), "PHOTO NOT AVAILABLE", font=get_font(sans_bold, 11), fill=(117, 91, 91), anchor="mm")
+            cx, cy = target[0] // 2, 145
+            for radius, outline, width in (
+                (122, (255, 244, 238), 3),
+                (104, (255, 244, 238), 2),
+                (84, (255, 244, 238), 1),
+            ):
+                ad.ellipse((cx-radius, cy-radius, cx+radius, cy+radius), outline=outline, width=width)
+            initial = "".join(part[0] for part in name.split()[:2]).upper() or "?"
+            ad.text((cx, cy), initial, font=get_font(serif_bold, 82), fill=(255, 250, 246), anchor="mm")
+            ad.line((cx-72, 274, cx+72, 274), fill=(255, 242, 236), width=2)
+            ad.text((cx, 302), "PROFILE PHOTO PRIVATE", font=get_font(sans_bold, 11), fill=(255, 248, 244), anchor="mm")
 
         mask = Image.new("L", target, 0)
         ImageDraw.Draw(mask).rounded_rectangle((0, 0, target[0]-1, target[1]-1), radius=13, fill=255)
