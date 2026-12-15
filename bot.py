@@ -778,7 +778,7 @@ async def help_cmd(update, ctx):
         "/give 100 — Reply to transfer coins. /rob — Fictional in-bot coin challenge. /protect 1, 24 or 48 — Game protection (400 coins).\n\n"
         "<b>🎮 Games</b>\n"
         "/g 456 — Guess in the active group event. /couple — Random group pair. /puzzle — Get a puzzle.\n"
-        "/tictactoe — Reply to a member to start. /truth en or /dare hi — Safe prompts. /tr — Random truth or dare.\n"
+        "/tictactoe — Reply to a member to start. /truth en or /dare hi — Safe prompts. Reply to a message with /tr for Hinglish translation.\n"
         "/game — Show a quick prompt. /join — Currently inactive; no joinable game session is implemented. /endgame — Admins clear active in-memory group games. /kill and /revive — Fictional in-bot elimination game; no real-world effect.\n\n"
         "<b>👥 Friends</b>\n"
         "/addf tag — Reply to save a friend. /tag tag or /t tag — Mention saved friends.\n"
@@ -2896,7 +2896,7 @@ async def group_tools(update,ctx):
             "<b>Moderation:</b> /kick · /ban · /unban · /mute · /unmute · /warn · /warnings · /resetwarns · /promote · /demote\n"
             "<b>Message and group tools:</b> /pin · /unpin · /purge · /d · /rules · /setrules · /filters · /delfilters · /filterlist · /addblacklist · /removeblock · /blocklist · /approve · /unapprove · /setwelcome · /delsetwelcome · /save · /get · /notes\n"
             "<b>Community:</b> /afk · /back · /groupinfo · /myid\n"
-            "<b>Games and fun:</b> /truth · /dare · /tr · /game · /join · /endgame · /couple · /g · /puzzle · /tictactoe\n"
+            "<b>Games and fun:</b> /truth · /dare · /game · /join · /endgame · /couple · /g · /puzzle · /tictactoe\n"
             "<b>Information:</b> /info · /developer · /ping · /admin · /admins · /report\n\n"
             "Some actions require administrator permissions and the bot's required group permissions.",
             parse_mode="HTML")
@@ -2956,7 +2956,7 @@ async def translate_command(update, ctx):
     source = (target.text or target.caption or "").strip() if target else ""
     if not source:
         return await msg.reply_text(
-            "Reply to any text message with /tr to translate it into Hinglish.\\n"
+            "Reply to any text message with /tr to translate it into Hinglish.\n"
             "Examples: /tr jp · /tr japanese · /tr hindi · /tr french"
         )
     if len(source) > 6000:
@@ -2985,7 +2985,7 @@ async def translate_command(update, ctx):
         "Translate the source message faithfully into " + language + ". "
         "Preserve meaning, tone, emojis, names, usernames, URLs, and line breaks. "
         "Do not answer, explain, summarize, or add commentary. Return only the translated text. "
-        "Keep names and links unchanged.\\n\\nSOURCE MESSAGE:\\n" + source
+        "Keep names and links unchanged.\n\nSOURCE MESSAGE:\n" + source
     )
     try:
         timeout = httpx.Timeout(30.0, connect=6.0)
@@ -3001,7 +3001,7 @@ async def translate_command(update, ctx):
         if not translated:
             raise ValueError("Empty translation response")
         return await msg.reply_text(
-            "🌐 <b>" + html.escape(heading) + " TRANSLATION</b>\\n\\n" + html.escape(translated),
+            "🌐 <b>" + html.escape(heading) + " TRANSLATION</b>\n\n" + html.escape(translated),
             parse_mode="HTML", disable_web_page_preview=True,
             reply_to_message_id=target.message_id,
         )
@@ -3095,7 +3095,7 @@ async def set_sam_commands(application):
         ("unapprove", "ᴅᴇᴄʟɪɴᴇ ᴀ ᴊᴏɪɴ ʀᴇǫᴜᴇsᴛ"), ("setwelcome", "sᴇᴛ ᴡᴇʟᴄᴏᴍᴇ ᴛᴇxᴛ"),
         ("delsetwelcome", "ʀᴇᴍᴏᴠᴇ ᴡᴇʟᴄᴏᴍᴇ ᴛᴇxᴛ"), ("endgame", "ᴇɴᴅ ᴛʜᴇ ɢʀᴏᴜᴘ ɢᴀᴍᴇ"),
         ("truth", "ᴛʀᴜᴛʜ ǫᴜᴇsᴛɪᴏɴ"), ("dare", "sᴀғᴇ ғᴜɴ ᴅᴀʀᴇ"),
-        ("tr", "ɢᴇᴛ ᴀ ʀᴀɴᴅᴏᴍ ᴛʀᴜᴛʜ ᴏʀ ᴅᴀʀᴇ"), ("google", "sᴇᴀʀᴄʜ ᴛʜᴇ ᴡᴇʙ"),
+        ("tr", "ᴛʀᴀɴsʟᴀᴛᴇ ᴀ ʀᴇᴘʟɪᴇᴅ ᴍᴇssᴀɢᴇ"), ("google", "sᴇᴀʀᴄʜ ᴛʜᴇ ᴡᴇʙ"),
         ("game", "ɢᴇᴛ ᴀ ǫᴜɪᴄᴋ ɢᴀᴍᴇ ᴘʀᴏᴍᴘᴛ"), ("join", "ᴄʜᴇᴄᴋ ғᴏʀ ᴀᴄᴛɪᴠᴇ ɢᴀᴍᴇs"),
         ("info", "ᴀʙᴏᴜᴛ sᴀᴍ"), ("developer", "sᴀᴍ ᴅᴇᴠᴇʟᴏᴘᴇʀ"), ("ping", "ᴄʜᴇᴄᴋ ʙᴏᴛ ʀᴇsᴘᴏɴsᴇ"), ("d", "ᴅᴇʟᴇᴛᴇ ᴛʜᴇ ʀᴇᴘʟɪᴇᴅ ᴍᴇssᴀɢᴇ"),
         ("q", "ᴄʀᴇᴀᴛᴇ ᴀ ǫᴜᴏᴛᴇ ᴏʀ ᴛᴇxᴛ sᴛɪᴄᴋᴇʀ"),
