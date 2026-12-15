@@ -469,7 +469,7 @@ def test_q_r_pink_command_png_uses_dark_text_pixels():
     png.save("artifacts/q-r-pink-command.png")
     # Exclude the overlapping avatar at the far left; inspect text-bearing
     # bubble pixels only.
-    _assert_dark_text_pixels(png, crop=(100, 40, 470, 470))
+    _assert_dark_text_pixels(png, crop=(125, 40, 470, 470))
 
 
 def test_quote_luminance_accepts_rgb_and_rgba():
