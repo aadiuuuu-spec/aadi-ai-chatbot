@@ -83,6 +83,14 @@ def render_text_sticker(text, colors=None, rounded=False):
         md.rounded_rectangle((12, 12, 500, 500), radius=112, fill=255)
         im.putalpha(mask)
     draw = ImageDraw.Draw(im)
+    # /q pink text stickers use a light solid fill; choose foreground from
+    # the same luminance rule as quote cards, accepting RGB or RGBA colors.
+    stops = colors or DEFAULT_COLORS
+    average_luminance = sum(
+        0.299 * color[0] + 0.587 * color[1] + 0.114 * color[2]
+        for color in stops
+    ) / len(stops)
+    text_fill = (24, 27, 35, 255) if average_luminance > 160 else (255, 255, 255, 255)
     font_size = 76 if len(text) < 18 else 60 if len(text) < 38 else 46
     font = _font(font_size)
     lines = _wrap(draw, text, font, 420)
@@ -96,7 +104,7 @@ def render_text_sticker(text, colors=None, rounded=False):
     for line, height in zip(lines, line_heights):
         box = draw.textbbox((0, 0), line, font=font, stroke_width=3)
         x = (512 - (box[2] - box[0])) / 2
-        draw.text((x, y), line, font=font, fill="white", stroke_width=4, stroke_fill=(20, 20, 30, 190))
+        draw.text((x, y), line, font=font, fill=text_fill, stroke_width=0)
         y += height + 14
     out = io.BytesIO()
     im.save(out, "WEBP", quality=88, method=6)
