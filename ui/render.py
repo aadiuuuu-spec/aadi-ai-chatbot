@@ -98,7 +98,7 @@ def _clusters(text):
             and 0x1F1E6 <= ord(result[-1][0]) <= 0x1F1FF
         )
         if result and (
-            unicodedata.combining(char)
+            unicodedata.category(char) in {"Mn", "Mc", "Me"}
             or is_modifier
             or is_tag
             or char in ("\ufe0e", "\ufe0f", "\u200c", "\u200d", "\u20e3")
