@@ -794,3 +794,25 @@ def test_q_without_reply_or_text_shows_text_mode_usage():
     update = SimpleNamespace(effective_message=msg, effective_user=SimpleNamespace(id=1))
     asyncio.run(sticker_studio.q_command(update, SimpleNamespace(args=[])))
     assert "/q Hello" in msg.sent_text
+
+
+
+def test_q_text_delivery_timeout_does_not_send_a_second_error_message(monkeypatch):
+    async def fake_make(*args, **kwargs):
+        return b"sticker-data"
+
+    monkeypatch.setattr(sticker_studio, "render_text_sticker", lambda *args, **kwargs: b"sticker-data")
+
+    class Message:
+        reply_to_message = None
+        def __init__(self):
+            self.text_attempts = 0
+        async def reply_sticker(self, *args, **kwargs):
+            raise sticker_studio.TimedOut("Telegram response timed out")
+        async def reply_text(self, *args, **kwargs):
+            self.text_attempts += 1
+
+    msg = Message()
+    update = SimpleNamespace(effective_message=msg, effective_user=SimpleNamespace(id=9))
+    asyncio.run(sticker_studio.q_command(update, SimpleNamespace(args=["hello"])))
+    assert msg.text_attempts == 0
