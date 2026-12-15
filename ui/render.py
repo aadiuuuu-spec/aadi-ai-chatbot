@@ -357,7 +357,20 @@ def normalize_body_text(value):
         char for char in value
         if char in "\n\t" or unicodedata.category(char) not in {"Cc", "Cs"}
     )
-    return value.strip("\n")
+    # Convert decorative Latin alphabets to supported glyphs while preserving
+    # Devanagari, Arabic and other real-script text verbatim.
+    normalized = []
+    for char in value:
+        if char == "\\uAADC":
+            char = "v"
+        else:
+            char_name = unicodedata.name(char, "")
+            if "LATIN LETTER SMALL CAPITAL " in char_name:
+                letter = char_name.rsplit(" ", 1)[-1]
+                if len(letter) == 1 and letter.isalpha():
+                    char = letter.lower()
+        normalized.append(char)
+    return "".join(normalized).strip("\n")
 
 
 def _normalize_preview_text(value):
