@@ -492,6 +492,19 @@ async def _send_q_message(context, msg, reply_method, *args, **kwargs):
         return await getattr(context.bot, method)(chat_id=msg.chat_id, **payload)
 
 
+async def qr_command(update, context):
+    """Reply-only alias for creating a quote sticker from the replied message."""
+    message = getattr(update, "effective_message", None)
+    if not message or not getattr(message, "reply_to_message", None):
+        if message:
+            return await _send_q_message(
+                context, message, "reply_text",
+                "Reply to a message with /qr to create its quote sticker."
+            )
+        return
+    return await q_command(update, context)
+
+
 async def q_command(update, context):
     """Create a text sticker or quote a replied message; never auto-save."""
     msg, user = update.effective_message, update.effective_user
@@ -799,6 +812,7 @@ async def install_sticker_studio(application):
     """Register Sticker Studio handlers and merge menu entries without duplicates."""
     handlers = {
         "q": q_command,
+        "qr": qr_command,
         "sticker": sticker_command,
         "own": kang_command,
         "pack": pack_command,
@@ -810,6 +824,7 @@ async def install_sticker_studio(application):
 
     additions = [
         BotCommand("q", "Create a text sticker or quote a replied message"),
+        BotCommand("qr", "Quote a replied message as a sticker"),
         BotCommand("sticker", "Create a sticker from a replied photo"),
         BotCommand("own", "Save a replied static sticker to your pack"),
         BotCommand("pack", "View your personal sticker pack"),
