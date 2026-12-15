@@ -2,8 +2,13 @@ name: tests
 
 on:
   push:
-    branches: [main]
+    branches:
+      - main
+      - fix/quote-light-bubble-and-plain-name-regression
   pull_request:
+    branches:
+      - main
+  workflow_dispatch:
 
 jobs:
   unit-tests:
@@ -37,6 +42,7 @@ jobs:
             artifacts/decorative-name-render.webp
             artifacts/out_name.webp
             artifacts/q-*.png
+            artifacts/plain-name-*.png
             artifacts/plain-name-*.png
             artifacts/codepoint-font-audit.txt
             artifacts/cluster-font-diagnostics.txt
