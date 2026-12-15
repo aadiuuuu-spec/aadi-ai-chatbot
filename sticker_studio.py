@@ -471,6 +471,27 @@ async def _make_quote_sticker(context, replied, include_reply_preview=False, bub
     return _scale_quote_webp(data, scale)
 
 
+async def _send_q_message(context, msg, reply_method, *args, **kwargs):
+    """Try a normal reply, then fall back to a standalone chat message if its target vanished."""
+    try:
+        return await getattr(msg, reply_method)(*args, **kwargs)
+    except Exception as exc:
+        from telegram.error import BadRequest
+        if not isinstance(exc, BadRequest) or "message to be replied not found" not in str(exc).lower():
+            raise
+        method_map = {
+            "reply_text": ("send_message", "text"),
+            "reply_sticker": ("send_sticker", "sticker"),
+            "reply_photo": ("send_photo", "photo"),
+            "reply_document": ("send_document", "document"),
+        }
+        method, payload_key = method_map[reply_method]
+        payload = dict(kwargs)
+        if args:
+            payload[payload_key] = args[0]
+        return await getattr(context.bot, method)(chat_id=msg.chat_id, **payload)
+
+
 async def q_command(update, context):
     """Create a text sticker or quote a replied message; never auto-save."""
     msg, user = update.effective_message, update.effective_user
@@ -484,31 +505,31 @@ async def q_command(update, context):
         try:
             parsed = _parse_q_text_args(args)
         except ValueError as exc:
-            return await context.bot.send_message(chat_id=msg.chat_id, text=str(exc) + ". Reply to a message to use quote options.")
+            return await _send_q_message(context, msg, "reply_text", str(exc) + ". Reply to a message to use quote options.")
         if not parsed:
-            return await context.bot.send_message(
-                chat_id=msg.chat_id,
-                text="Create a text sticker with /q Hello.\n"
+            return await _send_q_message(
+                context, msg, "reply_text",
+                "Create a text sticker with /q Hello.\n"
                 "Examples: /q red Hello, /q blue Hello, /q red,blue,green Hello.\n"
                 "Reply to a message with /q for a quote sticker."
             )
         colors, rounded, text = parsed
         try:
             data = render_text_sticker(text, colors=colors, rounded=rounded)
-            await context.bot.send_sticker(chat_id=msg.chat_id, sticker=data, emoji="✨")
+            await _send_q_message(context, msg, "reply_sticker", data, emoji="✨")
             log.info("Q stage=text_sticker success chars=%d bytes=%d", len(text), len(data))
         except Exception:
             log.exception("Q stage=text_sticker generation or delivery failed")
-            await context.bot.send_message(chat_id=msg.chat_id, text="Text sticker could not be created. Try shorter text.")
+            await _send_q_message(context, msg, "reply_text", "Text sticker could not be created. Try shorter text.")
         return
 
     log.info("Q stage=command received")
     try:
         options = _parse_q_options(args)
     except ValueError:
-        return await context.bot.send_message(
-            chat_id=msg.chat_id,
-            text="Use /q [r] [colour|#RRGGBB] [p|i] [c] [anon] [s0.5–s2].\n"
+        return await _send_q_message(
+            context, msg, "reply_text",
+            "Use /q [r] [colour|#RRGGBB] [p|i] [c] [anon] [s0.5–s2].\n"
             "Examples: /q pink, /q r pink, /q p, /q i, /q c, /q anon, /q s1.5.\n"
             "Colours: " + ", ".join(sorted(set(COLORS))) + "."
         )
@@ -529,31 +550,28 @@ async def q_command(update, context):
     except ValueError as exc:
         stage = str(exc).split(":", 1)[0]
         log.exception("Q stage=%s generation failed", stage)
-        await context.bot.send_message(
-            chat_id=msg.chat_id,
-            text=f"Quote generation failed during {stage}. Check the replied media and try again."
-        )
+        await _send_q_message(context, msg, "reply_text", f"Quote generation failed during {stage}. Check the replied media and try again.")
         return
     except Exception:
         log.exception("Q stage=render unexpected generation failure")
-        await context.bot.send_message(chat_id=msg.chat_id, text="Quote could not be rendered. Please try again.")
+        await _send_q_message(context, msg, "reply_text", "Quote could not be rendered. Please try again.")
         return
 
     try:
         if options["output"] == "sticker":
-            await context.bot.send_sticker(chat_id=msg.chat_id, sticker=data, emoji="💬")
+            await _send_q_message(context, msg, "reply_sticker", data, emoji="💬")
             log.info("Q stage=reply_sticker success bytes=%d", len(data))
         else:
             png = _quote_png_bytes(data)
             if options["output"] == "photo":
-                await context.bot.send_photo(chat_id=msg.chat_id, photo=png)
+                await _send_q_message(context, msg, "reply_photo", png)
                 log.info("Q stage=reply_photo success bytes=%d", len(png))
             else:
-                await context.bot.send_document(chat_id=msg.chat_id, document=png, filename="quote.png")
+                await _send_q_message(context, msg, "reply_document", png, filename="quote.png")
                 log.info("Q stage=reply_document success bytes=%d", len(png))
     except Exception:
         log.exception("Q stage=delivery failed; generated quote was not sent")
-        await context.bot.send_message(chat_id=msg.chat_id, text="Quote was created, but Telegram could not send that format. Try /q for a sticker.")
+        await _send_q_message(context, msg, "reply_text", "Quote was created, but Telegram could not send that format. Try /q for a sticker.")
 
 
 async def _source_sticker(msg):
