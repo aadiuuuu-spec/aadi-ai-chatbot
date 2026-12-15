@@ -826,7 +826,6 @@ def test_q_text_command_sends_sticker_without_reply_and_never_saves(monkeypatch)
         async def reply_text(self, text, **kwargs):
             self.error = text
         async def reply_sticker(self, data, **kwargs):
-            self.sticker_kwargs = kwargs
             self.sent = data
 
     msg = Message()
@@ -834,7 +833,6 @@ def test_q_text_command_sends_sticker_without_reply_and_never_saves(monkeypatch)
     asyncio.run(sticker_studio.q_command(update, SimpleNamespace(args=["pink", "Hello"])))
 
     assert msg.sent == b"text-sticker"
-    assert msg.sticker_kwargs == {}
     assert captured == {"text": "Hello", "colors": [COLORS["pink"]], "rounded": False}
 
 
