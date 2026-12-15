@@ -215,7 +215,7 @@ def test_exact_name_preview_variants_and_codepoint_font_audit():
         cp = f"U+{ord(char):04X}"
         category = unicodedata.category(char)
         if category == "Cf":
-            font_name = "MISSING (format control; preserved, no glyph)"
+            font_name = "MISSING (format control; intentionally non-rendering)"
         elif ord(char) >= 0x1F000:
             emoji_path = renderer.EMOJI_DIR / f"{ord(char):x}.png"
             font_name = f"assets/emoji/{emoji_path.name}" if emoji_path.is_file() else "MISSING"
@@ -228,7 +228,7 @@ def test_exact_name_preview_variants_and_codepoint_font_audit():
         lines.append(
             f"{cp} | {char} | {unicodedata.name(char, '<unnamed>')} | {font_name}"
         )
-        if font_name == "MISSING" or font_name.startswith("MISSING "):
+        if (font_name == "MISSING" or font_name.startswith("MISSING ")) and category != "Cf":
             missing.append(cp)
     (output_dir / "codepoint-font-audit.txt").write_text(
         "\\n".join(lines) + "\\n", encoding="utf-8"
