@@ -1912,7 +1912,7 @@ async def chat_reply(update,ctx):
         return await msg.reply_text("Abhi reply generate nahi ho paaya. Ek baar phir bhejna.",parse_mode=None)
 
     # The model may request one expressive sticker using a private marker.
-    sticker_match=re.search(r"\\[\\[SAM_STICKER:(laugh|happy|wow|sad|excited|shy|wtf|care)\\]\\]\\s*$",answer or "",re.I)
+    sticker_match=re.search(r"\[\[SAM_STICKER:(laugh|happy|wow|sad|excited|shy|wtf|care)\]\]\s*$",answer or "",re.I)
     sticker_kind=sticker_match.group(1).lower() if sticker_match else None
     if sticker_match:
         answer=answer[:sticker_match.start()].rstrip()
