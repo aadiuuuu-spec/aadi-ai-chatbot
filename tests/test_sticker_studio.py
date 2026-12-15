@@ -1015,3 +1015,33 @@ def test_reply_preview_extracts_parent_message_when_enabled():
     payload = sticker_studio.extract_quote_payload(replied, include_reply_preview=True)
     assert payload["message_text"] == "This is the reply"
     assert payload["reply_preview"] == "Original Sender: The original parent message"
+
+def test_rich_body_wraps_at_spaces_before_splitting_words(monkeypatch):
+    monkeypatch.setattr(
+        renderer, "_line_width",
+        lambda clusters, size, cache, *, bidi=True: len("".join(clusters)) * 10,
+    )
+    assert renderer._wrap_rich("alpha beta gamma", 20, 100, {}) == [
+        "alpha beta", "gamma",
+    ]
+
+
+def test_rich_body_splits_only_a_word_wider_than_max_width(monkeypatch):
+    monkeypatch.setattr(
+        renderer, "_line_width",
+        lambda clusters, size, cache, *, bidi=True: len("".join(clusters)) * 10,
+    )
+    assert renderer._wrap_rich("abcdefgh", 20, 30, {}) == [
+        "abc", "def", "gh",
+    ]
+
+
+def test_rich_body_wraps_overlong_word_after_flushing_previous_word(monkeypatch):
+    monkeypatch.setattr(
+        renderer, "_line_width",
+        lambda clusters, size, cache, *, bidi=True: len("".join(clusters)) * 10,
+    )
+    assert renderer._wrap_rich("ok abcdef", 20, 30, {}) == [
+        "ok", "abc", "def",
+    ]
+
