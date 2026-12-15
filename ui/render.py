@@ -343,9 +343,8 @@ def _font_safe_cluster(cluster, font):
     output = []
     for char in cluster:
         category = unicodedata.category(char)
-        if category in {"Cc", "Cs", "Cf"} or char in ("\ufe0e", "\ufe0f"):
-            if char in {"\u200c", "\u200d"}:
-                output.append(char)
+        if category in {"Cc", "Cs", "Cf"} or char in ("\\ufe0e", "\\ufe0f"):
+            # Keep format controls in the source name, never paint them as glyphs.
             continue
         if _font_has_glyph(font, char):
             output.append(char)
