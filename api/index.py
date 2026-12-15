@@ -10,6 +10,7 @@ from telegram import Update
 from bot import (
     build_application,
     claim_telegram_update,
+    claim_telegram_message,
     remember_active_group,
     set_sam_commands,
 )
@@ -123,6 +124,18 @@ async def telegram_webhook(
                 update_id, chat_id, message_id,
             )
             return {"ok": True, "duplicate": True}
+
+        # Multiple Telegram bot tokens can deliver the same group message to this
+        # shared webhook with different update_id values. Deduplicate the original
+        # message identity as well, so one command produces one SAM response.
+        incoming_message = payload.get("message")
+        if incoming_message and chat_id is not None and message_id is not None:
+            if not claim_telegram_message(chat_id, message_id):
+                log.info(
+                    "Telegram duplicate chat message ignored update_id=%s chat_id=%s message_id=%s",
+                    update_id, chat_id, message_id,
+                )
+                return {"ok": True, "duplicate_message": True}
 
         update = Update.de_json(payload, tg_app.bot)
         remember_active_group(update.effective_chat)
