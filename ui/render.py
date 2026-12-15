@@ -227,10 +227,10 @@ def _draw_mixed_mark_cluster(draw, xy, cluster, size, fill, cache):
     base_box = base_font.getbbox(base)
     mark_bottom = base_box[1]
     for mark in marks:
+        # These marks have already been cmap-verified in their script fonts.
+        # Pillow may report an empty mask for a zero-advance combining mark,
+        # so do not reject it using the ordinary visible-glyph sentinel check.
         mark_font = _script_font(mark, size, cache)
-        if not _font_has_glyph(mark_font, mark):
-            log.warning("No bundled font covers combining mark U+%04X", ord(mark))
-            continue
         mark_box = mark_font.getbbox(mark)
         mark_width = float(mark_font.getlength(mark))
         mark_x = x + max(0.0, (base_width - mark_width) / 2)
