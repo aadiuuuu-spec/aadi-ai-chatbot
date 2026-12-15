@@ -335,41 +335,13 @@ def normalize_and_shape_text(value):
     return value.strip(" \\n\\t")
 
 def normalize_body_text(value):
-    """Preserve body typography and whitespace while removing unsafe controls."""
-    value = unicodedata.normalize(
-        "NFC", (value or "").replace("\r\n", "\n").replace("\r", "\n")
-    )
+    """Preserve exact user-supplied Unicode typography while removing unsafe controls."""
+    value = (value or "").replace("\r\n", "\n").replace("\r", "\n")
     value = "".join(
         char for char in value
         if char in "\n\t" or unicodedata.category(char) not in {"Cc", "Cs"}
     )
-    # Apply the same decorative-Latin cleanup to quote text without flattening
-    # Devanagari, Arabic, or other natural writing systems.
-    normalized = []
-    for char in value:
-        cp = ord(char)
-        if cp in {0xAADC, 0x0288, 0x028F, 0x028C, 0x1D6CA, 0x0627}:
-            char = {0xAADC:"v", 0x0288:"t", 0x028F:"y", 0x028C:"a", 0x1D6CA:"i", 0x0627:""}[cp]
-        elif unicodedata.combining(char) or unicodedata.category(char) in {"Cf", "Mn", "Me"}:
-            continue
-        else:
-            decomposed = unicodedata.normalize("NFKD", char)
-            if decomposed and decomposed.isascii() and decomposed.isalnum():
-                char = decomposed
-            else:
-                char_name = unicodedata.name(char, "")
-                if "LATIN LETTER SMALL CAPITAL " in char_name:
-                    letter = char_name.rsplit(" ", 1)[-1]
-                    if len(letter) == 1 and letter.isalpha():
-                        char = letter.lower()
-                elif char_name.startswith("LATIN SMALL LETTER "):
-                    tail = char_name[len("LATIN SMALL LETTER "):]
-                    if tail and tail[0].isalpha():
-                        char = tail[0].lower()
-        normalized.append(char)
-    return "".join(normalized).strip("\n")
-
-
+    return value.strip("\n")
 def _normalize_preview_text(value):
     """Normalize sender-like preview labels without altering the quote body."""
     return normalize_and_shape_text(value)
