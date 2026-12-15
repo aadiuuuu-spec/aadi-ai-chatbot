@@ -347,7 +347,7 @@ async def _extract_video_frame(raw):
     return stdout
 
 
-def extract_quote_payload(replied, include_reply_preview=False, anonymize=False):
+def extract_quote_payload(replied, include_reply_preview=False, anonymize=False, stored_reply_preview=None):
     """Convert a Telegram message into a small, renderer-independent payload."""
     photo = getattr(replied, "photo", None)
     animation = getattr(replied, "animation", None)
@@ -390,6 +390,8 @@ def extract_quote_payload(replied, include_reply_preview=False, anonymize=False)
         parent_sender = getattr(getattr(parent, "from_user", None), "full_name", None)
         if parent_sender and not anonymize:
             preview = f"{parent_sender}: {preview}"
+    elif include_reply_preview and stored_reply_preview and not anonymize:
+        preview = stored_reply_preview
     return {
         "kind": "text",
         "sender": None if anonymize else sender,
@@ -462,9 +464,9 @@ async def render_quote_output(payload, assets, bubble_color=None, crop_media=Fal
     log.info("Q stage=render complete kind=text bytes=%d", len(data))
     return data
 
-async def _make_quote_sticker(context, replied, include_reply_preview=False, bubble_color=None, crop_media=False, anonymize=False, scale=1.0):
+async def _make_quote_sticker(context, replied, include_reply_preview=False, bubble_color=None, crop_media=False, anonymize=False, scale=1.0, stored_reply_preview=None):
     """Run the Q payload -> assets -> renderer pipeline."""
-    payload = extract_quote_payload(replied, include_reply_preview=include_reply_preview, anonymize=anonymize)
+    payload = extract_quote_payload(replied, include_reply_preview=include_reply_preview, anonymize=anonymize, stored_reply_preview=stored_reply_preview)
     log.info("Q stage=payload normalized kind=%s", payload["kind"])
     assets = await fetch_media_assets(context, payload)
     data = await render_quote_output(payload, assets, bubble_color, crop_media=crop_media)
@@ -587,8 +589,19 @@ async def q_command(update, context, *, _args=None):
         )
 
     include_reply_preview = options["include_reply_preview"]
+    stored_reply_preview = None
     if include_reply_preview and not getattr(replied, "reply_to_message", None):
-        include_reply_preview = False
+        try:
+            from quote_metadata import get_reply_parent_metadata
+            metadata = await asyncio.to_thread(
+                get_reply_parent_metadata, msg.chat_id, replied.message_id,
+            )
+            if metadata:
+                stored_reply_preview = (
+                    f"{metadata['sender_name']}: {metadata['preview']}"
+                )
+        except Exception:
+            log.warning("Q stage=reply_metadata lookup failed; using embedded Telegram reply only", exc_info=True)
     log.info(
         "Q stage=parser accepted reply_preview=%s output=%s crop=%s anonymize=%s",
         include_reply_preview, options["output"], options["crop_media"], options["anonymize"],
@@ -598,6 +611,7 @@ async def q_command(update, context, *, _args=None):
             context, replied, include_reply_preview=include_reply_preview,
             bubble_color=options["bubble_color"], crop_media=options["crop_media"],
             anonymize=options["anonymize"], scale=options["scale"],
+            stored_reply_preview=stored_reply_preview,
         )
     except ValueError as exc:
         stage = str(exc).split(":", 1)[0]
