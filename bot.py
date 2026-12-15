@@ -687,6 +687,7 @@ MENU_PAGES = {
         "<b>Group tools:</b> /groupinfo · /admin · /admins · /report · /kick · /ban · /unban · /mute · /unmute · /warn · /warnings · /resetwarns · /promote · /demote · /pin · /unpin · /purge · /rules · /setrules · /filters · /delfilters · /filterlist · /addblacklist · /removeblock · /blocklist · /approve · /unapprove · /setwelcome · /delsetwelcome\n"
         "<b>Stickers:</b> /q · /sticker · /own · /pack · /stickerhelp\n"
         "<b>Media:</b> /waifu · /url\n"
+        "<b>Translation:</b> /tr [language] — Reply to a message for Hinglish or another language.\n"
         "<b>Owner-only:</b> /broadcast · /say · /banall\n"
         "<b>Social:</b> " + " · ".join("/" + x for x in ACTIONS) +
         "\n\nUse the category buttons for explanations and examples. Commands may be limited by chat type, permissions or reply context."
@@ -2897,6 +2898,7 @@ async def group_tools(update,ctx):
             "<b>Message and group tools:</b> /pin · /unpin · /purge · /d · /rules · /setrules · /filters · /delfilters · /filterlist · /addblacklist · /removeblock · /blocklist · /approve · /unapprove · /setwelcome · /delsetwelcome · /save · /get · /notes\n"
             "<b>Community:</b> /afk · /back · /groupinfo · /myid\n"
             "<b>Games and fun:</b> /truth · /dare · /game · /join · /endgame · /couple · /g · /puzzle · /tictactoe\n"
+            "<b>Translation:</b> Reply to a message with /tr for Hinglish, or add a language such as /tr jp or /tr hindi.\n"
             "<b>Information:</b> /info · /developer · /ping · /admin · /admins · /report\n\n"
             "Some actions require administrator permissions and the bot's required group permissions.",
             parse_mode="HTML")
