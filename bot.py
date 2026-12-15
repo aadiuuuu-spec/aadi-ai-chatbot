@@ -288,6 +288,19 @@ def conn():
     c.row_factory = sqlite3.Row
     return c
 
+def claim_telegram_update(update_id):
+    """Atomically ensure one Telegram update is processed only once across webhook instances."""
+    with conn() as c:
+        cur = c.execute(
+            "INSERT INTO processed_telegram_updates(update_id, processed_at) VALUES(?, ?) ON CONFLICT(update_id) DO NOTHING",
+            (int(update_id), time.time()),
+        )
+        # Keep the idempotency table bounded without adding a cleanup query to every update.
+        if int(update_id) % 100 == 0:
+            c.execute("DELETE FROM processed_telegram_updates WHERE processed_at < ?", (time.time() - 7 * 86400,))
+        return cur.rowcount == 1
+
+
 def init():
     with conn() as c:
         c.execute("""CREATE TABLE IF NOT EXISTS users(
@@ -310,6 +323,7 @@ def init():
             for col, typ in cols.items():
                 if col not in existing:
                     c.execute(f"ALTER TABLE users ADD COLUMN {col} {typ}")
+        c.execute("CREATE TABLE IF NOT EXISTS processed_telegram_updates(update_id BIGINT PRIMARY KEY, processed_at DOUBLE PRECISION NOT NULL)")
         c.execute("CREATE TABLE IF NOT EXISTS custom_stickers(action_name TEXT,file_id TEXT UNIQUE,unique_id TEXT)")
         c.execute("CREATE TABLE IF NOT EXISTS nicks(user_id BIGINT PRIMARY KEY,nick TEXT)")
         for action_name, file_id, unique_id in SEED_CUSTOM_STICKERS:
