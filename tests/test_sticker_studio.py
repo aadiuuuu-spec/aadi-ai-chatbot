@@ -883,6 +883,20 @@ def test_quote_card_keeps_decorative_sender_name_readable():
     assert sticker.startswith(b"RIFF")
     assert sticker[8:12] == b"WEBP"
 
+def test_quote_sender_visual_fallback_maps_styled_unicode_without_mutating_source():
+    from ui.render import _font_safe_cluster, _script_font
+
+    source = "𝐀⃪"
+    font = _script_font("A", 25, {})
+    assert _font_safe_cluster(source, font) == "A"
+    assert source == "𝐀⃪"
+
+
+def test_quote_renderer_keeps_qr_alias_on_reply_pipeline():
+    import inspect
+    source = inspect.getsource(sticker_studio.qr_command)
+    assert "return await q_command(update, context)" in source
+
 
 
 def test_styled_name_with_overlays_is_readable_in_quote_renderer():
