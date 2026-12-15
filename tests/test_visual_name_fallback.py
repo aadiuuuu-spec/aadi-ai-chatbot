@@ -116,6 +116,7 @@ def test_decorative_name_with_cross_script_marks_renders_to_webp():
     preview_dir = Path("artifacts")
     preview_dir.mkdir(exist_ok=True)
     (preview_dir / "decorative-name-render.webp").write_bytes(rendered)
+    (preview_dir / "out_name.webp").write_bytes(rendered)
     with Image.open(io.BytesIO(rendered)) as result:
         assert result.format == "WEBP"
         assert result.size == (512, 512)
