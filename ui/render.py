@@ -343,6 +343,17 @@ def _font_has_glyph(font, text):
     except (OSError, ValueError, TypeError):
         return False
 
+def _log_cluster_font_diagnostics(value, size, cache):
+    """Log each grapheme's code points, selected font and cmap coverage."""
+    for cluster in _clusters(value):
+        font = _script_font(cluster, size, cache)
+        path = getattr(font, "path", None)
+        filename = Path(path).name if path else "<embedded>"
+        codepoints = " ".join(f"U+{ord(ch):04X}" for ch in cluster)
+        log.info("SAM cluster [%s] font=%s _font_has_glyph=%s",
+                 codepoints, filename, _font_has_glyph(font, cluster))
+
+
 def _font_family(cluster):
     codepoints = [ord(ch) for ch in cluster if ch not in ("\u200d", "\ufe0e", "\ufe0f")]
     if any(0x0900 <= cp <= 0x097F or 0xA8E0 <= cp <= 0xA8FF for cp in codepoints):
@@ -602,6 +613,7 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
     cache = {}
     body = normalize_body_text(text)[:MAX_QUOTE_CHARS] or " "
     sender_name = normalize_and_shape_text(sender_name or "Telegram User") or "Telegram User"
+    _log_cluster_font_diagnostics(sender_name, 25, cache)
     preview = _normalize_preview_text(reply_preview or "")[:180]
 
     body_size = max(
