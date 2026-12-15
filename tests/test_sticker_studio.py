@@ -920,7 +920,7 @@ def test_font_glyph_check_detects_missing_character_inside_mixed_name():
     class FakeFont:
         def getmask(self, text):
             # Simulate a .notdef glyph for U+1D400 among otherwise supported text.
-            if text == "\U0010FFFF" or text == "X":
+            if (len(text) == 1 and ord(text) == 0x10FFFF) or text == "X":
                 return b"missing"
             return b"glyph-" + text.encode("utf-8")
 
