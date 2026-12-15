@@ -10,6 +10,7 @@ from telegram import Update
 from bot import (
     build_application,
     remember_active_group,
+    send_auto_number_games,
     set_sam_commands,
 )
 from sticker_studio import install_sticker_studio
@@ -63,6 +64,28 @@ async def get_telegram_app():
 @app.get("/api")
 async def health():
     return {"ok": True, "service": "Sam Telegram webhook"}
+
+
+@app.get("/cron")
+@app.get("/api/cron")
+async def cron_number_games(
+    authorization: str = Header(default=""),
+    force: bool = False,
+):
+    expected = os.getenv("CRON_SECRET", "")
+    if not expected or not hmac.compare_digest(
+        authorization, f"Bearer {expected}"
+    ):
+        raise HTTPException(status_code=401, detail="Unauthorized")
+
+    tg_app = build_application()
+    await tg_app.initialize()
+    try:
+        result = await send_auto_number_games(tg_app.bot, force=force)
+    finally:
+        await tg_app.shutdown()
+
+    return {"ok": True, **result}
 
 
 @app.post("/")
