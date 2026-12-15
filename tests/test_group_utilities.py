@@ -466,3 +466,22 @@ def test_professional_report_keeps_sections_and_escapes_each_value():
     assert "-100123" in report
     assert "<b>Security</b>" in report
     assert "Telegram data only." in report
+
+
+
+def test_safe_group_tools_does_not_retry_ambiguous_network_failure(monkeypatch):
+    async def fail_group_tools(*args, **kwargs):
+        raise bot.NetworkError("connection timed out")
+
+    monkeypatch.setattr(bot, "group_tools", fail_group_tools)
+    msg = FakeMessage("/truth")
+    update = SimpleNamespace(
+        effective_message=msg,
+        effective_chat=SimpleNamespace(id=-100123, type="supergroup"),
+        effective_user=SimpleNamespace(id=101, first_name="Member"),
+        update_id=456,
+    )
+
+    asyncio.run(bot.safe_group_tools(update, SimpleNamespace(args=[])))
+
+    assert msg.sent == []
