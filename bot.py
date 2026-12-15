@@ -44,6 +44,20 @@ from telegram.constants import ParseMode
 from telegram.ext import Application, CommandHandler, CallbackQueryHandler, MessageHandler, ContextTypes, filters
 from telegram.error import BadRequest, NetworkError, RetryAfter, TimedOut
 
+# Reuse Groq HTTP connections across messages instead of creating a fresh TLS
+# connection pool for every reply. This reduces connection setup latency.
+_groq_http_client = None
+_GROQ_TIMEOUT = httpx.Timeout(18.0, connect=5.0, write=10.0, pool=5.0)
+_GROQ_LIMITS = httpx.Limits(max_connections=30, max_keepalive_connections=15, keepalive_expiry=30.0)
+
+
+async def get_groq_http_client():
+    global _groq_http_client
+    if _groq_http_client is None or _groq_http_client.is_closed:
+        _groq_http_client = httpx.AsyncClient(timeout=_GROQ_TIMEOUT, limits=_GROQ_LIMITS)
+    return _groq_http_client
+
+
 TOKEN = os.getenv("BOT_TOKEN", "").strip()
 KEY = os.getenv("GROQ_API_KEY", "").strip()
 MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
@@ -1709,15 +1723,14 @@ async def ai_reply(history,name):
 
     # Retry transient provider/network failures within the Vercel function time limit.
     retryable_statuses = {408, 425, 429, 500, 502, 503, 504}
-    timeout = httpx.Timeout(18.0, connect=5.0, write=10.0, pool=5.0)
     for attempt in range(2):
         try:
-            async with httpx.AsyncClient(timeout=timeout) as client:
-                response = await client.post(
-                    "https://api.groq.com/openai/v1/chat/completions",
-                    headers={"Authorization": f"Bearer {KEY}"},
-                    json=payload,
-                )
+            client = await get_groq_http_client()
+            response = await client.post(
+                "https://api.groq.com/openai/v1/chat/completions",
+                headers={"Authorization": f"Bearer {KEY}"},
+                json=payload,
+            )
 
             if response.status_code in retryable_statuses:
                 log.warning(
