@@ -501,6 +501,15 @@ async def _send_q_message(context, msg, reply_method, *args, **kwargs):
 async def qr_command(update, context):
     """Reply-only alias for creating a quote sticker from the replied message."""
     message = getattr(update, "effective_message", None)
+    if message:
+        log.info(
+            "QR stage=received update_id=%s chat_id=%s message_id=%s reply_to=%s user_id=%s",
+            getattr(update, "update_id", None),
+            getattr(getattr(message, "chat", None), "id", None),
+            getattr(message, "message_id", None),
+            getattr(getattr(message, "reply_to_message", None), "message_id", None),
+            getattr(getattr(update, "effective_user", None), "id", None),
+        )
     if not message or not getattr(message, "reply_to_message", None):
         if message:
             return await _send_q_message(
@@ -524,7 +533,7 @@ async def q_command(update, context, *, _args=None):
     _args is used by /qr to force reply-quote mode and ignore stray arguments.
     """
     msg, user = update.effective_message, update.effective_user
-    if not msg or not user:
+    if not msg:
         return
     log.info(
         "SAM command received name=q update_id=%s chat_id=%s message_id=%s reply_to=%s user_id=%s",
