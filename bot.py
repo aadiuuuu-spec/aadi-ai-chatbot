@@ -306,6 +306,22 @@ def claim_telegram_update(update_id):
         return cur.rowcount == 1
 
 
+def claim_telegram_message(chat_id, message_id):
+    """Deduplicate the same Telegram chat message delivered by multiple bot webhooks."""
+    with conn() as c:
+        cur = c.execute(
+            "INSERT INTO processed_telegram_messages(chat_id, message_id, processed_at) VALUES(?, ?, ?) "
+            "ON CONFLICT(chat_id, message_id) DO NOTHING",
+            (int(chat_id), int(message_id), time.time()),
+        )
+        if int(message_id) % 100 == 0:
+            c.execute(
+                "DELETE FROM processed_telegram_messages WHERE processed_at < ?",
+                (time.time() - 7 * 86400,),
+            )
+        return cur.rowcount == 1
+
+
 def init():
     with conn() as c:
         c.execute("""CREATE TABLE IF NOT EXISTS users(
@@ -329,6 +345,7 @@ def init():
                 if col not in existing:
                     c.execute(f"ALTER TABLE users ADD COLUMN {col} {typ}")
         c.execute("CREATE TABLE IF NOT EXISTS processed_telegram_updates(update_id BIGINT PRIMARY KEY, processed_at DOUBLE PRECISION NOT NULL)")
+        c.execute("CREATE TABLE IF NOT EXISTS processed_telegram_messages(chat_id BIGINT NOT NULL, message_id BIGINT NOT NULL, processed_at DOUBLE PRECISION NOT NULL, PRIMARY KEY(chat_id, message_id))")
         c.execute("CREATE TABLE IF NOT EXISTS custom_stickers(action_name TEXT,file_id TEXT UNIQUE,unique_id TEXT)")
         c.execute("CREATE TABLE IF NOT EXISTS nicks(user_id BIGINT PRIMARY KEY,nick TEXT)")
         for action_name, file_id, unique_id in SEED_CUSTOM_STICKERS:
@@ -2563,6 +2580,16 @@ COUPLE_CAPTIONS = [
     "A legendary duo or a legendary argument? Time will tell."
 ]
 
+def safe_name(value, fallback="Member"):
+    """Preserve the exact Unicode display name; remove only invalid controls."""
+    raw = str(value or "").strip()
+    cleaned = "".join(
+        char for char in raw
+        if unicodedata.category(char) not in {"Cc", "Cs"}
+    )
+    return cleaned or fallback
+
+
 def build_couple_card(first_name, second_name, first_photo, second_photo, percent, caption):
     """Render a polished, font-safe editorial match card."""
     from PIL import Image, ImageDraw, ImageFont, ImageOps, ImageFilter
@@ -2606,16 +2633,6 @@ def build_couple_card(first_name, second_name, first_photo, second_photo, percen
                 return candidate
             size -= 1
         return get_font(paths, minimum)
-
-    def safe_name(value, fallback):
-        # Keep the exact Unicode spelling, including presentation letters and
-        # combining marks. Only remove invalid control/surrogate code points.
-        raw = str(value or "").strip()
-        cleaned = "".join(
-            char for char in raw
-            if unicodedata.category(char) not in {"Cc", "Cs"}
-        )
-        return cleaned or fallback
 
     names = [safe_name(first_name, "MEMBER 01"), safe_name(second_name, "MEMBER 02")]
     photos = [first_photo, second_photo]
