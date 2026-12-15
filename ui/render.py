@@ -406,7 +406,7 @@ def _load_cached_family_font(family, size, cache):
     return cache[key]
 
 
-def _wrap_rich(text, size, max_width, cache):
+def _wrap_rich(text, size, max_width, cache, *, bidi=True):
     lines = []
     # Accept both real line breaks and escaped line-break text pasted by clients.
     text = (text or "").replace("\\n", "\n")
@@ -414,7 +414,7 @@ def _wrap_rich(text, size, max_width, cache):
         current = []
         for cluster in _clusters(paragraph):
             candidate = current + [cluster]
-            if current and _line_width(candidate, size, cache) > max_width:
+            if current and _line_width(candidate, size, cache, bidi=bidi) > max_width:
                 lines.append("".join(current))
                 current = [cluster]
             else:
@@ -579,13 +579,18 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
     subtitle_text = normalize_and_shape_text(sender_subtitle or "")[:40]
     # Reduce the sender font until the complete name fits in two lines.
     name_size = 25
-    sender_lines = _wrap_rich(sender_name, name_size, 350, cache)[:3]
+    sender_ltr = _display_name_uses_ltr(sender_name)
+    sender_lines = _wrap_rich(
+        sender_name, name_size, 350, cache, bidi=not sender_ltr,
+    )[:3]
     while (len(sender_lines) > 2 or any(
-        _line_width(_clusters(line), name_size, cache) > 322 for line in sender_lines
+        _line_width(_clusters(line), name_size, cache, bidi=not sender_ltr) > 322
+        for line in sender_lines
     )) and name_size > 15:
         name_size -= 1
-        sender_lines = _wrap_rich(sender_name, name_size, 350, cache)[:3]
-    sender_ltr = _display_name_uses_ltr(sender_name)
+        sender_lines = _wrap_rich(
+            sender_name, name_size, 350, cache, bidi=not sender_ltr,
+        )[:3]
     sender_width = max((_line_width(_clusters(line), name_size, cache, bidi=not sender_ltr) for line in sender_lines), default=0)
     preview_width = max((_line_width(_clusters(line), 16, cache) for line in preview_lines), default=0)
     body_width = max((_line_width(_clusters(line), body_size, cache) for line in body_lines), default=0)
