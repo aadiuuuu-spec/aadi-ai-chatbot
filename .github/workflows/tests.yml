@@ -37,4 +37,5 @@ jobs:
             artifacts/decorative-name-render.webp
             artifacts/q-*.png
             artifacts/codepoint-font-audit.txt
+            artifacts/cluster-font-diagnostics.txt
           if-no-files-found: ignore
