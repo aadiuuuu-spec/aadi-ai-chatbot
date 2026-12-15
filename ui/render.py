@@ -530,6 +530,15 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
     else:
         draw.rounded_rectangle(box, radius=32, fill=bubble_color or DARK_BUBBLE)
 
+    # Small lower-left speech tail, matching the quote bubble.
+    if not gradient_colors:
+        draw.polygon(
+            [(left+18, top+card_height-28),
+             (left+42, top+card_height-28),
+             (left+12, top+card_height-4)],
+            fill=bubble_color or DARK_BUBBLE,
+        )
+
     avatar_size = 54
     avatar = None
     if avatar_bytes:
