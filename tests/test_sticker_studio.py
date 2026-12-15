@@ -392,7 +392,7 @@ def test_qr_is_reply_only_and_routes_to_quote_pipeline(monkeypatch):
     update = SimpleNamespace(effective_message=Message())
     asyncio.run(sticker_studio.qr_command(update, SimpleNamespace(args=["pink", "p"])))
     assert called["yes"] is True
-    assert called["args"] == []
+    assert called["args"] == ["r"]
 
 
 def test_qr_without_reply_explains_required_reply():
@@ -891,14 +891,14 @@ def test_quote_sender_visual_fallback_maps_styled_unicode_without_mutating_sourc
 
     source = "𝐀⃪"
     font = _script_font("A", 25, {})
-    assert _font_safe_cluster(source, font) == "A"
+    assert "⃪" in _font_safe_cluster(source, font)
     assert source == "𝐀⃪"
 
 
 def test_quote_renderer_keeps_qr_alias_on_reply_pipeline():
     import inspect
     source = inspect.getsource(sticker_studio.qr_command)
-    assert "q_command(update, context, _args=[])" in source
+    assert "q_command(update, context, _args=[\"r\"])" in source
 
 
 
@@ -946,6 +946,12 @@ def test_qr_ignores_extra_args_and_forces_reply_quote_mode(monkeypatch):
             self.sticker = data
 
     msg = Message()
+    msg.reply_to_message.reply_to_message = SimpleNamespace(
+        text="parent message",
+        caption=None,
+        photo=None,
+        from_user=SimpleNamespace(full_name="Parent Sender"),
+    )
     update = SimpleNamespace(
         effective_message=msg,
         effective_user=SimpleNamespace(id=1),
@@ -953,7 +959,7 @@ def test_qr_ignores_extra_args_and_forces_reply_quote_mode(monkeypatch):
     context = SimpleNamespace(args=["not-a-valid-option"])
     asyncio.run(sticker_studio.qr_command(update, context))
     assert msg.sticker == b"quote-webp"
-    assert captured["include_reply_preview"] is False
+    assert captured["include_reply_preview"] is True
 
 
 def test_decorative_tai_viet_letter_uses_readable_latin_fallback():
@@ -971,3 +977,38 @@ def test_quote_renderer_places_avatar_outside_lower_left_of_bubble():
     assert bbox is not None
     assert bbox[0] < 100
     assert bbox[2] <= 512
+
+
+def test_script_font_candidates_include_required_unicode_families():
+    assert renderer.TIFINAGH_FONT.name == "NotoSansTifinagh-Regular.ttf"
+    assert renderer.CANADIAN_ABORIGINAL_FONT.name == "NotoSansCanadianAboriginal-Regular.ttf"
+    assert renderer.SYMBOLS2_FONT.name == "NotoSansSymbols2-Regular.ttf"
+    assert renderer.COLOR_EMOJI_FONT.name == "NotoColorEmoji.ttf"
+
+
+def test_font_safe_cluster_does_not_drop_combining_marks():
+    source = "𝐀⃪"
+    class BaseOnlyFont:
+        def getmask(self, value):
+            if value in {"𝐀", "⃪"}:
+                return b"glyph"
+            return b""
+    assert renderer._font_safe_cluster(source, BaseOnlyFont()) == source
+
+
+def test_reply_preview_extracts_parent_message_when_enabled():
+    parent = SimpleNamespace(
+        text="The original parent message",
+        caption=None,
+        photo=None,
+        from_user=SimpleNamespace(full_name="Original Sender"),
+    )
+    replied = SimpleNamespace(
+        from_user=SimpleNamespace(full_name="Reply Sender", id=22),
+        text="This is the reply",
+        photo=None, animation=None, video=None, video_note=None,
+        reply_to_message=parent,
+    )
+    payload = sticker_studio.extract_quote_payload(replied, include_reply_preview=True)
+    assert payload["message_text"] == "This is the reply"
+    assert payload["reply_preview"] == "Original Sender: The original parent message"

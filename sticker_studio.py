@@ -518,7 +518,7 @@ async def qr_command(update, context):
             )
         return
     try:
-        return await q_command(update, context, _args=[])
+        return await q_command(update, context, _args=["r"])
     except Exception:
         log.exception("QR stage=dispatch unexpected failure")
         return await _send_q_message(

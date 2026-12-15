@@ -27,6 +27,10 @@ log = logging.getLogger("sam.stickers.renderer")
 FONT_DIR = Path(__file__).resolve().parents[1] / "assets" / "fonts"
 LATIN_FONT = FONT_DIR / "NotoSans-Regular.ttf"
 DEVANAGARI_FONT = FONT_DIR / "NotoSansDevanagari-Regular.ttf"
+TIFINAGH_FONT = FONT_DIR / "NotoSansTifinagh-Regular.ttf"
+CANADIAN_ABORIGINAL_FONT = FONT_DIR / "NotoSansCanadianAboriginal-Regular.ttf"
+SYMBOLS2_FONT = FONT_DIR / "NotoSansSymbols2-Regular.ttf"
+COLOR_EMOJI_FONT = FONT_DIR / "NotoColorEmoji.ttf"
 ARABIC_FONT_CANDIDATES = (
     Path("/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf"),
     Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"),
@@ -137,17 +141,28 @@ def _shape_arabic_run(value):
 
 
 def _script_font(cluster, size, cache):
-    """Choose a font with real glyph coverage for each grapheme cluster."""
+    """Choose a bundled font by Unicode script, verifying the complete grapheme."""
     codepoints = [ord(ch) for ch in cluster if ch not in ("\u200d", "\ufe0e", "\ufe0f")]
-    devanagari = any(0x0900 <= cp <= 0x097F or 0xA8E0 <= cp <= 0xA8FF
-                     for cp in codepoints)
+    devanagari = any(0x0900 <= cp <= 0x097F or 0xA8E0 <= cp <= 0xA8FF for cp in codepoints)
+    tifinagh = any(0x2D30 <= cp <= 0x2D7F for cp in codepoints)
+    canadian_aboriginal = any(0x1400 <= cp <= 0x167F for cp in codepoints)
+    mathematical = any(0x1D400 <= cp <= 0x1D7FF for cp in codepoints)
     arabic = _is_arabic_text(cluster)
     if arabic:
         candidates = [("arabic", path) for path in ARABIC_FONT_CANDIDATES]
+    elif tifinagh:
+        candidates = [("tifinagh", TIFINAGH_FONT), ("symbols2", SYMBOLS2_FONT), ("latin", LATIN_FONT)]
+    elif canadian_aboriginal:
+        candidates = [("canadian-aboriginal", CANADIAN_ABORIGINAL_FONT), ("symbols2", SYMBOLS2_FONT)]
+    elif mathematical:
+        candidates = [("symbols2", SYMBOLS2_FONT), ("latin", LATIN_FONT)]
     elif devanagari:
         candidates = [("devanagari", DEVANAGARI_FONT), ("latin", LATIN_FONT)]
     else:
-        candidates = [("latin", LATIN_FONT), ("devanagari", DEVANAGARI_FONT)]
+        candidates = [("latin", LATIN_FONT), ("symbols2", SYMBOLS2_FONT),
+                      ("tifinagh", TIFINAGH_FONT),
+                      ("canadian-aboriginal", CANADIAN_ABORIGINAL_FONT),
+                      ("devanagari", DEVANAGARI_FONT)]
     candidates.append(("unicode-fallback", UNICODE_FALLBACK_FONT))
     for family, path in candidates:
         key = (family, size)
@@ -236,33 +251,37 @@ def _font_family(cluster):
 
 
 def _font_safe_cluster(cluster, font):
-    """Create a font-safe bitmap spelling while preserving the stored source name."""
-    visual = unicodedata.normalize("NFKC", cluster)
-    if visual != cluster:
-        # Combining ornaments are visual styling, not part of the underlying name.
-        visual = "".join(
-            char for char in visual
-            if unicodedata.category(char) not in {"Cf", "Mn", "Me"}
-        )
+    """Keep the original grapheme and its combining marks whenever possible."""
+    if _font_has_glyph(font, cluster):
+        return cluster
 
+    # Compatibility-normalize only the base spelling; never discard combining
+    # marks, variation selectors or joiners from the user's original grapheme.
     output = []
-    for char in visual:
+    for char in cluster:
         category = unicodedata.category(char)
         if category in {"Cc", "Cs", "Cf"} or char in ("\ufe0e", "\ufe0f"):
+            if char == "\u200d":
+                output.append(char)
             continue
         if _font_has_glyph(font, char):
             output.append(char)
             continue
-
-        # Unicode small-cap Latin letters are not all compatibility-mapped by NFKC.
         unicode_name = unicodedata.name(char, "")
         match = re.fullmatch(r"LATIN LETTER SMALL CAPITAL ([A-Z])", unicode_name)
-        fallback = match.group(1) if match else {
-            "TAI VIET LETTER LOW PO": "P",
-        }.get(unicode_name)
+        fallback = match.group(1) if match else {"TAI VIET LETTER LOW PO": "P"}.get(unicode_name)
         if fallback and _font_has_glyph(font, fallback):
             output.append(fallback)
-        # Omit unsupported decorative marks instead of drawing misleading dots.
+        else:
+            # Preserve unsupported marks instead of silently deleting them.
+            if unicodedata.category(char) in {"Mn", "Mc", "Me"}:
+                output.append(char)
+            else:
+                compatibility = unicodedata.normalize("NFKC", char)
+                if compatibility != char and _font_has_glyph(font, compatibility):
+                    output.append(compatibility)
+                else:
+                    output.append(char)
     return "".join(output)
 
 def _measure_cluster(cluster, size, cache):
