@@ -230,6 +230,21 @@ def test_exact_name_preview_variants_and_codepoint_font_audit():
         )
         if (font_name == "MISSING" or font_name.startswith("MISSING ")) and category != "Cf":
             missing.append(cp)
+    # Per-grapheme diagnostics: code points, chosen font filename, and cmap result.
+    diagnostic_lines = ["Cluster | Code points | Selected font | _font_has_glyph"]
+    diagnostic_cache = {}
+    for cluster in renderer._clusters(name):
+        selected = renderer._script_font(cluster, 25, diagnostic_cache)
+        path = getattr(selected, "path", None)
+        filename = Path(path).name if path else "<embedded>"
+        cps = " ".join(f"U+{ord(ch):04X}" for ch in cluster)
+        diagnostic_lines.append(
+            f"{cluster} | {cps} | {filename} | {renderer._font_has_glyph(selected, cluster)}"
+        )
+    (output_dir / "cluster-font-diagnostics.txt").write_text(
+        "\n".join(diagnostic_lines) + "\n", encoding="utf-8"
+    )
+
     (output_dir / "codepoint-font-audit.txt").write_text(
         "\n".join(lines) + "\n", encoding="utf-8"
     )
