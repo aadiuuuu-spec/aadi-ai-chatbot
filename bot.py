@@ -307,6 +307,53 @@ def conn():
     c.row_factory = sqlite3.Row
     return c
 
+def get_group_message(chat_id, message_id):
+    """Return one retained group message, expiring records older than seven days."""
+    with conn() as c:
+        return c.execute(
+            "SELECT chat_id,msg_id,reply_to_id,user_id,name,text,created_at "
+            "FROM group_messages WHERE chat_id=? AND msg_id=? AND created_at>=?",
+            (int(chat_id), int(message_id), time.time() - 7 * 86400),
+        ).fetchone()
+
+
+def remember_group_message(update, ctx):
+    """Persist minimal group-message context for seven-day nested quote previews."""
+    msg = update.effective_message
+    chat = update.effective_chat
+    sender = getattr(msg, "from_user", None) if msg else None
+    if not msg or not chat or chat.type not in ("group", "supergroup"):
+        return
+    if sender and getattr(sender, "is_bot", False):
+        return
+    reply = getattr(msg, "reply_to_message", None)
+    reply_to_id = getattr(reply, "message_id", None) or getattr(msg, "reply_to_message_id", None)
+    name = (
+        getattr(sender, "full_name", None)
+        or getattr(sender, "first_name", None)
+        or getattr(getattr(msg, "sender_chat", None), "title", None)
+        or "Unknown"
+    )
+    body = getattr(msg, "text", None) or getattr(msg, "caption", None) or ""
+    now = time.time()
+    try:
+        with conn() as c:
+            c.execute(
+                """INSERT INTO group_messages
+                   (chat_id,msg_id,reply_to_id,user_id,name,text,created_at)
+                   VALUES(?,?,?,?,?,?,?)
+                   ON CONFLICT(chat_id,msg_id) DO UPDATE SET
+                   reply_to_id=excluded.reply_to_id,user_id=excluded.user_id,
+                   name=excluded.name,text=excluded.text,created_at=excluded.created_at""",
+                (int(chat.id), int(msg.message_id), reply_to_id,
+                 int(sender.id) if sender else None, name, body, now),
+            )
+            # Cleanup is amortized; all lookups independently enforce the TTL.
+            if int(msg.message_id) % 50 == 0:
+                c.execute("DELETE FROM group_messages WHERE created_at < ?", (now - 7 * 86400,))
+    except Exception:
+        log.exception("Could not persist seven-day group message context")
+
 def claim_telegram_update(update_id):
     """Atomically ensure one Telegram update is processed only once across webhook instances."""
     with conn() as c:
@@ -360,6 +407,11 @@ def init():
                     c.execute(f"ALTER TABLE users ADD COLUMN {col} {typ}")
         c.execute("CREATE TABLE IF NOT EXISTS processed_telegram_updates(update_id BIGINT PRIMARY KEY, processed_at DOUBLE PRECISION NOT NULL)")
         c.execute("CREATE TABLE IF NOT EXISTS processed_telegram_messages(chat_id BIGINT NOT NULL, message_id BIGINT NOT NULL, processed_at DOUBLE PRECISION NOT NULL, PRIMARY KEY(chat_id, message_id))")
+        c.execute("""CREATE TABLE IF NOT EXISTS group_messages(
+            chat_id BIGINT NOT NULL,msg_id BIGINT NOT NULL,reply_to_id BIGINT,
+            user_id BIGINT,name TEXT NOT NULL,text TEXT NOT NULL DEFAULT '',
+            created_at DOUBLE PRECISION NOT NULL,PRIMARY KEY(chat_id,msg_id))""")
+        c.execute("CREATE INDEX IF NOT EXISTS idx_group_messages_created_at ON group_messages(created_at)")
         c.execute("CREATE TABLE IF NOT EXISTS custom_stickers(action_name TEXT,file_id TEXT UNIQUE,unique_id TEXT)")
         c.execute("CREATE TABLE IF NOT EXISTS nicks(user_id BIGINT PRIMARY KEY,nick TEXT)")
         for action_name, file_id, unique_id in SEED_CUSTOM_STICKERS:
@@ -3467,6 +3519,7 @@ def build_application():
     for name in unique_command_names(group_names):
         app.add_handler(CommandHandler(name, safe_group_tools))
     app.add_handler(MessageHandler(filters.ChatType.GROUPS & filters.TEXT & filters.Regex(re.compile(r"^\.d(?:@\w+)?$",re.I)),safe_delete_shortcut),group=-1)
+    app.add_handler(MessageHandler(filters.ChatType.GROUPS & ~filters.StatusUpdate.ALL,remember_group_message),group=-2)
     app.add_handler(MessageHandler(filters.ChatType.GROUPS & filters.TEXT & ~filters.COMMAND,remember_group_user),group=-1)
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND,group_text_tools),group=1)
     for name in ACTIONS:
