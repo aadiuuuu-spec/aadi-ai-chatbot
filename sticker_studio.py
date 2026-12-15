@@ -591,17 +591,23 @@ async def q_command(update, context, *, _args=None):
     include_reply_preview = options["include_reply_preview"]
     stored_reply_preview = None
     if include_reply_preview and not getattr(replied, "reply_to_message", None):
-        try:
-            from quote_metadata import get_reply_parent_metadata
-            metadata = await asyncio.to_thread(
-                get_reply_parent_metadata, msg.chat_id, replied.message_id,
-            )
-            if metadata:
-                stored_reply_preview = (
-                    f"{metadata['sender_name']}: {metadata['preview']}"
+        chat_id = getattr(msg, "chat_id", None) or getattr(
+            getattr(msg, "chat", None), "id", None,
+        )
+        if chat_id is not None and getattr(replied, "message_id", None) is not None:
+            try:
+                from quote_metadata import get_reply_parent_metadata
+                metadata = await asyncio.to_thread(
+                    get_reply_parent_metadata, chat_id, replied.message_id,
                 )
-        except Exception:
-            log.warning("Q stage=reply_metadata lookup failed; using embedded Telegram reply only", exc_info=True)
+                if metadata:
+                    stored_reply_preview = (
+                        f"{metadata['sender_name']}: {metadata['preview']}"
+                    )
+            except Exception:
+                log.warning("Q stage=reply_metadata lookup failed; using embedded Telegram reply only", exc_info=True)
+        else:
+            include_reply_preview = False
     log.info(
         "Q stage=parser accepted reply_preview=%s output=%s crop=%s anonymize=%s",
         include_reply_preview, options["output"], options["crop_media"], options["anonymize"],
