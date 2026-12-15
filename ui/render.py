@@ -229,13 +229,18 @@ def _font_family(cluster):
 
 
 def _font_safe_cluster(cluster, font):
-    """Create a readable visual fallback without mutating the stored Telegram name."""
-    if _font_has_glyph(font, cluster):
-        return cluster
+    """Render compatibility-styled Unicode as readable text without mutating source data."""
     visual = unicodedata.normalize("NFKC", cluster)
+    # Mathematical alphanumeric symbols and presentation forms can have a glyph
+    # in a font but still render as tofu on Telegram sticker viewers. Prefer the
+    # compatibility-equivalent visual spelling while retaining the original name
+    # in Telegram data and logs.
+    if visual == cluster and _font_has_glyph(font, cluster):
+        return cluster
     visual = "".join(
         char for char in visual
-        if not unicodedata.combining(char) or _font_has_glyph(font, char)
+        if unicodedata.category(char) not in {"Cf", "Mn", "Me"}
+        or _font_has_glyph(font, char)
     )
     visual = "".join(
         char if _font_has_glyph(font, char) else "·"
