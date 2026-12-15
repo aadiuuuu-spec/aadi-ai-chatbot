@@ -516,11 +516,18 @@ async def q_command(update, context):
         colors, rounded, text = parsed
         try:
             data = render_text_sticker(text, colors=colors, rounded=rounded)
+        except Exception:
+            log.exception("Q stage=text_sticker render failed")
+            await _send_q_message(context, msg, "reply_text", "Text sticker could not be created. Try shorter text.")
+            return
+
+        try:
             await _send_q_message(context, msg, "reply_sticker", data, emoji="✨")
             log.info("Q stage=text_sticker success chars=%d bytes=%d", len(text), len(data))
         except Exception:
-            log.exception("Q stage=text_sticker generation or delivery failed")
-            await _send_q_message(context, msg, "reply_text", "Text sticker could not be created. Try shorter text.")
+            # Do not send a second response after an ambiguous delivery failure:
+            # Telegram may have accepted the sticker before the connection timed out.
+            log.exception("Q stage=text_sticker delivery failed; outcome may be unknown")
         return
 
     log.info("Q stage=command received")
@@ -570,8 +577,9 @@ async def q_command(update, context):
                 await _send_q_message(context, msg, "reply_document", png, filename="quote.png")
                 log.info("Q stage=reply_document success bytes=%d", len(png))
     except Exception:
-        log.exception("Q stage=delivery failed; generated quote was not sent")
-        await _send_q_message(context, msg, "reply_text", "Quote was created, but Telegram could not send that format. Try /q for a sticker.")
+        # Delivery failures can be ambiguous (Telegram may have accepted the file).
+        # Logging is safer than sending a second message that could duplicate output.
+        log.exception("Q stage=delivery failed; delivery outcome may be unknown")
 
 
 async def _source_sticker(msg):
