@@ -2768,7 +2768,7 @@ async def couple(update,ctx):
         await ctx.bot.send_message(
             chat_id=chat.id,
             text=small_caps_html(
-                f"💗 <b>COUPLE MATCH</b>\\n{html.escape(pair[0][1])} × {html.escape(pair[1][1])}\\nCompatibility: <b>{percent}%</b>\\n{html.escape(caption)}"
+                f"💗 <b>COUPLE MATCH</b>\n{html.escape(pair[0][1])} × {html.escape(pair[1][1])}\nCompatibility: <b>{percent}%</b>\n{html.escape(caption)}"
             ),
             parse_mode="HTML",
         )
