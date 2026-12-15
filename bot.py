@@ -2593,16 +2593,43 @@ def safe_name(value, fallback="Member"):
 def _couple_visual_name(value, font, max_width=420):
     """Return a readable, bounded bitmap label without changing the Telegram name."""
     raw = str(value or "").strip()
-    normalized = unicodedata.normalize("NFKD", raw)
+    normalized = unicodedata.normalize("NFKC", raw)
     visible = []
-    missing = bytes(font.getmask("\\U0010FFFF"))
+    missing_signatures = set()
+    for sentinel in ("\\U0010FFFF", "\\u0378", "\\uFFFF"):
+        try:
+            mask = font.getmask(sentinel)
+            signature = (getattr(mask, "size", None), bytes(mask))
+            if signature[1]:
+                missing_signatures.add(signature)
+        except Exception:
+            continue
+
     for char in normalized:
         category = unicodedata.category(char)
         if category in {"Cc", "Cs", "Cf", "Mn", "Me"}:
             continue
-        glyph = bytes(font.getmask(char))
-        if not glyph or glyph == missing:
-            # Drop unsupported symbols rather than letting Pillow draw tofu boxes.
+        try:
+            mask = font.getmask(char)
+            signature = (getattr(mask, "size", None), bytes(mask))
+        except Exception:
+            signature = (None, b"")
+        if not signature[1] or signature in missing_signatures:
+            # A few small-cap Latin letters do not have compatibility mappings.
+            # Map only their visual bitmap form; keep the original Telegram name.
+            unicode_name = unicodedata.name(char, "")
+            match = re.fullmatch(r"LATIN LETTER SMALL CAPITAL ([A-Z])", unicode_name)
+            replacement_char = match.group(1) if match else ""
+            if replacement_char:
+                try:
+                    replacement_mask = font.getmask(replacement_char)
+                    replacement_signature = (
+                        getattr(replacement_mask, "size", None), bytes(replacement_mask)
+                    )
+                    if replacement_signature[1] and replacement_signature not in missing_signatures:
+                        visible.append(replacement_char)
+                except Exception:
+                    pass
             continue
         visible.append(char)
     text = "".join(visible).strip()
