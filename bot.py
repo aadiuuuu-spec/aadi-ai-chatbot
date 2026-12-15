@@ -1808,6 +1808,18 @@ async def chat_reply(update,ctx):
         mentions_bot=bool(re.search(r"(?<![\w])sam(?![\w])",msg.text,re.IGNORECASE))
         username_mention=f"@{BOT_USERNAME}".lower() in msg.text.lower()
         if not (to_bot or mentions_bot or username_mention or is_style_request): return
+
+        # Filters and blacklist are answered by group_text_tools. Skip AI here
+        # so one group message cannot trigger both a filter response and Sam's AI.
+        import json
+        group_text = msg.text.lower()
+        blocked_words = json.loads(group_state(update.effective_chat.id, "blacklist") or "[]")
+        if any(word and word in group_text for word in blocked_words):
+            return
+        filters_data = json.loads(group_state(update.effective_chat.id, "filters") or "{}")
+        if any(word and word in group_text for word in filters_data):
+            return
+
     touch(update.effective_user); key=(update.effective_chat.id,update.effective_user.id)
     save_nick(update.effective_user.id,msg.text); name=display_name(update.effective_user)
     answer=ctx.user_data.pop("puzzle_answer",None)
@@ -2743,12 +2755,23 @@ async def couple(update,ctx):
             f"{compatibility_bar}\n"
             f"{html.escape(caption)}\n"
         )
-        await msg.reply_photo(photo=output,caption=result_caption,parse_mode="HTML")
+        # Send to the chat directly. Reply-to delivery can fail if Telegram no
+        # longer exposes the triggering message (for example, after it was deleted).
+        await ctx.bot.send_photo(
+            chat_id=chat.id,
+            photo=output,
+            caption=result_caption,
+            parse_mode="HTML",
+        )
     except Exception:
         log.exception("Could not render couple match card")
-        await msg.reply_text(small_caps_html(
-            f"💗 <b>COUPLE MATCH</b>\n{html.escape(pair[0][1])} × {html.escape(pair[1][1])}\nCompatibility: <b>{percent}%</b>\n{html.escape(caption)}"
-        ),parse_mode="HTML")
+        await ctx.bot.send_message(
+            chat_id=chat.id,
+            text=small_caps_html(
+                f"💗 <b>COUPLE MATCH</b>\\n{html.escape(pair[0][1])} × {html.escape(pair[1][1])}\\nCompatibility: <b>{percent}%</b>\\n{html.escape(caption)}"
+            ),
+            parse_mode="HTML",
+        )
 
 async def group_tools(update,ctx):
     msg=update.effective_message; chat=update.effective_chat
