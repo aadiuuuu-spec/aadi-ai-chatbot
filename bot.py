@@ -360,6 +360,12 @@ def init():
                     c.execute(f"ALTER TABLE users ADD COLUMN {col} {typ}")
         c.execute("CREATE TABLE IF NOT EXISTS processed_telegram_updates(update_id BIGINT PRIMARY KEY, processed_at DOUBLE PRECISION NOT NULL)")
         c.execute("CREATE TABLE IF NOT EXISTS processed_telegram_messages(chat_id BIGINT NOT NULL, message_id BIGINT NOT NULL, processed_at DOUBLE PRECISION NOT NULL, PRIMARY KEY(chat_id, message_id))")
+        c.execute("""CREATE TABLE IF NOT EXISTS quote_message_metadata(
+            chat_id BIGINT NOT NULL, message_id BIGINT NOT NULL,
+            reply_to_message_id BIGINT, sender_id BIGINT, sender_name TEXT NOT NULL,
+            message_kind TEXT NOT NULL, preview TEXT NOT NULL,
+            created_at DOUBLE PRECISION NOT NULL, expires_at DOUBLE PRECISION NOT NULL,
+            PRIMARY KEY(chat_id, message_id))""")
         c.execute("CREATE TABLE IF NOT EXISTS custom_stickers(action_name TEXT,file_id TEXT UNIQUE,unique_id TEXT)")
         c.execute("CREATE TABLE IF NOT EXISTS nicks(user_id BIGINT PRIMARY KEY,nick TEXT)")
         for action_name, file_id, unique_id in SEED_CUSTOM_STICKERS:
