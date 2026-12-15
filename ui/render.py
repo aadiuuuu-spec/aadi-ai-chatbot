@@ -329,18 +329,36 @@ def normalize_and_shape_text(value):
         "NFKC", (value or "").replace("\r", "").replace("\x00", "")
     )
     normalized = []
-    # Normalize decorative Latin glyphs before selecting fonts. Tai Viet low-po
-    # is commonly used as a decorative "v", but is absent from bundled fonts.
-    decorative_map = {"\\uAADC": "v"}
+    # Telegram display names often mix mathematical alphabets, phonetic Latin,
+    # combining overlays, and ornamental separators. Normalize the Latin forms
+    # before font selection so the sender name remains readable in every font.
+    special_latin = {
+        0xAADC: "v",  # Tai Viet low-po used as a decorative v
+        0x0288: "t",  # t with retroflex hook
+        0x028F: "y",  # small capital Y
+        0x028C: "a",  # turned v commonly used as a decorative a
+        0x0627: "a",  # Arabic alef used in Latin-styled names
+    }
     for char in value:
-        if char in decorative_map:
-            char = decorative_map[char]
+        cp = ord(char)
+        if cp in special_latin:
+            char = special_latin[cp]
+        elif unicodedata.combining(char) or unicodedata.category(char) in {"Cf", "Mn", "Me"}:
+            continue
         else:
-            char_name = unicodedata.name(char, "")
-            if "LATIN LETTER SMALL CAPITAL " in char_name:
-                letter = char_name.rsplit(" ", 1)[-1]
-                if len(letter) == 1 and letter.isalpha():
-                    char = letter.lower()
+            decomposed = unicodedata.normalize("NFKD", char)
+            if decomposed and decomposed.isascii() and decomposed.isalnum():
+                char = decomposed
+            else:
+                char_name = unicodedata.name(char, "")
+                if "LATIN LETTER SMALL CAPITAL " in char_name:
+                    letter = char_name.rsplit(" ", 1)[-1]
+                    if len(letter) == 1 and letter.isalpha():
+                        char = letter.lower()
+                elif char_name.startswith("LATIN SMALL LETTER "):
+                    tail = char_name[len("LATIN SMALL LETTER "):]
+                    if tail and tail[0].isalpha():
+                        char = tail[0].lower()
         normalized.append(char)
     value = "".join(normalized)
     value = re.sub(r"[ \t]+", " ", value)
@@ -357,18 +375,29 @@ def normalize_body_text(value):
         char for char in value
         if char in "\n\t" or unicodedata.category(char) not in {"Cc", "Cs"}
     )
-    # Convert decorative Latin alphabets to supported glyphs while preserving
-    # Devanagari, Arabic and other real-script text verbatim.
+    # Apply the same decorative-Latin cleanup to quote text without flattening
+    # Devanagari, Arabic, or other natural writing systems.
     normalized = []
     for char in value:
-        if char == "\\uAADC":
-            char = "v"
+        cp = ord(char)
+        if cp in {0xAADC, 0x0288, 0x028F, 0x028C, 0x0627}:
+            char = {0xAADC:"v", 0x0288:"t", 0x028F:"y", 0x028C:"a", 0x0627:"a"}[cp]
+        elif unicodedata.combining(char) or unicodedata.category(char) in {"Cf", "Mn", "Me"}:
+            continue
         else:
-            char_name = unicodedata.name(char, "")
-            if "LATIN LETTER SMALL CAPITAL " in char_name:
-                letter = char_name.rsplit(" ", 1)[-1]
-                if len(letter) == 1 and letter.isalpha():
-                    char = letter.lower()
+            decomposed = unicodedata.normalize("NFKD", char)
+            if decomposed and decomposed.isascii() and decomposed.isalnum():
+                char = decomposed
+            else:
+                char_name = unicodedata.name(char, "")
+                if "LATIN LETTER SMALL CAPITAL " in char_name:
+                    letter = char_name.rsplit(" ", 1)[-1]
+                    if len(letter) == 1 and letter.isalpha():
+                        char = letter.lower()
+                elif char_name.startswith("LATIN SMALL LETTER "):
+                    tail = char_name[len("LATIN SMALL LETTER "):]
+                    if tail and tail[0].isalpha():
+                        char = tail[0].lower()
         normalized.append(char)
     return "".join(normalized).strip("\n")
 
