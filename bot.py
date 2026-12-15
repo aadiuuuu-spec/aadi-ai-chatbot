@@ -349,9 +349,8 @@ def remember_group_message(update, ctx):
                 (int(chat.id), int(msg.message_id), reply_to_id,
                  int(sender.id) if sender else None, name, body, now),
             )
-            # Cleanup is amortized; all lookups independently enforce the TTL.
-            if int(msg.message_id) % 50 == 0:
-                c.execute("DELETE FROM group_messages WHERE created_at < ?", (now - 7 * 86400,))
+            # Enforce physical seven-day retention on every stored group message.
+            c.execute("DELETE FROM group_messages WHERE created_at < ?", (now - 7 * 86400,))
     except Exception:
         log.exception("Could not persist seven-day group message context")
 
@@ -3520,7 +3519,7 @@ def build_application():
     for name in unique_command_names(group_names):
         app.add_handler(CommandHandler(name, safe_group_tools))
     app.add_handler(MessageHandler(filters.ChatType.GROUPS & filters.TEXT & filters.Regex(re.compile(r"^\.d(?:@\w+)?$",re.I)),safe_delete_shortcut),group=-1)
-    app.add_handler(MessageHandler(filters.ChatType.GROUPS & ~filters.StatusUpdate.ALL,remember_group_message),group=-2)
+    app.add_handler(MessageHandler(filters.ChatType.GROUPS,remember_group_message),group=-2)
     app.add_handler(MessageHandler(filters.ChatType.GROUPS & filters.TEXT & ~filters.COMMAND,remember_group_user),group=-1)
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND,group_text_tools),group=1)
     for name in ACTIONS:
