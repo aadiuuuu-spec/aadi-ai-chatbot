@@ -1015,3 +1015,43 @@ def test_reply_preview_extracts_parent_message_when_enabled():
     payload = sticker_studio.extract_quote_payload(replied, include_reply_preview=True)
     assert payload["message_text"] == "This is the reply"
     assert payload["reply_preview"] == "Original Sender: The original parent message"
+
+def test_nested_reply_history_hydrates_parent_from_database():
+    target = SimpleNamespace(
+        message_id=22,
+        from_user=SimpleNamespace(id=2, full_name="Old Sender", first_name="Old"),
+        text="stale Telegram text",
+        reply_to_message=None,
+    )
+    rows = {
+        22: {
+            "chat_id": -1001, "msg_id": 22, "reply_to_id": 11,
+            "user_id": 2, "name": "Current Sender", "text": "Target message",
+            "created_at": 100,
+        },
+        11: {
+            "chat_id": -1001, "msg_id": 11, "reply_to_id": None,
+            "user_id": 1, "name": "Parent Sender", "text": "Original parent",
+            "created_at": 90,
+        },
+    }
+
+    hydrated = sticker_studio._hydrate_quote_from_history(
+        target, -1001, lambda chat_id, message_id: rows.get(message_id),
+        include_parent=True,
+    )
+    payload = sticker_studio.extract_quote_payload(hydrated, include_reply_preview=True)
+    assert payload["message_text"] == "Target message"
+    assert payload["sender_name"] == "Current Sender"
+    assert payload["reply_preview"] == "Parent Sender: Original parent"
+
+
+def test_nested_reply_history_keeps_live_media_and_falls_back_when_missing():
+    photo = [SimpleNamespace(file_id="telegram-photo")]
+    target = SimpleNamespace(message_id=33, from_user=None, text=None, photo=photo)
+    hydrated = sticker_studio._hydrate_quote_from_history(
+        target, -1001, lambda chat_id, message_id: None, include_parent=True,
+    )
+    assert hydrated is target
+    assert hydrated.photo == photo
+
