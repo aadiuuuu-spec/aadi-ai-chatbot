@@ -98,16 +98,40 @@ async def telegram_webhook(
         # Claiming before this step causes UndefinedTable on a fresh/migrated DB.
         tg_app = await get_telegram_app()
 
+        # Log only Telegram identifiers (never message text or private content).
+        message_payload = (
+            payload.get("message")
+            or payload.get("edited_message")
+            or payload.get("channel_post")
+            or payload.get("callback_query", {}).get("message")
+            or {}
+        )
+        chat_id = (message_payload.get("chat") or {}).get("id")
+        message_id = message_payload.get("message_id")
+        update_id = payload["update_id"]
+        log.info(
+            "Telegram webhook received update_id=%s chat_id=%s message_id=%s",
+            update_id, chat_id, message_id,
+        )
+
         # Telegram may retry webhook deliveries; claim the update ID in the shared
         # database before dispatch so retries and parallel Vercel instances cannot
         # execute the same command twice.
-        if not claim_telegram_update(payload["update_id"]):
+        if not claim_telegram_update(update_id):
+            log.info(
+                "Telegram duplicate update ignored update_id=%s chat_id=%s message_id=%s",
+                update_id, chat_id, message_id,
+            )
             return {"ok": True, "duplicate": True}
 
         update = Update.de_json(payload, tg_app.bot)
         remember_active_group(update.effective_chat)
         async with update_semaphore:
             await tg_app.process_update(update)
+        log.info(
+            "Telegram webhook processed update_id=%s chat_id=%s message_id=%s",
+            update_id, chat_id, message_id,
+        )
     except HTTPException:
         raise
     except (json.JSONDecodeError, UnicodeDecodeError, ValueError):
