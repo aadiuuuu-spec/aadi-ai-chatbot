@@ -468,26 +468,24 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
     subtitle_text = normalize_and_shape_text(sender_subtitle or "")[:40]
     # Reduce the sender font until the complete name fits in two lines.
     name_size = 25
-    sender_lines = _wrap_rich(sender_name, name_size, 322, cache)[:2]
+    sender_lines = _wrap_rich(sender_name, name_size, 350, cache)[:3]
     while (len(sender_lines) > 2 or any(
         _line_width(_clusters(line), name_size, cache) > 322 for line in sender_lines
     )) and name_size > 15:
         name_size -= 1
-        sender_lines = _wrap_rich(sender_name, name_size, 322, cache)[:2]
+        sender_lines = _wrap_rich(sender_name, name_size, 350, cache)[:3]
     sender_width = max((_line_width(_clusters(line), name_size, cache) for line in sender_lines), default=0)
     preview_width = max((_line_width(_clusters(line), 16, cache) for line in preview_lines), default=0)
     body_width = max((_line_width(_clusters(line), body_size, cache) for line in body_lines), default=0)
     card_width = int(max(256, min(448, max(
-        sender_width + 126, preview_width + 52, body_width + 48,
+        sender_width + 50, preview_width + 52, body_width + 48,
     ))))
 
     body_inner_width = card_width - 48
     body_lines = _wrap_rich(body, body_size, body_inner_width, cache)
     preview_lines = _wrap_rich(preview, 16, card_width - 52, cache)[:2] if preview else []
     preview_line_height, preview_height = _preview_dimensions(preview_lines, 16, cache)
-    sender_lines = _wrap_rich(sender_name, name_size, card_width - 126, cache)[:2]
-    if len(_wrap_rich(sender_name, name_size, card_width - 126, cache)) > 2 and sender_lines:
-        sender_lines[-1] = _ellipsize_rich(sender_lines[-1], name_size, card_width - 126, cache)
+    sender_lines = _wrap_rich(sender_name, name_size, card_width - 48, cache)[:3]
 
     body_line_height = body_size + 4
     header_height = max(62, 24 + len(sender_lines) * (name_size + 3) + (14 if subtitle_text else 0))
@@ -500,7 +498,8 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
     body_height = len(body_lines) * body_line_height
     content_height = header_height + gap + preview_height + 18 + body_height + 20
     card_height = max(142, min(448, content_height))
-    left = (512-card_width)//2
+    left = max(64, (512-card_width)//2)
+    card_width = min(card_width, 512-left-16)
     top = (512-card_height)//2
     box = (left, top, left+card_width, top+card_height)
 
@@ -548,16 +547,16 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
     mask = Image.new("L", (avatar_size,avatar_size), 0)
     ImageDraw.Draw(mask).ellipse((0,0,avatar_size-1,avatar_size-1), fill=255)
     avatar.putalpha(mask)
-    canvas.alpha_composite(avatar, (left+20, top+16))
+    canvas.alpha_composite(avatar, (10, top+card_height-avatar_size+2))
 
     draw = ImageDraw.Draw(canvas)
     name_y = top + 18
     for idx, line in enumerate(sender_lines):
-        _draw_rich_line(draw, (left+88, name_y + idx*(name_size+3)), line, name_size,
+        _draw_rich_line(draw, (left+24, name_y + idx*(name_size+3)), line, name_size,
                         TEXT_PRIMARY, cache, canvas)
     if subtitle_text:
         subtitle_y = top + header_height - 19
-        draw.text((left+89, subtitle_y), subtitle_text, fill=TEXT_MUTED,
+        draw.text((left+25, subtitle_y), subtitle_text, fill=TEXT_MUTED,
                   font=_script_font("A", 14, cache))
 
     y = top + header_height
@@ -574,7 +573,7 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
     y += 18
     for line in body_lines:
         width = _line_width(_clusters(line), body_size, cache)
-        x = left + max(24, (card_width-width)/2)
+        x = left + 24
         _draw_rich_line(draw, (x,y), line, body_size,
                         text_color or TEXT_PRIMARY, cache, canvas)
         y += body_line_height
