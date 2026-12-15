@@ -2873,8 +2873,6 @@ async def group_tools(update,ctx):
         dares={"en":["Describe your day using only three emojis.","Send a kind compliment to someone in this group.","Write a tongue-twister without correcting it."],
                "hi":["Apne din ko sirf 3 emoji mein batao.","Group ke kisi member ki ek achhi baat bolo.","Ek funny tongue-twister likho."]}
         key="hi" if lang in {"hi","hindi"} else "en"
-        if cmd=="tr":
-            cmd=random.choice(("truth","dare"))
         pool=truths if cmd=="truth" else dares
         return await msg.reply_text(small_caps_html(("🤔 TRUTH: " if cmd=="truth" else "🎯 DARE: ")+random.choice(pool[key])))
     if cmd=="google":
