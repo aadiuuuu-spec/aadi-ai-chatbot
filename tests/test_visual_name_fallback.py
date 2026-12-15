@@ -181,7 +181,7 @@ def test_exact_name_preview_variants_and_codepoint_font_audit():
         },
         "q-pink.png": {
             "text": "Quote sticker preview — /q pink",
-            "bubble_color": (239, 105, 170, 255),
+            "bubble_color": (255, 192, 203, 255),
         },
         "q-blue.png": {
             "text": "Quote sticker preview — /q blue",
