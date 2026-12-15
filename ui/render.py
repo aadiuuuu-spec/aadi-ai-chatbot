@@ -221,6 +221,22 @@ def _font_family(cluster):
     return "latin"
 
 
+def _font_safe_cluster(cluster, font):
+    """Create a readable visual fallback without mutating the stored Telegram name."""
+    if _font_has_glyph(font, cluster):
+        return cluster
+    visual = unicodedata.normalize("NFKC", cluster)
+    visual = "".join(
+        char for char in visual
+        if not unicodedata.combining(char) or _font_has_glyph(font, char)
+    )
+    visual = "".join(
+        char if _font_has_glyph(font, char) else "·"
+        for char in visual
+    )
+    return visual or "·"
+
+
 def _measure_cluster(cluster, size, cache):
     if cluster.isspace():
         return size * 0.34
@@ -228,11 +244,8 @@ def _measure_cluster(cluster, size, cache):
         emoji = _emoji_png(cluster)
         return size * emoji.width / max(1, emoji.height)
     font = _script_font(cluster, size, cache)
-    if not _font_has_glyph(font, cluster):
-        log.warning("Using fallback width for unsupported text glyph cluster: %s",
-                    " ".join(f"U+{ord(ch):04X}" for ch in cluster))
-        return max(1.0, size * 0.62)
-    return max(1.0, float(font.getlength(cluster)))
+    visual = _font_safe_cluster(cluster, font)
+    return max(1.0, float(font.getlength(visual)))
 
 
 def _line_width(clusters, size, cache):
@@ -257,7 +270,7 @@ def _line_width(clusters, size, cache):
         if run and font is not active_font:
             flush()
         active_font = font
-        run.append(cluster)
+        run.append(_font_safe_cluster(cluster, font))
     flush()
     return width
 
@@ -272,7 +285,9 @@ def _load_cached_family_font(family, size, cache):
 
 def _wrap_rich(text, size, max_width, cache):
     lines = []
-    for paragraph in (text or "").split("\n"):
+    # Accept both real line breaks and escaped line-break text pasted by clients.
+    text = (text or "").replace("\\n", "\n")
+    for paragraph in text.split("\n"):
         current = []
         for cluster in _clusters(paragraph):
             candidate = current + [cluster]
@@ -297,8 +312,7 @@ def _draw_rich_line(draw, xy, text, size, fill, cache, emoji_layer):
         if not _font_has_glyph(active_font, value):
             log.warning("Font fallback required for quote glyph run: %s",
                         " ".join(f"U+{ord(ch):04X}" for ch in value))
-            # A visible dot is preferable to a tofu box for an unsupported glyph.
-            value = "".join(ch if _font_has_glyph(active_font, ch) else "·" for ch in value)
+            value = "".join(_font_safe_cluster(cluster, active_font) for cluster in _clusters(value))
         if value:
             draw.text((x, y), value, font=active_font, fill=fill)
             x += float(active_font.getlength(value))
@@ -318,7 +332,7 @@ def _draw_rich_line(draw, xy, text, size, fill, cache, emoji_layer):
             if run and font is not active_font:
                 flush()
             active_font = font
-            run.append(cluster)
+            run.append(_font_safe_cluster(cluster, font))
     flush()
     return x
 
