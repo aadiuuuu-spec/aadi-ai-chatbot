@@ -79,6 +79,7 @@ async def telegram_webhook(
     ):
         raise HTTPException(status_code=403, detail="Invalid webhook secret")
 
+    request_started = time.perf_counter()
     try:
         declared_length = request.headers.get("content-length")
         if declared_length and int(declared_length) > MAX_WEBHOOK_BYTES:
@@ -118,7 +119,8 @@ async def telegram_webhook(
         # Telegram may retry webhook deliveries; claim the update ID in the shared
         # database before dispatch so retries and parallel Vercel instances cannot
         # execute the same command twice.
-        if not claim_telegram_update(update_id):
+        db_started = time.perf_counter()
+        if not await asyncio.to_thread(claim_telegram_update, update_id):
             log.info(
                 "Telegram duplicate update ignored update_id=%s chat_id=%s message_id=%s",
                 update_id, chat_id, message_id,
@@ -130,7 +132,7 @@ async def telegram_webhook(
         # message identity as well, so one command produces one SAM response.
         incoming_message = payload.get("message")
         if incoming_message and chat_id is not None and message_id is not None:
-            if not claim_telegram_message(chat_id, message_id):
+            if not await asyncio.to_thread(claim_telegram_message, chat_id, message_id):
                 log.info(
                     "Telegram duplicate chat message ignored update_id=%s chat_id=%s message_id=%s",
                     update_id, chat_id, message_id,
@@ -138,12 +140,21 @@ async def telegram_webhook(
                 return {"ok": True, "duplicate_message": True}
 
         update = Update.de_json(payload, tg_app.bot)
-        remember_active_group(update.effective_chat)
+        message_text = (incoming_message or {}).get("text", "")
+        is_ping = bool(message_text and message_text.split(maxsplit=1)[0].split("@", 1)[0].lower() == "/ping")
+        # /ping does not need group-directory metadata; avoid a synchronous DB write
+        # on the latency-sensitive command path. Other group updates keep tracking.
+        if not is_ping:
+            await asyncio.to_thread(remember_active_group, update.effective_chat)
+        db_ms = (time.perf_counter() - db_started) * 1000
+        process_started = time.perf_counter()
         async with update_semaphore:
             await tg_app.process_update(update)
+        process_ms = (time.perf_counter() - process_started) * 1000
+        total_ms = (time.perf_counter() - request_started) * 1000
         log.info(
-            "Telegram webhook processed update_id=%s chat_id=%s message_id=%s",
-            update_id, chat_id, message_id,
+            "Telegram webhook processed update_id=%s chat_id=%s message_id=%s ping=%s db_ms=%.1f process_ms=%.1f total_ms=%.1f",
+            update_id, chat_id, message_id, is_ping, db_ms, process_ms, total_ms,
         )
     except HTTPException:
         raise
