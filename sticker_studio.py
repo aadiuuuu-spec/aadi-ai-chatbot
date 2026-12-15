@@ -364,7 +364,7 @@ def extract_quote_payload(replied, include_reply_preview=False, anonymize=False)
         }
 
     sender = getattr(replied, "from_user", None)
-    message_text = getattr(replied, "text", None) or ""
+    message_text = getattr(replied, "text", None) or getattr(replied, "caption", None) or ""
     if not message_text:
         if getattr(replied, "sticker", None):
             message_text = "Sent a sticker"
