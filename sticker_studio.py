@@ -477,7 +477,13 @@ async def _send_q_message(context, msg, reply_method, *args, **kwargs):
         return await getattr(msg, reply_method)(*args, **kwargs)
     except Exception as exc:
         from telegram.error import BadRequest
-        if not isinstance(exc, BadRequest) or "message to be replied not found" not in str(exc).lower():
+        detail = str(exc).lower()
+        missing_reply = (
+            "message to be replied not found" in detail
+            or "reply message not found" in detail
+            or "replied message not found" in detail
+        )
+        if not isinstance(exc, BadRequest) or not missing_reply:
             raise
         method_map = {
             "reply_text": ("send_message", "text"),
@@ -502,11 +508,21 @@ async def qr_command(update, context):
                 "Reply to a message with /qr to create its quote sticker."
             )
         return
-    return await q_command(update, context)
+    try:
+        return await q_command(update, context, _args=[])
+    except Exception:
+        log.exception("QR stage=dispatch unexpected failure")
+        return await _send_q_message(
+            context, message, "reply_text",
+            "Quote sticker could not be created. Please try replying to a text or photo message again."
+        )
 
 
-async def q_command(update, context):
-    """Create a text sticker or quote a replied message; never auto-save."""
+async def q_command(update, context, *, _args=None):
+    """Create a text sticker or quote a replied message; never auto-save.
+
+    _args is used by /qr to force reply-quote mode and ignore stray arguments.
+    """
     msg, user = update.effective_message, update.effective_user
     if not msg or not user:
         return
@@ -517,7 +533,7 @@ async def q_command(update, context):
         getattr(getattr(msg, "reply_to_message", None), "message_id", None),
         getattr(user, "id", None),
     )
-    args = getattr(context, "args", None) or []
+    args = (getattr(context, "args", None) or []) if _args is None else list(_args)
     replied = getattr(msg, "reply_to_message", None)
 
     # No reply means text-sticker mode. Keep quote-only modifiers out of this path.
