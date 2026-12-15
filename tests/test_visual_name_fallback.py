@@ -148,3 +148,74 @@ def test_ltr_sender_name_wrapping_does_not_apply_bidi_reordering(monkeypatch):
     renderer._wrap_rich(DECORATIVE_TEST_NAME, 24, 360, {}, bidi=False)
     assert observed
     assert not any(observed)
+
+
+def test_exact_name_preview_variants_and_codepoint_font_audit():
+    """Build reviewable PNGs for the exact decorative name and all /q variants."""
+    import io
+    import unicodedata
+    from pathlib import Path
+    from PIL import Image
+
+    name = DECORATIVE_TEST_NAME
+    output_dir = Path("artifacts")
+    output_dir.mkdir(exist_ok=True)
+    variants = {
+        "q-normal.png": {
+            "text": "Quote sticker preview — normal /q",
+        },
+        "q-reply.png": {
+            "text": "Quote sticker preview — /q r nested reply",
+            "reply_preview": "Parent Sender: This is the original parent message.",
+        },
+        "q-pink.png": {
+            "text": "Quote sticker preview — /q pink",
+            "bubble_color": (239, 105, 170, 255),
+        },
+        "q-blue.png": {
+            "text": "Quote sticker preview — /q blue",
+            "bubble_color": (52, 120, 246, 255),
+        },
+    }
+    for filename, options in variants.items():
+        rendered = renderer.render_quote_sticker(
+            options.pop("text"),
+            sender_name=name,
+            **options,
+        )
+        with Image.open(io.BytesIO(rendered)) as source:
+            source.load()
+            assert source.size == (512, 512)
+            source.convert("RGBA").save(output_dir / filename, format="PNG", optimize=True)
+
+    # Report one explicit entry for every code point (including join controls).
+    # The same script-font selector used by the renderer determines font files.
+    cache = {}
+    font_paths = {
+        str(renderer.LATIN_FONT): renderer.LATIN_FONT.name,
+        str(renderer.DEVANAGARI_FONT): renderer.DEVANAGARI_FONT.name,
+        str(renderer.MEETEI_MAYEK_FONT): renderer.MEETEI_MAYEK_FONT.name,
+        str(renderer.ETHIOPIC_FONT): renderer.ETHIOPIC_FONT.name,
+        str(renderer.HEBREW_FONT): renderer.HEBREW_FONT.name,
+        str(renderer.ARABIC_FONT): renderer.ARABIC_FONT.name,
+        str(renderer.OGHAM_FONT): renderer.OGHAM_FONT.name,
+        str(renderer.MATH_FONT): renderer.MATH_FONT.name,
+    }
+    lines = ["Code point | Character | Unicode name | Font / asset"]
+    for char in name:
+        cp = f"U+{ord(char):04X}"
+        category = unicodedata.category(char)
+        if char.isspace() or category == "Cf":
+            font_name = "MISSING (space/control; layout-only)"
+        elif ord(char) >= 0x1F000:
+            asset = renderer.EMOJI_DIR / f"{ord(char):x}.png"
+            font_name = f"assets/emoji/{asset.name}" if asset.is_file() else "MISSING"
+        else:
+            font = renderer._script_font(char, 25, cache)
+            path = getattr(font, "path", None)
+            font_name = font_paths.get(str(path), "MISSING") if path else "MISSING"
+            if font_name != "MISSING" and not Path(path).is_file():
+                font_name = "MISSING"
+        unicode_name = unicodedata.name(char, "<unnamed>")
+        lines.append(f"{cp} | {char} | {unicode_name} | {font_name}")
+    (output_dir / "codepoint-font-audit.txt").write_text("\\n".join(lines) + "\\n", encoding="utf-8")
