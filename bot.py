@@ -2533,81 +2533,100 @@ COUPLE_CAPTIONS = [
 
 def build_couple_card(first_name, second_name, first_photo, second_photo, percent, caption):
     from PIL import Image, ImageDraw, ImageFont, ImageOps, ImageFilter
-    W,H=1280,720
-    # Premium midnight-plum canvas with a subtle rose-gold finish.
-    base=Image.new("RGB",(W,H))
-    px=base.load()
-    for y in range(H):
-        for x in range(W):
-            nx=x/(W-1); ny=y/(H-1)
-            glow=max(0,1-(((nx-.5)/.82)**2+((ny-.48)/.95)**2))
-            edge=min(1,((nx-.5)**2+(ny-.5)**2)*2.0)
-            px[x,y]=(int(12+24*glow+8*edge),int(10+8*glow),int(27+27*glow+8*edge))
-    im=base.convert("RGBA")
-    bloom=Image.new("RGBA",(W,H),(0,0,0,0))
-    bd=ImageDraw.Draw(bloom)
-    bd.ellipse((-180,-210,520,480),fill=(213,48,119,95))
-    bd.ellipse((760,230,1450,920),fill=(117,62,180,85))
-    bd.ellipse((470,170,810,520),fill=(255,91,153,65))
-    im=Image.alpha_composite(im,bloom.filter(ImageFilter.GaussianBlur(105)))
-    d=ImageDraw.Draw(im)
-    d.rounded_rectangle((24,24,W-24,H-24),radius=42,outline=(226,174,190,150),width=2)
-    d.rounded_rectangle((38,38,W-38,H-38),radius=34,outline=(255,255,255,24),width=2)
-    # Fine constellation points and corner ornaments.
-    for x,y,r,a in [(105,110,3,180),(220,205,2,120),(1080,112,3,170),(1150,270,2,130),
-                    (160,570,2,130),(1080,590,3,150),(430,95,2,100),(850,620,2,100),
-                    (620,80,2,100),(660,640,2,100)]:
-        d.ellipse((x-r,y-r,x+r,y+r),fill=(255,220,230,a))
-    for x,y in [(78,78),(W-78,78),(78,H-78),(W-78,H-78)]:
-        d.ellipse((x-5,y-5,x+5,y+5),fill=(235,185,199,220))
-    # Two translucent portrait panels.
-    panels=[(105,150,495,570),(785,150,1175,570)]
-    for box in panels:
-        d.rounded_rectangle(box,radius=42,fill=(255,255,255,13),outline=(255,211,223,75),width=2)
-        d.rounded_rectangle((box[0]+10,box[1]+10,box[2]-10,box[3]-10),radius=34,outline=(255,255,255,22),width=2)
-    centers=[(300,345),(980,345)]
-    for (cx,cy),raw in zip(centers,[first_photo,second_photo]):
-        # Soft halo, rose-gold outer ring, then the circular avatar.
-        halo=Image.new("RGBA",(W,H),(0,0,0,0))
-        hd=ImageDraw.Draw(halo)
-        hd.ellipse((cx-174,cy-174,cx+174,cy+174),fill=(245,86,151,90))
-        im=Image.alpha_composite(im,halo.filter(ImageFilter.GaussianBlur(28)))
-        d=ImageDraw.Draw(im)
-        d.ellipse((cx-166,cy-166,cx+166,cy+166),fill=(232,177,193,255),outline=(255,235,241,255),width=5)
-        d.ellipse((cx-153,cy-153,cx+153,cy+153),fill=(35,19,43,255))
-        avatar=None
+    W, H = 1280, 720
+    # Editorial match card: warm ivory paper, ink typography and restrained oxblood.
+    im = Image.new("RGB", (W, H), (239, 233, 222)).convert("RGBA")
+    # Subtle paper grain and warm corner shading.
+    shade = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    sd = ImageDraw.Draw(shade)
+    sd.ellipse((-280, -310, 500, 430), fill=(130, 47, 62, 42))
+    sd.ellipse((850, 300, 1510, 980), fill=(95, 73, 53, 28))
+    im = Image.alpha_composite(im, shade.filter(ImageFilter.GaussianBlur(100)))
+    d = ImageDraw.Draw(im)
+    ink = (42, 34, 33, 255)
+    muted = (119, 104, 96, 255)
+    wine = (125, 43, 58, 255)
+    gold = (174, 139, 91, 255)
+    d.rounded_rectangle((26, 26, W-26, H-26), radius=24, outline=(91, 72, 62, 120), width=2)
+    d.rounded_rectangle((38, 38, W-38, H-38), radius=18, outline=(255, 255, 255, 150), width=2)
+
+    def font(paths, size):
+        for path in paths:
+            try:
+                return ImageFont.truetype(path, size)
+            except Exception:
+                pass
+        return ImageFont.load_default()
+
+    serif_paths = ["/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf",
+                   "/usr/share/fonts/truetype/liberation2/LiberationSerif-Regular.ttf"]
+    sans_paths = ["/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+                  "/usr/share/fonts/truetype/liberation2/LiberationSans-Regular.ttf"]
+    small = font(sans_paths, 18)
+    title = font(48 and serif_paths, 48)
+    name_font = font(serif_paths, 31)
+    percent_font = font(serif_paths, 76)
+    caption_font = font(sans_paths, 19)
+
+    # Header and restrained editorial rules.
+    d.text((W//2, 76), "THE MATCH EDITION", font=small, fill=wine, anchor="mm")
+    d.line((470, 111, 810, 111), fill=gold, width=2)
+    d.text((W//2, 145), "A little chemistry.", font=title, fill=ink, anchor="mm")
+    d.text((W//2, 190), "TWO MEMBERS  /  ONE UNEXPECTED MATCH", font=font(sans_paths, 13), fill=muted, anchor="mm")
+
+    centers = [(320, 390), (960, 390)]
+    names = [str(first_name or "Member"), str(second_name or "Member")]
+    photos = [first_photo, second_photo]
+    for (cx, cy), raw, name in zip(centers, photos, names):
+        # Portrait mount with a soft shadow and double hairline frame.
+        shadow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        sh = ImageDraw.Draw(shadow)
+        sh.ellipse((cx-153, cy-153+10, cx+153, cy+153+10), fill=(30, 20, 20, 75))
+        im = Image.alpha_composite(im, shadow.filter(ImageFilter.GaussianBlur(18)))
+        d = ImageDraw.Draw(im)
+        d.ellipse((cx-151, cy-151, cx+151, cy+151), fill=(249, 245, 237, 255), outline=gold, width=3)
+        d.ellipse((cx-140, cy-140, cx+140, cy+140), outline=(255,255,255,220), width=2)
+        avatar = None
         if raw:
             try:
-                avatar=Image.open(io.BytesIO(raw)).convert("RGB")
-                avatar=ImageOps.fit(avatar,(288,288),centering=(0.5,0.35))
+                avatar = Image.open(io.BytesIO(raw)).convert("RGB")
+                avatar = ImageOps.fit(avatar, (264,264), centering=(0.5,0.35))
             except Exception:
-                avatar=None
+                avatar = None
         if avatar is None:
-            avatar=Image.new("RGB",(288,288),(67,35,67))
-            ad=ImageDraw.Draw(avatar)
-            ad.ellipse((78,35,210,167),fill=(221,168,190))
-            ad.rounded_rectangle((28,145,260,330),radius=100,fill=(169,91,132))
-        mask=Image.new("L",(288,288),0)
-        ImageDraw.Draw(mask).ellipse((0,0,287,287),fill=255)
-        im.paste(avatar,(cx-144,cy-144),mask)
-        d=ImageDraw.Draw(im)
-        d.ellipse((cx-150,cy-150,cx+150,cy+150),outline=(255,244,247,220),width=4)
-        # Tiny highlight at the top of each frame.
-        d.arc((cx-162,cy-162,cx+162,cy+162),190,285,fill=(255,255,255,210),width=4)
-    # Center emblem: layered rings and a crisp heart.
-    d=ImageDraw.Draw(im)
-    d.ellipse((548,268,732,452),fill=(25,15,38,210),outline=(240,179,198,190),width=3)
-    d.ellipse((560,280,720,440),outline=(255,255,255,55),width=2)
-    d.ellipse((578,298,702,422),fill=(167,42,102,235),outline=(255,214,226,220),width=3)
-    # Symmetrical heart shape.
-    d.ellipse((604,326,650,374),fill=(255,225,235,255))
-    d.ellipse((630,326,676,374),fill=(255,225,235,255))
-    d.polygon([(605,356),(675,356),(640,402)],fill=(255,225,235,255))
-    # Connecting dotted line behind the emblem.
-    for x in range(474,548,12):
-        d.ellipse((x-2,356-2,x+2,356+2),fill=(255,199,218,145))
-    for x in range(732,806,12):
-        d.ellipse((x-2,356-2,x+2,356+2),fill=(255,199,218,145))
+            avatar = Image.new("RGB", (264,264), (218, 205, 190))
+            ad = ImageDraw.Draw(avatar)
+            ad.ellipse((82, 35, 182, 135), fill=(151, 108, 101))
+            ad.rounded_rectangle((38, 120, 226, 300), radius=88, fill=(111, 75, 74))
+        mask = Image.new("L", (264,264), 0)
+        ImageDraw.Draw(mask).ellipse((0,0,263,263), fill=255)
+        im.paste(avatar, (cx-132, cy-132), mask)
+        d = ImageDraw.Draw(im)
+        d.ellipse((cx-134, cy-134, cx+134, cy+134), outline=(249,245,237,255), width=5)
+        # Fit names cleanly without clipping.
+        size = 31
+        while size > 17:
+            nf = font(serif_paths, size)
+            box = d.textbbox((0,0), name, font=nf)
+            if box[2]-box[0] <= 410:
+                break
+            size -= 1
+        d.text((cx, 570), name, font=nf, fill=ink, anchor="mm")
+        d.line((cx-76, 603, cx+76, 603), fill=gold, width=2)
+
+    # Central seal and compatibility score.
+    d = ImageDraw.Draw(im)
+    d.rounded_rectangle((525, 292, 755, 506), radius=18, fill=(245, 239, 229, 245), outline=(174,139,91,220), width=2)
+    d.text((640, 328), "COMPATIBILITY", font=font(sans_paths, 14), fill=wine, anchor="mm")
+    d.text((640, 405), str(int(percent)) + "%", font=percent_font, fill=ink, anchor="mm")
+    # Small center ornament.
+    d.line((570, 458, 710, 458), fill=gold, width=1)
+    d.text((640, 482), "✦  MATCH  ✦", font=font(sans_paths, 12), fill=muted, anchor="mm")
+    # Footer caption.
+    clean_caption = str(caption or "").strip()
+    if len(clean_caption) > 76:
+        clean_caption = clean_caption[:73].rstrip() + "..."
+    d.text((W//2, 654), clean_caption, font=caption_font, fill=wine, anchor="mm")
     return im.convert("RGB")
 
 async def couple(update,ctx):
@@ -2616,7 +2635,7 @@ async def couple(update,ctx):
     actor=update.effective_user
     if not msg or not chat or chat.type not in ("group","supergroup"):
         if msg:
-            await msg.reply_text(small_caps_html("💡 <b>GROUP GAME</b>\nUse /couple inside a group to match two random members."),parse_mode="HTML")
+            await msg.reply_text(small_caps_html("💡 <b>GROUP GAME</b>\nUse /couples inside a group to match two random members."),parse_mode="HTML")
         return
     if actor and not actor.is_bot:
         with conn() as c:
@@ -2664,7 +2683,7 @@ async def couple(update,ctx):
         output=io.BytesIO()
         card.save(output,format="PNG",optimize=True)
         output.seek(0)
-        output.name="sam_couple_match.png"
+        output.name="sam_couples_match.png"
         compatibility_bar=("▰" * (percent//10))+("▱" * (10-percent//10))
         result_caption=small_caps_html(
             f"💗 <b>COUPLE MATCH</b>\n"
@@ -3238,7 +3257,7 @@ def build_application():
     if not TOKEN: raise RuntimeError("BOT_TOKEN missing. Set it in Vercel environment variables.")
     init(); app=Application.builder().token(TOKEN).defaults(Defaults(parse_mode=ParseMode.HTML)).post_init(set_sam_commands).build()
     commands={
-        "start":start,"g":number_guess,"help":help_cmd,"stickerhelp":sticker_help,"about":about,"profile":profile,"bal":bal,"couple":couple,"myid":myid,"groupinfo":groupinfo,"afk":afk,"back":back,
+        "start":start,"g":number_guess,"help":help_cmd,"stickerhelp":sticker_help,"about":about,"profile":profile,"bal":bal,"couples":couple,"couple":couple,"myid":myid,"groupinfo":groupinfo,"afk":afk,"back":back,
         "level":level_cmd,"xp":level_cmd,"rank":rank_cmd,"streak":streak_cmd,
         "leaderboard":leaderboard,"daily":daily,"work":work,"give":give,"rob":rob,
         "kill":kill,"revive":revive,"protect":protect,"top":top,"puzzle":puzzle,
