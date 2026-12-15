@@ -619,7 +619,7 @@ def menu():
 MENU_PAGES = {
     "menu_ai": (
         "🤖 <b>AI & BASIC COMMANDS</b>\n\n"
-        "/start — Open the welcome screen and feature menu.\n"
+        "/start or /menu — Open the welcome screen and feature menu.\n"
         "/help — Open the complete command guide.\n"
         "/about or /info — Read what Sam can do.\n"
         "/ping — Check whether the bot is responding.\n"
@@ -689,7 +689,7 @@ MENU_PAGES = {
         "🧩 <b>GAMES & PUZZLES</b>\n\n"
         "/puzzle — Get a puzzle and answer in the chat.\n"
         "/tictactoe — Reply to another member to start Tic-Tac-Toe.\n"
-        "/couples — Create a match card using two active group members and their available profile photos.\n"
+        "/couples — Create a match card from two active group members and available profile photos.\n"\n        "The compatibility score is random and just for fun. At least two members must have chatted in the group since tracking began.\n"
         "/g number — Submit a guess in the active number event.\n"
         "/truth [en|hi] — Get a conversation question.\n"
         "/dare [en|hi] — Get a safe, chat-only prompt.\n"
@@ -723,7 +723,7 @@ MENU_PAGES = {
     ),
     "menu_all": (
         "📚 <b>COMMAND DIRECTORY</b>\n\n"
-        "<b>Core:</b> /start · /help · /about · /info · /developer · /ping · /commands · /google · /d · /myid\n"
+        "<b>Core:</b> /start · /menu · /help · /about · /info · /developer · /ping · /commands · /google · /d · /myid\n"
         "<b>Community:</b> /afk · /back · /save · /get · /notes · /groupinfo\n"
         "<b>Profile:</b> /profile · /bal · /level · /xp · /rank · /streak · /leaderboard · /top\n"
         "<b>Economy:</b> /daily · /work · /give · /rob · /protect\n"
@@ -823,7 +823,7 @@ async def help_cmd(update, ctx):
         "/daily — Claim a daily reward. /work — Earn coins.\n"
         "/give 100 — Reply to transfer coins. /rob — Fictional in-bot coin challenge. /protect 1, 24 or 48 — Game protection (400 coins).\n\n"
         "<b>🎮 Games</b>\n"
-        "/g 456 — Guess in the active group event. /couples — Random group pair. /puzzle — Get a puzzle.\n"
+        "/g 456 — Guess in the active group event. /couples — Generate a match card for two group members. /puzzle — Get a puzzle.\n"
         "/tictactoe — Reply to a member to start. /truth en or /dare hi — Safe prompts. Reply to a message with /tr for Hinglish translation.\n"
         "/game — Show a quick prompt. /join — Currently inactive; no joinable game session is implemented. /endgame — Admins clear active in-memory group games. /kill and /revive — Fictional in-bot elimination game; no real-world effect.\n\n"
         "<b>👥 Friends</b>\n"
@@ -3179,7 +3179,7 @@ async def set_sam_commands(application):
         log.debug("Could not resolve the Telegram bot username during startup", exc_info=True)
     # Retain curated descriptions and include every registered command where possible.
     commands = [
-        ("start", "sᴛᴀʀᴛ sᴀᴍ ᴀɴᴅ ᴏᴘᴇɴ ᴛʜᴇ ᴍᴀɪɴ ᴍᴇɴᴜ"),
+        ("start", "sᴛᴀʀᴛ sᴀᴍ ᴀɴᴅ ᴏᴘᴇɴ ᴛʜᴇ ᴍᴀɪɴ ᴍᴇɴᴜ"),\n        ("menu", "ᴏᴘᴇɴ sᴀᴍ ғᴇᴀᴛᴜʀᴇ ᴍᴇɴᴜ"),
         ("myid", "sʜᴏᴡ ʏᴏᴜʀ ᴛᴇʟᴇɢʀᴀᴍ ɪᴅ"),
         ("groupinfo", "sʜᴏᴡ ɢʀᴏᴜᴘ ᴅᴇᴛᴀɪʟs"),
         ("afk", "mᴀʀᴋ ʏᴏᴜʀsᴇʟғ ᴀᴡᴀʏ"),
