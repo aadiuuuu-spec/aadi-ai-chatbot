@@ -567,7 +567,7 @@ async def q_command(update, context, *, _args=None):
             return
 
         try:
-            await _send_q_message(context, msg, "reply_sticker", data, emoji="✨")
+            await _send_q_message(context, msg, "reply_sticker", data)
             log.info("Q stage=text_sticker success chars=%d bytes=%d", len(text), len(data))
         except Exception:
             # Do not send a second response after an ambiguous delivery failure:
@@ -611,7 +611,7 @@ async def q_command(update, context, *, _args=None):
 
     try:
         if options["output"] == "sticker":
-            await _send_q_message(context, msg, "reply_sticker", data, emoji="💬")
+            await _send_q_message(context, msg, "reply_sticker", data)
             log.info("Q stage=reply_sticker success bytes=%d", len(data))
         else:
             png = _quote_png_bytes(data)
