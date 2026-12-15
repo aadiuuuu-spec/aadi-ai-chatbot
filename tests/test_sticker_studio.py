@@ -82,10 +82,10 @@ def test_quote_sticker_is_compact_and_centered():
     bbox = alpha.getbbox()
     assert bbox is not None
     left, top, right, bottom = bbox
-    assert 280 <= right - left <= 400
-    assert 130 <= bottom - top <= 230
-    assert abs((left + right) / 2 - 256) <= 1
-    assert abs((top + bottom) / 2 - 256) <= 1
+    assert 280 <= right - left <= 480
+    assert 130 <= bottom - top <= 450
+    assert left < 100
+    assert right <= 512 and bottom <= 512
 
 
 def test_quote_sticker_long_text_stays_inside_canvas():
@@ -659,10 +659,11 @@ def test_quote_card_adaptive_width_compact_vs_long():
     long_box = long.getchannel("A").getbbox()
     compact_width = compact_box[2] - compact_box[0]
     long_width = long_box[2] - long_box[0]
-    assert 250 <= compact_width < 360
+    assert 250 <= compact_width <= 420
     assert long_width > compact_width
-    assert long_width <= 448
-    assert abs((compact_box[0] + compact_box[2]) / 2 - 256) <= 1
+    assert long_width <= 480
+    assert compact_box[0] < 100
+    assert long_box[0] < 100
 
 
 def test_body_normalization_preserves_spacing_line_breaks_and_punctuation():
@@ -953,3 +954,20 @@ def test_qr_ignores_extra_args_and_forces_reply_quote_mode(monkeypatch):
     asyncio.run(sticker_studio.qr_command(update, context))
     assert msg.sticker == b"quote-webp"
     assert captured["include_reply_preview"] is False
+
+
+def test_decorative_tai_viet_letter_uses_readable_latin_fallback():
+    from ui.render import _font_safe_cluster, _script_font
+
+    font = _script_font("P", 25, {})
+    assert _font_safe_cluster("ꪜ", font) == "P"
+
+
+def test_quote_renderer_places_avatar_outside_lower_left_of_bubble():
+    image = open_webp(render_q_card("A short quote", "Sam"))
+    # The external avatar extends the visible card toward the lower-left edge.
+    alpha = image.getchannel("A")
+    bbox = alpha.getbbox()
+    assert bbox is not None
+    assert bbox[0] < 100
+    assert bbox[2] <= 512
