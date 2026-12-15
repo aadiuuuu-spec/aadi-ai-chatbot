@@ -196,7 +196,7 @@ def _parse_q_options(args):
             tokens.extend(str(value).strip().lower().split())
 
     flags = {"r", "p", "i", "c", "anon"}
-    scale_tokens = [token for token in tokens if re.fullmatch(r"s(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)", token)]
+        r"s(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)", tokens[0].lower()
     if any(tokens.count(flag) > 1 for flag in flags) or len(scale_tokens) > 1:
         raise ValueError("Unsupported Q options")
     output_flags = [flag for flag in ("p", "i") if flag in tokens]
@@ -238,7 +238,7 @@ def _parse_q_text_args(args):
 
     # These are quote-output modifiers and only make sense on a replied message.
     if tokens[0].lower() in {"p", "i", "c", "anon"} or re.fullmatch(
-        r"s(?:[0-9]+(?:\\.[0-9]+)?|\\.[0-9]+)", tokens[0].lower()
+        r"s(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)", tokens[0].lower()
     ):
         raise ValueError("Reply to a message to use quote output options")
 
@@ -506,8 +506,8 @@ async def q_command(update, context):
         options = _parse_q_options(args)
     except ValueError:
         return await msg.reply_text(
-            "Use /q [r] [colour|#RRGGBB] [p|i] [c] [anon] [s0.5–s2].\\n"
-            "Examples: /q pink, /q r pink, /q p, /q i, /q c, /q anon, /q s1.5.\\n"
+            "Use /q [r] [colour|#RRGGBB] [p|i] [c] [anon] [s0.5–s2].\n"
+            "Examples: /q pink, /q r pink, /q p, /q i, /q c, /q anon, /q s1.5.\n"
             "Colours: " + ", ".join(sorted(set(COLORS))) + "."
         )
 
