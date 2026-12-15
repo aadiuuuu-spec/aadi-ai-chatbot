@@ -497,6 +497,13 @@ async def q_command(update, context):
     msg, user = update.effective_message, update.effective_user
     if not msg or not user:
         return
+    log.info(
+        "SAM command received name=q update_id=%s chat_id=%s message_id=%s reply_to=%s user_id=%s",
+        getattr(update, "update_id", None), getattr(getattr(msg, "chat", None), "id", None),
+        getattr(msg, "message_id", None),
+        getattr(getattr(msg, "reply_to_message", None), "message_id", None),
+        getattr(user, "id", None),
+    )
     args = getattr(context, "args", None) or []
     replied = getattr(msg, "reply_to_message", None)
 
