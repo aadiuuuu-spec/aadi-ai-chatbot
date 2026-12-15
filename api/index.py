@@ -16,6 +16,7 @@ from bot import (
     set_sam_commands,
 )
 from sticker_studio import install_sticker_studio
+from quote_metadata import store_message_metadata
 
 # Avoid logging Telegram API request URLs, which contain the bot token.
 logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -139,6 +140,11 @@ async def telegram_webhook(
                     update_id, chat_id, message_id,
                 )
                 return {"ok": True, "duplicate_message": True}
+
+        # Persist only minimal message metadata so /q r can recover a nested
+        # parent preview even when Telegram omits the embedded reply object.
+        if incoming_message:
+            await asyncio.to_thread(store_message_metadata, incoming_message)
 
         update = Update.de_json(payload, tg_app.bot)
         message_text = (incoming_message or {}).get("text", "")
