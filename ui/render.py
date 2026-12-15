@@ -237,11 +237,19 @@ def _font_safe_cluster(cluster, font):
     # in Telegram data and logs.
     if visual == cluster and _font_has_glyph(font, cluster):
         return cluster
-    visual = "".join(
-        char for char in visual
-        if unicodedata.category(char) not in {"Cf", "Mn", "Me"}
-        or _font_has_glyph(font, char)
-    )
+    if visual != cluster:
+        # Decorative combining overlays are presentation-only; dropping them
+        # keeps the compatibility fallback readable at small sticker sizes.
+        visual = "".join(
+            char for char in visual
+            if unicodedata.category(char) not in {"Cf", "Mn", "Me"}
+        )
+    else:
+        visual = "".join(
+            char for char in visual
+            if unicodedata.category(char) not in {"Cf", "Mn", "Me"}
+            or _font_has_glyph(font, char)
+        )
     visual = "".join(
         char if _font_has_glyph(font, char) else "·"
         for char in visual
