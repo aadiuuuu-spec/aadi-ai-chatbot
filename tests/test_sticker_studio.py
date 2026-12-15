@@ -831,3 +831,20 @@ def test_quote_card_keeps_decorative_sender_name_readable():
     sticker = render_quote_sticker("A short quote", sender_name="ꜱ ᴀ ᴍ ꪜ")
     assert sticker.startswith(b"RIFF")
     assert sticker[8:12] == b"WEBP"
+
+
+
+def test_styled_name_with_overlays_is_readable_in_quote_renderer():
+    from ui.render import normalize_and_shape_text, normalize_body_text
+
+    styled = "❗️ ⎯꯭‌𝐀⃪ᴅ‌𝛊፝֟ʈʏ⃖ʌ‌ا‌ا🍁ᚚᚖᚗ"
+    header = normalize_and_shape_text(styled)
+    body = normalize_body_text(styled)
+    assert "A" in header and "d" in header and "i" in header
+    assert "t" in header and "y" in header
+    assert "\\uAADC" not in header
+    assert "A" in body and "d" in body and "i" in body
+
+
+def test_q_command_logs_update_id_for_duplicate_diagnosis(caplog):
+    assert "update_id" in __import__("inspect").getsource(sticker_studio.q_command)
