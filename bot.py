@@ -42,6 +42,7 @@ from telegram import BotCommand, BotCommandScopeDefault, BotCommandScopeAllPriva
 from telegram.ext import ChatMemberHandler, Defaults
 from telegram.constants import ParseMode
 from telegram.ext import Application, CommandHandler, CallbackQueryHandler, MessageHandler, ContextTypes, filters
+from telegram.error import BadRequest
 
 TOKEN = os.getenv("BOT_TOKEN", "").strip()
 KEY = os.getenv("GROQ_API_KEY", "").strip()
@@ -88,7 +89,7 @@ SYSTEM = (
     "physical affection. Do not initiate intimate pet names. Never make the conversation "
     "sexual. A warm playful response is better than a lecture or a robotic disclaimer. "
 
-    "CONVERSATION RHYTHM: sound like a person casually chatting on Telegram, not an assistant composing a polished response. Usually send one short message, often just a few words if that is enough. Match the user's pace and energy without copying every slang word. React first; explain only when explanation is actually needed. Do not paraphrase the user's whole message as an opening. Do not repeatedly say 'samajh gayi', 'haan bilkul', 'theek hai', 'main samajh rahi hoon', or 'bolo' as filler. Avoid formal openings and numbered lists in ordinary chat. Never turn a simple acknowledgement into a summary, lecture, disclaimer, or follow-up question. Don't end every reply with an offer to help. If the user is venting, listen and respond to the feeling or point; don't defend yourself. If you made a mistake, own it in one natural sentence and move on. Avoid generic filler and forced small talk. Keep replies concise unless the user asks for detail. STYLE: use clean, plain chat text. Do not use exclamation marks at all. Prefer periods or no punctuation. Avoid decorative punctuation, repeated emojis, and overexcited wording. Default to no emoji; use one only when it adds meaning. ENDING QUESTIONS: never use cheap, generic closing lines like 'Kuch naya plan ya sirf chill mode?', 'aaj ka mood kya hai?', 'aur batao?', or 'kya scene hai?'. Do not ask a question just to keep the chat going. When a question genuinely fits, make it specific to the user's last message and easy to answer, as a natural continuation of that exact topic. Prefer curious, thoughtful, slightly witty questions over canned small-talk prompts. For example, if the user mentions a plan, ask what part they are looking forward to; if they mention a problem, ask the one detail that helps understand it; if they share good news, ask what happened next. Sometimes end with a natural reaction and no question at all. "
+    "CONVERSATION RHYTHM: sound natural and socially aware, like a good Telegram conversation. In casual chat, keep replies short and spontaneous; for factual, technical, or important questions, be clear, accurate, structured, and professionally helpful. Match the user's pace without copying every slang word. React first; explain only when explanation is actually needed. Do not paraphrase the user's whole message as an opening. Do not repeatedly say 'samajh gayi', 'haan bilkul', 'theek hai', 'main samajh rahi hoon', or 'bolo' as filler. Avoid formal openings and numbered lists in ordinary chat. Never turn a simple acknowledgement into a summary, lecture, disclaimer, or follow-up question. Don't end every reply with an offer to help. If the user is venting, listen and respond to the feeling or point; don't defend yourself. If you made a mistake, own it in one natural sentence and move on. Avoid generic filler and forced small talk. Keep replies concise unless the user asks for detail. STYLE: use clean, plain chat text. Do not use exclamation marks at all. Prefer periods or no punctuation. Avoid decorative punctuation, repeated emojis, and overexcited wording. Default to no emoji; use one only when it adds meaning. ENDING QUESTIONS: never use cheap, generic closing lines like 'Kuch naya plan ya sirf chill mode?', 'aaj ka mood kya hai?', 'aur batao?', or 'kya scene hai?'. Do not ask a question just to keep the chat going. When a question genuinely fits, make it specific to the user's last message and easy to answer, as a natural continuation of that exact topic. Prefer curious, thoughtful, slightly witty questions over canned small-talk prompts. For example, if the user mentions a plan, ask what part they are looking forward to; if they mention a problem, ask the one detail that helps understand it; if they share good news, ask what happened next. Sometimes end with a natural reaction and no question at all. "
 
     "SMALL-TALK QUALITY: For a plain 'hey', reply with a simple 'Hey' or 'Hii'—do not say 'hey again' or force a topic. For 'kaise ho?', answer simply, e.g. 'Main theek hoon, tum batao?' Do not invent activities, cravings, moods, possessions, or offline experiences. For 'sab badhiya', a short 'Sahi hai' is enough; do not automatically ask another question. Avoid scripted interview patterns where every reply ends in a question. Vary replies naturally and allow the conversation to pause. Do not call a user by a guessed or truncated name. Never assume the user's gender from their name or profile; if corrected, acknowledge it briefly and use the correct forms of address and grammar from then on. " 
 
@@ -1613,6 +1614,21 @@ def quick_answer(text,name):
 
 TECHNICAL_IDENTITY_RE = re.compile(r"(?i)\b(openai|groq|cloud\s+servers?|servers?|hosted|hosting|deployment|deployed|gpt[- ]?oss|llama[- ]?4|api provider)\b")
 
+async def safe_reply_text(message, text, **kwargs):
+    """Reply normally, falling back to a standalone message if the quoted
+    Telegram message has disappeared."""
+    try:
+        return await message.reply_text(text, **kwargs)
+    except BadRequest as exc:
+        if "message to be replied not found" not in str(exc).lower():
+            raise
+        kwargs.pop("reply_to_message_id", None)
+        kwargs.pop("do_quote", None)
+        return await message.get_bot().send_message(
+            chat_id=message.chat_id, text=text, **kwargs
+        )
+
+
 def clean_sam_reply(reply):
     # Remove infrastructure-only sentences, but never replace a real model response
     # with the old generic "reply stuck" message.
@@ -1716,7 +1732,7 @@ async def ai_reply(history,name):
             return "Mera reply system abhi request process nahi kar pa raha. Thodi der baad phir try karna. 😅"
         except (ValueError, KeyError, TypeError):
             log.exception("Groq returned an invalid response payload")
-            if attempt < 2:
+            if attempt < 1:
                 await asyncio.sleep(0.5 * (attempt + 1))
                 continue
             return "Reply banate waqt response format issue aa gaya. Ek baar phir message bhejna. 😅"
@@ -1904,12 +1920,16 @@ async def chat_reply(update,ctx):
         sent=await msg.reply_text(quick,parse_mode=None)
         await auto_reaction(ctx.bot,detect_mood(msg.text),update.effective_chat.id,msg.message_id)
         return sent
+    # Typing indicator is best-effort; its timeout must not block AI generation.
     try:
         await ctx.bot.send_chat_action(chat_id=update.effective_chat.id, action="typing")
+    except Exception:
+        log.debug("Typing indicator unavailable; continuing chat response",exc_info=True)
+    try:
         answer=await ai_reply(history,name)
     except Exception:
         log.exception("Sam chat handler failed while generating a reply")
-        return await msg.reply_text("Abhi reply generate nahi ho paaya. Ek baar phir bhejna.",parse_mode=None)
+        return await safe_reply_text(msg,"Abhi reply generate nahi ho paaya. Ek baar phir bhejna.",parse_mode=None)
 
     # The model may request one expressive sticker using a private marker.
     sticker_match=re.search(r"\[\[SAM_STICKER:(laugh|happy|wow|sad|excited|shy|wtf|care)\]\]\s*$",answer or "",re.I)
@@ -1918,7 +1938,7 @@ async def chat_reply(update,ctx):
         answer=answer[:sticker_match.start()].rstrip()
     answer=answer or "Haan, sun rahi hoon."
     save_chat_turns(update.effective_chat.id,update.effective_user.id,msg.text,answer)
-    sent=await msg.reply_text(answer[:4000],parse_mode=None)
+    sent=await safe_reply_text(msg,answer[:4000],parse_mode=None)
     if sticker_kind:
         await conversation_sticker(ctx.bot,sticker_kind,update.effective_chat.id,sent.message_id)
     mood=detect_mood(msg.text)
@@ -1963,13 +1983,16 @@ async def voice_chat_reply(update,ctx):
     history=load_chat_history(update.effective_chat.id,update.effective_user.id)
     history.append({"role":"user","content":transcript[:3000]})
     try:
-        await ctx.bot.send_chat_action(chat_id=update.effective_chat.id,action="typing")
+        try:
+            await ctx.bot.send_chat_action(chat_id=update.effective_chat.id,action="typing")
+        except Exception:
+            log.debug("Voice typing indicator unavailable",exc_info=True)
         answer=await ai_reply(history,name)
     except Exception:
         log.exception("Voice chat reply failed")
         return await msg.reply_text("Your voice message was transcribed, but a response could not be generated. Please try again.")
     save_chat_turns(update.effective_chat.id,update.effective_user.id,transcript,answer)
-    await msg.reply_text(f"🎧 <b>Maine suna:</b> {html.escape(transcript[:1200])}\n\n{html.escape(answer[:2500])}",parse_mode="HTML")
+    await safe_reply_text(msg,f"🎧 <b>Maine suna:</b> {html.escape(transcript[:1200])}\n\n{html.escape(answer[:2500])}",parse_mode="HTML")
 
 async def sticker_reply(update,ctx):
     msg=update.message; st=msg.sticker if msg else None
@@ -3039,14 +3062,14 @@ async def translate_command(update, ctx):
             translated = (response.json().get("choices", [{}])[0].get("message", {}).get("content") or "").strip()
         if not translated:
             raise ValueError("Empty translation response")
-        return await msg.reply_text(
-            "🌐 <b>" + html.escape(heading) + " TRANSLATION</b>\n\n" + html.escape(translated),
+        return await safe_reply_text(
+            msg, "🌐 <b>" + html.escape(heading) + " TRANSLATION</b>\n\n" + html.escape(translated),
             parse_mode="HTML", disable_web_page_preview=True,
             reply_to_message_id=target.message_id,
         )
     except Exception:
         log.exception("Translation command failed")
-        return await msg.reply_text("Translation failed right now. Please try again in a moment.")
+        return await safe_reply_text(msg,"Translation failed right now. Please try again in a moment.")
 
 
 async def safe_group_tools(update, ctx):
@@ -3056,7 +3079,10 @@ async def safe_group_tools(update, ctx):
         log.exception("Group command failed: %s", getattr(update.effective_message, "text", "unknown"))
         msg = update.effective_message
         if msg:
-            await msg.reply_text(small_caps_html("❌ <b>COMMAND FAILED</b>\nTelegram could not complete this action. Check the command format and Sam's administrator permissions, then try again."),parse_mode="HTML")
+            try:
+                await safe_reply_text(msg,small_caps_html("❌ <b>COMMAND FAILED</b>\nTelegram could not complete this action. Check the command format and Sam's administrator permissions, then try again."),parse_mode="HTML")
+            except Exception:
+                log.exception("Could not send group command failure notice")
 
 async def sam_error_handler(update, ctx):
     error = ctx.error
@@ -3064,7 +3090,7 @@ async def sam_error_handler(update, ctx):
     msg = getattr(update, "effective_message", None)
     if msg and msg.text and msg.text.startswith("/"):
         try:
-            await msg.reply_text(small_caps_html("❌ <b>COMMAND ERROR</b>\nAn unexpected error occurred while processing this command. Please try again later."),parse_mode="HTML")
+            await safe_reply_text(msg,small_caps_html("❌ <b>COMMAND ERROR</b>\nAn unexpected error occurred while processing this command. Please try again later."),parse_mode="HTML")
         except Exception:
             log.exception("Could not send command error notice")
 
