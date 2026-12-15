@@ -819,10 +819,11 @@ def test_q_text_delivery_timeout_does_not_send_a_second_error_message(monkeypatc
 
 
 
-def test_decorative_sam_name_is_normalized_without_missing_font_glyphs():
+def test_decorative_sam_name_preserves_exact_unicode_codepoints():
     from ui.render import normalize_and_shape_text
 
-    assert normalize_and_shape_text("ꜱ ᴀ ᴍ ꪜ") == "s a m v"
+    name = "❗️ ⎯꯭‌𝐀⃪ᴅ‌𝛊፝֟ʈʏ⃖ʌ‌ا‌ا🍁ᚚᚖᚗ"
+    assert normalize_and_shape_text(name) == name
 
 
 def test_quote_card_keeps_decorative_sender_name_readable():
