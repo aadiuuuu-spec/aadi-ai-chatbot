@@ -328,7 +328,7 @@ def test_plain_latin_names_render_every_letter_with_visible_pixels():
     """Catch clipped/missing letters in ordinary names, including the lowercase t."""
     import io
     from pathlib import Path
-    from PIL import Image
+    from PIL import Image, ImageDraw
 
     names = ("Aditya Kumar", "Tom Test", "Hello World")
     output_dir = Path("artifacts")
