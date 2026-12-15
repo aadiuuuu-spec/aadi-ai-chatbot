@@ -50,10 +50,11 @@ def _load_font(path, size, *, embedded_color=False):
     from their own bundled PNG assets. Unsupported scripts use glyph fallback.
     """
     if not path.is_file():
-        if path == LATIN_FONT:
-            log.warning("Bundled Latin font is missing; using Pillow's embedded fallback")
-            return ImageFont.load_default(size=size)
-        raise RuntimeError(f"Bundled font asset is missing: {path.name}")
+        # Serverless deployments may omit optional script fonts. Keep sticker
+        # generation available with Pillow's embedded fallback instead of
+        # failing the entire quote-sticker command.
+        log.warning("Font asset is missing: %s; using Pillow's embedded fallback", path.name)
+        return ImageFont.load_default(size=size)
     try:
         # RAQM is optional in Pillow wheels; never request it when the runtime lacks it.
         try:
@@ -71,10 +72,8 @@ def _load_font(path, size, *, embedded_color=False):
         layout = ImageFont.Layout.RAQM if raqm_available else ImageFont.Layout.BASIC
         return ImageFont.truetype(str(path), size, layout_engine=layout)
     except (OSError, ValueError) as exc:
-        if path == LATIN_FONT:
-            log.warning("Could not load bundled Latin font; using Pillow's embedded fallback")
-            return ImageFont.load_default(size=size)
-        raise RuntimeError(f"Could not load bundled font: {path.name}") from exc
+        log.warning("Could not load font %s; using Pillow's embedded fallback: %s", path.name, type(exc).__name__)
+        return ImageFont.load_default(size=size)
 
 
 def _is_emoji_cluster(cluster):
