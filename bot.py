@@ -336,6 +336,65 @@ def claim_telegram_message(chat_id, message_id):
         return cur.rowcount == 1
 
 
+def remember_telegram_message_metadata(message):
+    """Persist minimal reply-chain metadata for seven days across Vercel instances."""
+    if not isinstance(message, dict):
+        return False
+    chat_id = (message.get("chat") or {}).get("id")
+    message_id = message.get("message_id")
+    if chat_id is None or message_id is None:
+        return False
+    sender = message.get("from") or message.get("sender_chat") or {}
+    sender_name = " ".join(
+        part for part in (sender.get("first_name"), sender.get("last_name")) if part
+    ) or sender.get("title") or "Telegram User"
+    text_value = message.get("text") or message.get("caption") or ""
+    if not text_value:
+        if message.get("photo"):
+            text_value = "Photo"
+        elif message.get("video") or message.get("animation"):
+            text_value = "Video"
+        elif message.get("document"):
+            text_value = "File"
+        else:
+            text_value = "Message"
+    parent_id = (message.get("reply_to_message") or {}).get("message_id")
+    now = time.time()
+    with conn() as c:
+        c.execute(
+            """INSERT INTO telegram_message_metadata
+               (chat_id,message_id,sender_name,message_text,reply_to_message_id,created_at)
+               VALUES(?,?,?,?,?,?)
+               ON CONFLICT(chat_id,message_id) DO UPDATE SET
+                 sender_name=excluded.sender_name,
+                 message_text=excluded.message_text,
+                 reply_to_message_id=excluded.reply_to_message_id,
+                 created_at=excluded.created_at""",
+            (int(chat_id), int(message_id), str(sender_name)[:160],
+             str(text_value)[:1200], int(parent_id) if parent_id is not None else None, now),
+        )
+        if int(message_id) % 100 == 0:
+            c.execute(
+                "DELETE FROM telegram_message_metadata WHERE created_at < ?",
+                (now - 7 * 86400,),
+            )
+    return True
+
+
+def get_telegram_message_metadata(chat_id, message_id):
+    """Fetch one still-retained message record; never read expired reply metadata."""
+    if chat_id is None or message_id is None:
+        return None
+    cutoff = time.time() - 7 * 86400
+    with conn() as c:
+        return c.execute(
+            """SELECT chat_id,message_id,sender_name,message_text,reply_to_message_id,created_at
+               FROM telegram_message_metadata
+               WHERE chat_id=? AND message_id=? AND created_at>=?""",
+            (int(chat_id), int(message_id), cutoff),
+        ).fetchone()
+
+
 def init():
     with conn() as c:
         c.execute("""CREATE TABLE IF NOT EXISTS users(
@@ -360,6 +419,10 @@ def init():
                     c.execute(f"ALTER TABLE users ADD COLUMN {col} {typ}")
         c.execute("CREATE TABLE IF NOT EXISTS processed_telegram_updates(update_id BIGINT PRIMARY KEY, processed_at DOUBLE PRECISION NOT NULL)")
         c.execute("CREATE TABLE IF NOT EXISTS processed_telegram_messages(chat_id BIGINT NOT NULL, message_id BIGINT NOT NULL, processed_at DOUBLE PRECISION NOT NULL, PRIMARY KEY(chat_id, message_id))")
+        c.execute("""CREATE TABLE IF NOT EXISTS telegram_message_metadata(
+            chat_id BIGINT NOT NULL,message_id BIGINT NOT NULL,sender_name TEXT NOT NULL,
+            message_text TEXT NOT NULL,reply_to_message_id BIGINT,created_at DOUBLE PRECISION NOT NULL,
+            PRIMARY KEY(chat_id,message_id))""")
         c.execute("CREATE TABLE IF NOT EXISTS custom_stickers(action_name TEXT,file_id TEXT UNIQUE,unique_id TEXT)")
         c.execute("CREATE TABLE IF NOT EXISTS nicks(user_id BIGINT PRIMARY KEY,nick TEXT)")
         for action_name, file_id, unique_id in SEED_CUSTOM_STICKERS:
