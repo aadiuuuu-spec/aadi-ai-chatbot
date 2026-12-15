@@ -2550,14 +2550,13 @@ def build_couple_card(first_name, second_name, first_photo, second_photo, percen
     from PIL import Image, ImageDraw, ImageFont, ImageOps, ImageFilter
     W, H = 1200, 900
     base = Image.new("RGB", (W, H))
-    px = base.load()
-    # Deep ink gradient: restrained, high-contrast, and readable in Telegram.
+    gradient_draw = ImageDraw.Draw(base)
+    # Draw one horizontal line per row (fast; avoids a million Python pixel writes).
     top, bottom = (19, 22, 31), (37, 28, 38)
     for y in range(H):
         t = y / max(1, H - 1)
         c = tuple(int(top[i] * (1-t) + bottom[i] * t) for i in range(3))
-        for x in range(W):
-            px[x, y] = c
+        gradient_draw.line((0, y, W, y), fill=c)
     im = base.convert("RGBA")
     glow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     gd = ImageDraw.Draw(glow)
