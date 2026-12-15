@@ -2607,38 +2607,44 @@ def build_couple_card(first_name, second_name, first_photo, second_photo, percen
             size -= 1
         return get_font(paths, minimum)
 
+    from ui.render import (
+        _clusters, _draw_rich_line, _line_width, _wrap_rich,
+        normalize_and_shape_text,
+    )
+
     def safe_name(value, fallback):
-        raw = unicodedata.normalize("NFKD", str(value or "").strip())
-        special = {0xAADC:"v", 0x0288:"t", 0x028F:"y", 0x028C:"a", 0x1D6CA:"i", 0x0627:""}
-        pieces = []
-        for char in raw:
-            cp = ord(char)
-            if cp in special:
-                pieces.append(special[cp])
-                continue
-            if unicodedata.combining(char) or unicodedata.category(char) in {"Cf", "Mn", "Me"}:
-                continue
-            decomposed = unicodedata.normalize("NFKD", char)
-            if decomposed and decomposed.isascii() and decomposed.isalnum():
-                pieces.append(decomposed)
-                continue
-            name = unicodedata.name(char, "")
-            if "LATIN LETTER SMALL CAPITAL " in name:
-                letter = name.rsplit(" ", 1)[-1]
-                if len(letter) == 1 and letter.isalpha():
-                    pieces.append(letter.lower())
-            elif name.startswith("LATIN SMALL LETTER "):
-                tail = name[len("LATIN SMALL LETTER "):]
-                if tail and tail[0].isalpha():
-                    pieces.append(tail[0].lower())
-            elif char.isspace():
-                pieces.append(" ")
-        plain = " ".join("".join(pieces).split())
-        plain = "".join(ch if ch.isalnum() or ch in " ._-'()" else " " for ch in plain)
-        return " ".join(plain.split())[:42] or fallback
+        # Keep the member's exact Unicode spelling. Only sanitize controls and
+        # collapse accidental surrounding whitespace; never transliterate or
+        # strip combining marks from decorative Telegram names.
+        raw = normalize_and_shape_text(str(value or ""))
+        raw = " ".join(raw.split())
+        clusters = _clusters(raw)
+        if len(clusters) > 42:
+            raw = "".join(clusters[:41]) + "…"
+        return raw or fallback
 
     names = [safe_name(first_name, "MEMBER 01"), safe_name(second_name, "MEMBER 02")]
     photos = [first_photo, second_photo]
+
+    def draw_centered_name(value, center_x, center_y, max_width):
+        cache = {}
+        size = 34
+        lines = _wrap_rich(value, size, max_width, cache)
+        while size > 16 and (
+            len(lines) > 2
+            or any(_line_width(_clusters(line), size, cache) > max_width for line in lines)
+        ):
+            size -= 1
+            lines = _wrap_rich(value, size, max_width, cache)
+        line_height = size + 5
+        start_y = center_y - (len(lines) * line_height) / 2
+        for line in lines[:2]:
+            width = _line_width(_clusters(line), size, cache)
+            _draw_rich_line(
+                d, (center_x - width / 2, start_y), line, size,
+                ink + (255,), cache, canvas,
+            )
+            start_y += line_height
 
     # Editorial frame and masthead.
     d.rounded_rectangle((26, 25, W-26, H-25), radius=22, outline=rule, width=2)
@@ -2702,7 +2708,7 @@ def build_couple_card(first_name, second_name, first_photo, second_photo, percen
         canvas.paste(avatar, (px0, py0), mask)
         d = ImageDraw.Draw(canvas)
 
-        d.text(((x0+x1)//2, 669), name, font=fit_font(name, serif, 34, x1-x0-50, 16), fill=ink, anchor="mm")
+        draw_centered_name(name, (x0+x1)//2, 669, x1-x0-50)
         d.line((x0+155, 697, x1-155, 697), fill=rule, width=1)
         d.text(((x0+x1)//2, 709), "MEMBER 0" + str(idx+1), font=get_font(sans_bold, 10), fill=muted, anchor="mm")
 
@@ -2714,19 +2720,22 @@ def build_couple_card(first_name, second_name, first_photo, second_photo, percen
     d.line((630, 439, 650, 439), fill=wine, width=3)
     d.line((640, 429, 640, 449), fill=wine, width=3)
 
-    # Score panel: large score, readable progress and a short caption.
+    # One clear center axis for the score, progress bar and caption.
     d.rounded_rectangle((72, 758, 1208, 906), radius=20, fill=wine)
-    d.text((112, 793), "COMPATIBILITY", font=get_font(sans_bold, 12), fill=(244, 220, 211))
-    d.text((112, 852), f"{max(0, min(100, int(percent)))}%", font=get_font(serif, 49), fill=(255, 247, 238), anchor="lm")
+    score = max(0, min(100, int(percent)))
+    d.text((W//2, 780), "COMPATIBILITY", font=get_font(sans_bold, 12),
+           fill=(244, 220, 211), anchor="mm")
+    d.text((W//2, 820), f"{score}%", font=get_font(serif, 48),
+           fill=(255, 247, 238), anchor="mm")
 
-    bx0, by, bx1 = 365, 850, 1110
-    d.rounded_rectangle((bx0, by-7, bx1, by+7), radius=7, fill=(153, 91, 105))
-    filled = bx0 + int((bx1-bx0) * max(0, min(100, int(percent))) / 100)
+    bx0, by, bx1 = 365, 858, 915
+    d.rounded_rectangle((bx0, by-6, bx1, by+6), radius=6, fill=(153, 91, 105))
+    filled = bx0 + int((bx1-bx0) * score / 100)
     if filled > bx0:
-        d.rounded_rectangle((bx0, by-7, filled, by+7), radius=7, fill=(248, 221, 199))
-    d.text((1110, 802), "JUST FOR FUN", font=get_font(sans_bold, 10), fill=(244, 220, 211), anchor="ra")
-    clean_caption = safe_name(" ".join(str(caption or "").split()), "A SURPRISING PAIR")
-    d.text((1110, 884), clean_caption, font=fit_font(clean_caption, sans, 14, 700, 10), fill=(255, 239, 228), anchor="ra")
+        d.rounded_rectangle((bx0, by-6, filled, by+6), radius=6, fill=(248, 221, 199))
+    d.text((W//2, 887), "JUST FOR FUN  ·  " + safe_name(
+        " ".join(str(caption or "").split()), "A SURPRISING PAIR"
+    ), font=get_font(sans, 11), fill=(255, 239, 228), anchor="mm")
 
     d.text((W//2, 932), "SAM  /  GROUP CONNECTIONS", font=get_font(sans_bold, 10), fill=muted, anchor="mm")
     return canvas.convert("RGB")

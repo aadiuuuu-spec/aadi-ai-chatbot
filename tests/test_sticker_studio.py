@@ -273,9 +273,9 @@ def test_q_parser_rejects_unrelated_options():
         _parse_q_args(["gradient", "red"])
 
 
-def test_stylized_latin_unicode_is_normalized():
-    assert _clean_quote_text("𝐀ᴅɪᴛʏᴀ") == "Aditya"
-    assert _clean_quote_text("𝐒ᴀɴᴊᴀɴᴀ") == "Sanjana"
+def test_stylized_latin_unicode_is_preserved():
+    assert _clean_quote_text("𝐀ᴅɪᴛʏᴀ") == "𝐀ᴅɪᴛʏᴀ"
+    assert _clean_quote_text("𝐒ᴀɴᴊᴀɴᴀ") == "𝐒ᴀɴᴊᴀɴᴀ"
 
 
 def test_unsupported_script_and_emoji_never_abort_quote(monkeypatch, tmp_path):
@@ -619,8 +619,9 @@ def test_body_normalization_preserves_spacing_line_breaks_and_punctuation():
     assert renderer.normalize_body_text(value) == value
 
 
-def test_sender_normalization_does_not_change_body_text():
-    assert renderer.normalize_and_shape_text("𝐀ᴅɪᴛʏᴀ") == "Aditya"
+def test_sender_and_body_keep_exact_unicode_and_spacing():
+    sender = "𝐀ᴅɪᴛʏᴀ"
+    assert renderer.normalize_and_shape_text(sender) == sender
     body = "𝐀ᴅɪᴛʏᴀ  #tag!!\n  next"
     assert renderer.normalize_body_text(body) == body
 
@@ -835,16 +836,12 @@ def test_quote_card_keeps_decorative_sender_name_readable():
 
 
 
-def test_styled_name_with_overlays_is_readable_in_quote_renderer():
+def test_styled_name_with_overlays_is_preserved_in_quote_renderer():
     from ui.render import normalize_and_shape_text, normalize_body_text
 
     styled = "❗️ ⎯꯭‌𝐀⃪ᴅ‌𝛊፝֟ʈʏ⃖ʌ‌ا‌ا🍁ᚚᚖᚗ"
-    header = normalize_and_shape_text(styled)
-    body = normalize_body_text(styled)
-    assert "A" in header and "d" in header and "i" in header
-    assert "t" in header and "y" in header
-    assert "\\uAADC" not in header
-    assert "A" in body and "d" in body and "i" in body
+    assert normalize_and_shape_text(styled) == styled
+    assert normalize_body_text(styled) == styled
 
 
 def test_q_command_logs_update_id_for_duplicate_diagnosis(caplog):
