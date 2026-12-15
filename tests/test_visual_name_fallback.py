@@ -150,8 +150,18 @@ def test_ltr_sender_name_wrapping_does_not_apply_bidi_reordering(monkeypatch):
     assert not any(observed)
 
 
+def _font_supports_codepoint(font, char):
+    """Detect a real combining mark by comparing it attached to a dotted circle."""
+    import unicodedata
+    if unicodedata.category(char) in {"Mn", "Mc", "Me"}:
+        actual = bytes(font.getmask("◌" + char))
+        missing = bytes(font.getmask("◌" + "\\U0010FFFF"))
+        return bool(actual) and actual != missing
+    return renderer._font_has_glyph(font, char)
+
+
 def test_exact_name_preview_variants_and_codepoint_font_audit():
-    """Build reviewable PNGs for the exact decorative name and all /q variants."""
+    """Build four reviewable PNGs and an explicit per-codepoint font audit."""
     import io
     import unicodedata
     from pathlib import Path
@@ -179,43 +189,48 @@ def test_exact_name_preview_variants_and_codepoint_font_audit():
     }
     for filename, options in variants.items():
         rendered = renderer.render_quote_sticker(
-            options.pop("text"),
+            options["text"],
             sender_name=name,
-            **options,
+            reply_preview=options.get("reply_preview", ""),
+            bubble_color=options.get("bubble_color"),
         )
         with Image.open(io.BytesIO(rendered)) as source:
             source.load()
             assert source.size == (512, 512)
             source.convert("RGBA").save(output_dir / filename, format="PNG", optimize=True)
 
-    # Report one explicit entry for every code point (including join controls).
-    # The same script-font selector used by the renderer determines font files.
+    # Every code point receives an explicit font filename or a visible MISSING label.
     cache = {}
-    font_paths = {
-        str(renderer.LATIN_FONT): renderer.LATIN_FONT.name,
-        str(renderer.DEVANAGARI_FONT): renderer.DEVANAGARI_FONT.name,
-        str(renderer.MEETEI_MAYEK_FONT): renderer.MEETEI_MAYEK_FONT.name,
-        str(renderer.ETHIOPIC_FONT): renderer.ETHIOPIC_FONT.name,
-        str(renderer.HEBREW_FONT): renderer.HEBREW_FONT.name,
-        str(renderer.ARABIC_FONT): renderer.ARABIC_FONT.name,
-        str(renderer.OGHAM_FONT): renderer.OGHAM_FONT.name,
-        str(renderer.MATH_FONT): renderer.MATH_FONT.name,
+    path_by_font = {
+        str(path): path.name for path in (
+            renderer.LATIN_FONT, renderer.DEVANAGARI_FONT,
+            renderer.MEETEI_MAYEK_FONT, renderer.ETHIOPIC_FONT,
+            renderer.HEBREW_FONT, renderer.ARABIC_FONT,
+            renderer.OGHAM_FONT, renderer.MATH_FONT,
+        )
     }
-    lines = ["Code point | Character | Unicode name | Font / asset"]
+    lines = ["Code point | Character | Unicode name | Font filename / status"]
+    missing = []
     for char in name:
         cp = f"U+{ord(char):04X}"
         category = unicodedata.category(char)
-        if char.isspace() or category == "Cf":
-            font_name = "MISSING (space/control; layout-only)"
+        if category == "Cf":
+            font_name = "MISSING (format control; preserved, no glyph)"
         elif ord(char) >= 0x1F000:
-            asset = renderer.EMOJI_DIR / f"{ord(char):x}.png"
-            font_name = f"assets/emoji/{asset.name}" if asset.is_file() else "MISSING"
+            emoji_path = renderer.EMOJI_DIR / f"{ord(char):x}.png"
+            font_name = f"assets/emoji/{emoji_path.name}" if emoji_path.is_file() else "MISSING"
         else:
             font = renderer._script_font(char, 25, cache)
             path = getattr(font, "path", None)
-            font_name = font_paths.get(str(path), "MISSING") if path else "MISSING"
-            if font_name != "MISSING" and not Path(path).is_file():
+            font_name = path_by_font.get(str(path), "MISSING") if path else "MISSING"
+            if not path or not Path(path).is_file() or not _font_supports_codepoint(font, char):
                 font_name = "MISSING"
-        unicode_name = unicodedata.name(char, "<unnamed>")
-        lines.append(f"{cp} | {char} | {unicode_name} | {font_name}")
-    (output_dir / "codepoint-font-audit.txt").write_text("\\n".join(lines) + "\\n", encoding="utf-8")
+        lines.append(
+            f"{cp} | {char} | {unicodedata.name(char, '<unnamed>')} | {font_name}"
+        )
+        if font_name == "MISSING" or font_name.startswith("MISSING "):
+            missing.append(cp)
+    (output_dir / "codepoint-font-audit.txt").write_text(
+        "\\n".join(lines) + "\\n", encoding="utf-8"
+    )
+    assert not missing, "Missing glyph/font coverage: " + ", ".join(missing)
