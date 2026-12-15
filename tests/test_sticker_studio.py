@@ -379,8 +379,9 @@ def test_q_registers_only_one_quote_handler_and_only_own_saves():
 
 def test_qr_is_reply_only_and_routes_to_quote_pipeline(monkeypatch):
     called = {}
-    async def fake_q(update, context):
+    async def fake_q(update, context, *, _args=None):
         called["yes"] = True
+        called["args"] = _args
     monkeypatch.setattr(sticker_studio, "q_command", fake_q)
 
     class Message:
@@ -389,8 +390,9 @@ def test_qr_is_reply_only_and_routes_to_quote_pipeline(monkeypatch):
             self.error = text
 
     update = SimpleNamespace(effective_message=Message())
-    asyncio.run(sticker_studio.qr_command(update, SimpleNamespace(args=[])))
+    asyncio.run(sticker_studio.qr_command(update, SimpleNamespace(args=["pink", "p"])))
     assert called["yes"] is True
+    assert called["args"] == []
 
 
 def test_qr_without_reply_explains_required_reply():
@@ -911,3 +913,43 @@ def test_styled_name_with_overlays_is_readable_in_quote_renderer():
 
 def test_q_command_logs_update_id_for_duplicate_diagnosis(caplog):
     assert "update_id" in __import__("inspect").getsource(sticker_studio.q_command)
+
+
+
+def test_font_glyph_check_detects_missing_character_inside_mixed_name():
+    class FakeFont:
+        def getmask(self, text):
+            # Simulate a .notdef glyph for U+1D400 among otherwise supported text.
+            if text == "\\U0010FFFF" or text == "X":
+                return b"missing"
+            return b"glyph-" + text.encode("utf-8")
+
+    font = FakeFont()
+    assert renderer._font_has_glyph(font, "Aditya") is True
+    assert renderer._font_has_glyph(font, "AdiXtya") is False
+
+
+def test_qr_ignores_extra_args_and_forces_reply_quote_mode(monkeypatch):
+    captured = {}
+    async def fake_make(context, replied, **kwargs):
+        captured.update(kwargs)
+        return b"quote-webp"
+
+    monkeypatch.setattr(sticker_studio, "_make_quote_sticker", fake_make)
+
+    class Message:
+        reply_to_message = SimpleNamespace(text="original message")
+        async def reply_text(self, text, **kwargs):
+            self.error = text
+        async def reply_sticker(self, data, **kwargs):
+            self.sticker = data
+
+    msg = Message()
+    update = SimpleNamespace(
+        effective_message=msg,
+        effective_user=SimpleNamespace(id=1),
+    )
+    context = SimpleNamespace(args=["not-a-valid-option"])
+    asyncio.run(sticker_studio.qr_command(update, context))
+    assert msg.sticker == b"quote-webp"
+    assert captured["include_reply_preview"] is False
