@@ -410,3 +410,10 @@ def test_avatar_initial_skips_leading_symbols(monkeypatch):
     monkeypatch.setattr(renderer, "normalize_and_shape_text", capture)
     renderer.render_quote_sticker("Hello", sender_name="—⎯ Aadi")
     assert "A" in observed
+
+
+
+def test_sticker_studio_pink_is_standard_light_pink():
+    import sticker_studio
+
+    assert sticker_studio.COLORS["pink"] == (255, 192, 203)
