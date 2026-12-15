@@ -470,7 +470,7 @@ def test_q_requires_a_replied_message():
         effective_message=msg, effective_user=SimpleNamespace(id=7)
     )
     asyncio.run(sticker_studio.q_command(update, SimpleNamespace(args=[])))
-    assert "Reply to a text" in msg.sent_text
+    assert "/q Hello" in msg.sent_text
 
 
 def test_q_r_without_parent_explicitly_disables_preview(monkeypatch):
