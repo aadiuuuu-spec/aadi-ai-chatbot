@@ -2609,7 +2609,7 @@ def build_couple_card(first_name, second_name, first_photo, second_photo, percen
 
     def safe_name(value, fallback):
         raw = unicodedata.normalize("NFKD", str(value or "").strip())
-        special = {0xAADC:"v", 0x0288:"t", 0x028F:"y", 0x028C:"a", 0x0627:""}
+        special = {0xAADC:"v", 0x0288:"t", 0x028F:"y", 0x028C:"a", 0x1D6CA:"i", 0x0627:""}
         pieces = []
         for char in raw:
             cp = ord(char)
