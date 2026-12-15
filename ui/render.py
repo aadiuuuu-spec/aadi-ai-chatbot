@@ -203,14 +203,21 @@ def _emoji_png(cluster):
 
 
 def _font_has_glyph(font, text):
-    """Compare a glyph mask against the font's .notdef mask."""
-    if text.isspace():
+    """Check glyph coverage per code point; mixed runs can hide missing glyphs."""
+    if not text or text.isspace():
         return True
     try:
         missing = bytes(font.getmask("\U0010FFFF"))
-        actual = bytes(font.getmask(text))
-        return bool(actual) and actual != missing
-    except (OSError, ValueError):
+        for char in text:
+            category = unicodedata.category(char)
+            # Joiners and variation selectors are shaping controls, not visible glyphs.
+            if category == "Cf" or char in ("\ufe0e", "\ufe0f"):
+                continue
+            actual = bytes(font.getmask(char))
+            if not actual or actual == missing:
+                return False
+        return True
+    except (OSError, ValueError, TypeError):
         return False
 
 
