@@ -236,27 +236,62 @@ def _draw_mixed_mark_cluster(draw, xy, cluster, size, fill, cache):
             log.error("Missing combining glyph U+%04X in %s", ord(mark), getattr(mark_font, "path", "<unknown>"))
             continue
         try:
-            anchor = "◌" if _font_has_glyph(mark_font, "◌") else "o"
+            # A combining mark can be present in cmap while its font has no
+            # dotted-circle glyph. Use a real visible anchor from that font so
+            # RAQM can apply the mark's GPOS attachment before we isolate it.
+            anchor = None
+            for candidate in ("◌", "o", "A", "0", "|"):
+                if _font_has_glyph(mark_font, candidate):
+                    try:
+                        if bytes(mark_font.getmask(candidate)):
+                            anchor = candidate
+                            break
+                    except (OSError, ValueError):
+                        pass
+            if anchor is None:
+                path = getattr(mark_font, "path", None)
+                if path:
+                    key = str(Path(path).resolve())
+                    if key not in _FONT_CMAP_CACHE:
+                        ttfont = TTFont(key, lazy=True)
+                        _FONT_CMAP_CACHE[key] = ttfont.getBestCmap() or {}
+                        ttfont.close()
+                    for cp in sorted(_FONT_CMAP_CACHE[key]):
+                        candidate = chr(cp)
+                        if unicodedata.category(candidate)[0] != "L":
+                            continue
+                        if _font_has_glyph(mark_font, candidate) and bytes(mark_font.getmask(candidate)):
+                            anchor = candidate
+                            break
+            if anchor is None:
+                log.error("No visible anchor glyph in font for combining mark U+%04X", ord(mark))
+                continue
             combined_box = mark_font.getbbox(anchor + mark)
-            width = max(size * 4, combined_box[2] + size * 2, 1)
-            height = max(size * 4, combined_box[3] + size * 2, 1)
+            width = max(size * 5, combined_box[2] + size * 3, 1)
+            height = max(size * 5, combined_box[3] + size * 3, 1)
+            origin = (size * 2, size * 2)
             combined = Image.new("L", (width, height), 0)
             anchor_only = Image.new("L", (width, height), 0)
-            ImageDraw.Draw(combined).text((size, size), anchor + mark, font=mark_font, fill=255)
-            ImageDraw.Draw(anchor_only).text((size, size), anchor, font=mark_font, fill=255)
+            ImageDraw.Draw(combined).text(origin, anchor + mark, font=mark_font, fill=255)
+            ImageDraw.Draw(anchor_only).text(origin, anchor, font=mark_font, fill=255)
+            # Subtracting the identical anchor leaves only the attached mark.
             mark_mask = ImageChops.subtract(combined, anchor_only)
             bounds = mark_mask.getbbox()
             if not bounds:
-                log.error("Mapped mark U+%04X has no drawable pixels", ord(mark))
+                log.error("Mapped mark U+%04X has no drawable pixels with anchor %r", ord(mark), anchor)
                 continue
             mark_mask = mark_mask.crop(bounds)
             mark_x = x + (base_width - mark_mask.width) / 2
-            if "OVERLAY" in unicodedata.name(mark, ""):
-                mark_y = y + (base_box[1] + base_box[3] - mark_mask.height) / 2
+            mark_name = unicodedata.name(mark, "")
+            if any(token in mark_name for token in ("OVERLAY", "BELOW", "UNDER")):
+                mark_y = y + base_box[3] - max(1, mark_mask.height // 2)
             else:
-                mark_y = y + base_box[1] - mark_mask.height + size * 0.12
-            mark_y -= index * max(1, size // 10)
+                mark_y = y + base_box[1] - mark_mask.height + size * 0.08
+            mark_y -= index * max(1, size // 12)
             draw.bitmap((round(mark_x), round(mark_y)), mark_mask, fill=fill)
+            log.debug("Rendered combining mark U+%04X using %s anchor %r at (%d,%d)",
+                      ord(mark), Path(getattr(mark_font, "path", "")).name, anchor,
+                      round(mark_x), round(mark_y))
         except (OSError, ValueError, TypeError):
             log.exception("Could not render combining mark U+%04X", ord(mark))
     return base_width
