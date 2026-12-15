@@ -8,7 +8,7 @@ import re
 import unicodedata
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFont, ImageOps, features
+from PIL import Image, ImageChops, ImageDraw, ImageFont, ImageOps, features
 
 try:
     import arabic_reshaper
@@ -211,13 +211,13 @@ def _script_font(cluster, size, cache):
 
 
 def _draw_mixed_mark_cluster(draw, xy, cluster, size, fill, cache):
-    """Draw a grapheme base and stack cross-script combining marks above it."""
+    """Render cross-script marks through dotted-circle anchors, not standalone glyphs."""
     x, y = xy
     marks = [ch for ch in cluster if unicodedata.category(ch) in {"Mn", "Mc", "Me"}]
     base = "".join(
         ch for ch in cluster
         if unicodedata.category(ch) not in {"Mn", "Mc", "Me", "Cf"}
-        and ch not in ("\ufe0e", "\ufe0f", "\u200d")
+        and ch not in ("\\ufe0e", "\\ufe0f", "\\u200d")
     )
     if not base or not marks:
         return None
@@ -229,18 +229,34 @@ def _draw_mixed_mark_cluster(draw, xy, cluster, size, fill, cache):
     draw.text((x, y), base, font=base_font, fill=fill)
     base_width = float(base_font.getlength(base))
     base_box = base_font.getbbox(base)
-    mark_bottom = base_box[1]
-    for mark in marks:
-        # These marks have already been cmap-verified in their script fonts.
-        # Pillow may report an empty mask for a zero-advance combining mark,
-        # so do not reject it using the ordinary visible-glyph sentinel check.
+    for index, mark in enumerate(marks):
         mark_font = _script_font(mark, size, cache)
-        mark_box = mark_font.getbbox(mark)
-        mark_width = float(mark_font.getlength(mark))
-        mark_x = x + max(0.0, (base_width - mark_width) / 2)
-        mark_y = y + mark_bottom - mark_box[3]
-        draw.text((mark_x, mark_y), mark, font=mark_font, fill=fill)
-        mark_bottom = min(mark_bottom, mark_box[1] - max(1, size * 0.08))
+        anchor = "\\u25cc"
+        if not _font_has_glyph(mark_font, anchor):
+            anchor = "o"
+        try:
+            combined_box = mark_font.getbbox(anchor + mark)
+            width = max(size * 4, combined_box[2] + size * 2, 1)
+            height = max(size * 4, combined_box[3] + size * 2, 1)
+            combined = Image.new("L", (width, height), 0)
+            anchor_only = Image.new("L", (width, height), 0)
+            ImageDraw.Draw(combined).text((size, size), anchor + mark, font=mark_font, fill=255)
+            ImageDraw.Draw(anchor_only).text((size, size), anchor, font=mark_font, fill=255)
+            mark_mask = ImageChops.subtract(combined, anchor_only)
+            bounds = mark_mask.getbbox()
+            if not bounds:
+                log.warning("Combining mark has no positioned glyph: U+%04X", ord(mark))
+                continue
+            mark_mask = mark_mask.crop(bounds)
+            mark_x = x + max(0, (base_width - mark_mask.width) / 2)
+            if "OVERLAY" in unicodedata.name(mark, ""):
+                mark_y = y + (base_box[1] + base_box[3] - mark_mask.height) / 2
+            else:
+                mark_y = y + base_box[1] - mark_mask.height + size * 0.12
+            mark_y -= index * max(1, size // 10)
+            draw.bitmap((round(mark_x), round(mark_y)), mark_mask, fill=fill)
+        except (OSError, ValueError, TypeError):
+            log.warning("Could not render combining mark U+%04X", ord(mark), exc_info=True)
     return base_width
 
 
