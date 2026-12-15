@@ -451,6 +451,12 @@ def _draw_rich_line(draw, xy, text, size, fill, cache, emoji_layer, *, bidi=True
         if not run:
             return
         value = _shape_arabic_run("".join(run), reorder=bidi)
+        # ZWNJ/ZWJ influence shaping above but are not drawable glyphs. Pillow
+        # may paint a tofu box for them if passed through to draw.text().
+        value = "".join(
+            ch for ch in value
+            if unicodedata.category(ch) != "Cf" and ch not in ("\ufe0e", "\ufe0f")
+        )
         if not _font_has_glyph(active_font, value):
             log.warning("Font fallback required for quote glyph run: %s",
                         " ".join(f"U+{ord(ch):04X}" for ch in value))
