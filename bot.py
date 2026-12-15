@@ -2608,34 +2608,14 @@ def build_couple_card(first_name, second_name, first_photo, second_photo, percen
         return get_font(paths, minimum)
 
     def safe_name(value, fallback):
-        raw = unicodedata.normalize("NFKD", str(value or "").strip())
-        special = {0xAADC:"v", 0x0288:"t", 0x028F:"y", 0x028C:"a", 0x1D6CA:"i", 0x0627:""}
-        pieces = []
-        for char in raw:
-            cp = ord(char)
-            if cp in special:
-                pieces.append(special[cp])
-                continue
-            if unicodedata.combining(char) or unicodedata.category(char) in {"Cf", "Mn", "Me"}:
-                continue
-            decomposed = unicodedata.normalize("NFKD", char)
-            if decomposed and decomposed.isascii() and decomposed.isalnum():
-                pieces.append(decomposed)
-                continue
-            name = unicodedata.name(char, "")
-            if "LATIN LETTER SMALL CAPITAL " in name:
-                letter = name.rsplit(" ", 1)[-1]
-                if len(letter) == 1 and letter.isalpha():
-                    pieces.append(letter.lower())
-            elif name.startswith("LATIN SMALL LETTER "):
-                tail = name[len("LATIN SMALL LETTER "):]
-                if tail and tail[0].isalpha():
-                    pieces.append(tail[0].lower())
-            elif char.isspace():
-                pieces.append(" ")
-        plain = " ".join("".join(pieces).split())
-        plain = "".join(ch if ch.isalnum() or ch in " ._-'()" else " " for ch in plain)
-        return " ".join(plain.split())[:42] or fallback
+        # Keep the exact Unicode spelling, including presentation letters and
+        # combining marks. Only remove invalid control/surrogate code points.
+        raw = str(value or "").strip()
+        cleaned = "".join(
+            char for char in raw
+            if unicodedata.category(char) not in {"Cc", "Cs"}
+        )
+        return cleaned or fallback
 
     names = [safe_name(first_name, "MEMBER 01"), safe_name(second_name, "MEMBER 02")]
     photos = [first_photo, second_photo]
@@ -2702,7 +2682,24 @@ def build_couple_card(first_name, second_name, first_photo, second_photo, percen
         canvas.paste(avatar, (px0, py0), mask)
         d = ImageDraw.Draw(canvas)
 
-        d.text(((x0+x1)//2, 669), name, font=fit_font(name, serif, 34, x1-x0-50, 16), fill=ink, anchor="mm")
+        # Use the quote renderer's grapheme-aware font fallback for decorative
+        # Unicode names instead of transliterating or stripping their marks.
+        from ui.render import _clusters, _draw_rich_line, _line_width
+        name_cache = {}
+        name_clusters = _clusters(name)
+        name_size = 34
+        name_max_width = x1 - x0 - 50
+        while name_size > 14 and _line_width(name_clusters, name_size, name_cache) > name_max_width:
+            name_size -= 1
+        name_width = _line_width(name_clusters, name_size, name_cache)
+        emoji_layer = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
+        _draw_rich_line(
+            ImageDraw.Draw(canvas),
+            ((x0 + x1) // 2 - name_width / 2, 669 - name_size / 2),
+            name, name_size, ink, name_cache, emoji_layer,
+        )
+        canvas.alpha_composite(emoji_layer)
+        d = ImageDraw.Draw(canvas)
         d.line((x0+155, 697, x1-155, 697), fill=rule, width=1)
         d.text(((x0+x1)//2, 709), "MEMBER 0" + str(idx+1), font=get_font(sans_bold, 10), fill=muted, anchor="mm")
 
