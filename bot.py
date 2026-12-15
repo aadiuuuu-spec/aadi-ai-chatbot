@@ -2689,7 +2689,18 @@ def build_couple_card(first_name, second_name, first_photo, second_photo, percen
                 (84, (255, 244, 238), 1),
             ):
                 ad.ellipse((cx-radius, cy-radius, cx+radius, cy+radius), outline=outline, width=width)
-            initial = "".join(part[0] for part in name.split()[:2]).upper() or "?"
+            # Build a readable visual monogram from compatibility-normalized glyphs.
+            # The original Telegram display name remains untouched in names and captions;
+            # this conversion is used only for drawing because common Pillow fonts
+            # cannot render many mathematical/ornamental Unicode alphabets.
+            visual_name = unicodedata.normalize("NFKC", name)
+            visual_name = "".join(
+                ch for ch in visual_name
+                if not unicodedata.combining(ch)
+                and unicodedata.category(ch) not in {"Cc", "Cs", "Cf"}
+            )
+            initials = [part[0] for part in visual_name.split()[:2] if part]
+            initial = "".join(initials).upper() or "?"
             ad.text((cx, cy), initial, font=get_font(serif_bold, 82), fill=(255, 250, 246), anchor="mm")
             ad.line((cx-72, 274, cx+72, 274), fill=(255, 242, 236), width=2)
             ad.text((cx, 302), "PROFILE PHOTO PRIVATE", font=get_font(sans_bold, 11), fill=(255, 248, 244), anchor="mm")
@@ -2699,23 +2710,24 @@ def build_couple_card(first_name, second_name, first_photo, second_photo, percen
         canvas.paste(avatar, (px0, py0), mask)
         d = ImageDraw.Draw(canvas)
 
-        # Use the quote renderer's grapheme-aware font fallback for decorative
-        # Unicode names instead of transliterating or stripping their marks.
-        from ui.render import _clusters, _draw_rich_line, _line_width
-        name_cache = {}
-        name_clusters = _clusters(name)
-        name_size = 34
-        name_max_width = x1 - x0 - 50
-        while name_size > 14 and _line_width(name_clusters, name_size, name_cache) > name_max_width:
-            name_size -= 1
-        name_width = _line_width(name_clusters, name_size, name_cache)
-        emoji_layer = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
-        _draw_rich_line(
-            ImageDraw.Draw(canvas),
-            ((x0 + x1) // 2 - name_width / 2, 669 - name_size / 2),
-            name, name_size, ink, name_cache, emoji_layer,
+        # Keep the exact Telegram name in data/captions, but create a font-safe
+        # visual rendering for the bitmap. NFKC maps ornamental mathematical
+        # alphabets to readable Latin characters; combining decoration is omitted
+        # only in this visual fallback so the image never shows tofu squares.
+        visual_name = unicodedata.normalize("NFKC", name)
+        visual_name = "".join(
+            ch for ch in visual_name
+            if not unicodedata.combining(ch)
+            and unicodedata.category(ch) not in {"Cc", "Cs", "Cf"}
+        ).strip() or "Member"
+        name_font = fit_font(visual_name, sans_bold, 32, x1 - x0 - 50, 16)
+        d.text(
+            ((x0 + x1) // 2, 669),
+            visual_name,
+            font=name_font,
+            fill=ink,
+            anchor="mm",
         )
-        canvas.alpha_composite(emoji_layer)
         d = ImageDraw.Draw(canvas)
         d.line((x0+155, 697, x1-155, 697), fill=rule, width=1)
         d.text(((x0+x1)//2, 709), "MEMBER 0" + str(idx+1), font=get_font(sans_bold, 10), fill=muted, anchor="mm")
