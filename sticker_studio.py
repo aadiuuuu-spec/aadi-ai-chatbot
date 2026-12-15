@@ -226,6 +226,27 @@ def _parse_q_options(args):
     }
 
 
+
+def _parse_q_text_args(args):
+    """Parse /q text mode without changing the reply-quote option parser."""
+    if isinstance(args, str):
+        tokens = args.strip().split()
+    else:
+        tokens = [part for value in (args or []) for part in str(value).strip().split()]
+    if not tokens:
+        return None
+
+    # These are quote-output modifiers and only make sense on a replied message.
+    if tokens[0].lower() in {"p", "i", "c", "anon"} or re.fullmatch(
+        r"s(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)", tokens[0].lower()
+    ):
+        raise ValueError("Reply to a message to use quote output options")
+
+    colors, rounded, text = _color_args(tokens)
+    if not text:
+        raise ValueError("Text is required after the color option")
+    return colors, rounded, text
+
 def _parse_q_args(args):
     """Backward-compatible parser for reply context and one named bubble colour."""
     options = _parse_q_options(args)
@@ -451,30 +472,48 @@ async def _make_quote_sticker(context, replied, include_reply_preview=False, bub
 
 
 async def q_command(update, context):
-    """Generate a quote as a sticker, photo or PNG document; never auto-save it."""
+    """Create a text sticker or quote a replied message; never auto-save."""
     msg, user = update.effective_message, update.effective_user
     if not msg or not user:
         return
+    args = getattr(context, "args", None) or []
+    replied = getattr(msg, "reply_to_message", None)
+
+    # No reply means text-sticker mode. Keep quote-only modifiers out of this path.
+    if not replied:
+        try:
+            parsed = _parse_q_text_args(args)
+        except ValueError as exc:
+            return await msg.reply_text(str(exc) + ". Reply to a message to use quote options.")
+        if not parsed:
+            return await msg.reply_text(
+                "Create a text sticker with /q Hello.\n"
+                "Examples: /q red Hello, /q blue Hello, /q red,blue,green Hello.\n"
+                "Reply to a message with /q for a quote sticker."
+            )
+        colors, rounded, text = parsed
+        try:
+            data = render_text_sticker(text, colors=colors, rounded=rounded)
+            await msg.reply_sticker(data, emoji="✨")
+            log.info("Q stage=text_sticker success chars=%d bytes=%d", len(text), len(data))
+        except Exception:
+            log.exception("Q stage=text_sticker generation or delivery failed")
+            await msg.reply_text("Text sticker could not be created. Try shorter text.")
+        return
+
     log.info("Q stage=command received")
     try:
-        options = _parse_q_options(getattr(context, "args", None))
+        options = _parse_q_options(args)
     except ValueError:
         return await msg.reply_text(
             "Use /q [r] [colour|#RRGGBB] [p|i] [c] [anon] [s0.5–s2].\n"
             "Examples: /q pink, /q r pink, /q p, /q i, /q c, /q anon, /q s1.5.\n"
             "Colours: " + ", ".join(sorted(set(COLORS))) + "."
         )
-    replied = getattr(msg, "reply_to_message", None)
-    if not replied:
-        return await msg.reply_text(
-            "Reply to a text, photo, video or GIF with /q.\n"
-            "Options: r = parent preview, p = PNG photo, i = PNG file, "
-            "c = crop media, anon = hide sender identity, s1.5 = scale quote content."
-        )
+
     include_reply_preview = options["include_reply_preview"]
     if include_reply_preview and not getattr(replied, "reply_to_message", None):
         include_reply_preview = False
-    bubble_color = options["bubble_color"]
     log.info(
         "Q stage=parser accepted reply_preview=%s output=%s crop=%s anonymize=%s",
         include_reply_preview, options["output"], options["crop_media"], options["anonymize"],
@@ -482,7 +521,7 @@ async def q_command(update, context):
     try:
         data = await _make_quote_sticker(
             context, replied, include_reply_preview=include_reply_preview,
-            bubble_color=bubble_color, crop_media=options["crop_media"],
+            bubble_color=options["bubble_color"], crop_media=options["crop_media"],
             anonymize=options["anonymize"], scale=options["scale"],
         )
     except ValueError as exc:
@@ -694,6 +733,9 @@ async def sticker_help(update, context):
     """Show supported Sticker Studio commands and their requirements."""
     message = (
         "<b>SAM STICKER STUDIO</b>\n\n"
+        "<b>Text stickers</b>\n"
+        "/q Hello creates a text sticker; /q pink Hello and /q red,blue,green Hello apply colour styles. "
+        "/q r Hello creates a rounded text sticker.\n\n"
         "<b>Quote stickers</b>\n"
         "Reply to a message and send /q to create a quote sticker. "
         "/q r adds the parent-message preview; /q pink changes the bubble colour. "
@@ -731,7 +773,7 @@ async def install_sticker_studio(application):
         application.add_handler(CommandHandler(name, callback))
 
     additions = [
-        BotCommand("q", "Create a quote sticker from a replied message"),
+        BotCommand("q", "Create a text sticker or quote a replied message"),
         BotCommand("sticker", "Create a sticker from a replied photo"),
         BotCommand("own", "Save a replied static sticker to your pack"),
         BotCommand("pack", "View your personal sticker pack"),
