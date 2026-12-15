@@ -438,14 +438,19 @@ def _draw_rich_line(draw, xy, text, size, fill, cache, emoji_layer, *, bidi=True
             emoji_layer.alpha_composite(tile, (int(x), int(y + 2)))
             x += target_w + 2
         else:
-            mixed_width = _draw_mixed_mark_cluster(
-                draw, (x, y), cluster, size, fill, cache,
+            candidate_font = _script_font(cluster, size, cache)
+            has_marks = any(
+                unicodedata.category(ch) in {"Mn", "Mc", "Me"} for ch in cluster
             )
-            if mixed_width is not None:
+            if has_marks and not _font_has_glyph(candidate_font, cluster):
                 flush()
-                x += mixed_width
-                continue
-            font = _script_font(cluster, size, cache)
+                mixed_width = _draw_mixed_mark_cluster(
+                    draw, (x, y), cluster, size, fill, cache,
+                )
+                if mixed_width is not None:
+                    x += mixed_width
+                    continue
+            font = candidate_font
             if run and font is not active_font:
                 flush()
             active_font = font
