@@ -634,6 +634,14 @@ def _ellipsize_rich(text, size, max_width, cache):
     return "".join(clusters).rstrip() + "…"
 
 
+def _color_luminance(color):
+    """Return sRGB luma for either an RGB or RGBA color tuple."""
+    if color is None or len(color) < 3:
+        return 0.0
+    red, green, blue = color[:3]
+    return 0.299 * red + 0.587 * green + 0.114 * blue
+
+
 def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
                          photo_bytes=None, reply_preview=None, bubble_color=None,
                          gradient_colors=None, text_color=None,
@@ -792,11 +800,7 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
     avatar.putalpha(mask)
     canvas.alpha_composite(avatar, (max(4, left-avatar_size+10), top+card_height-avatar_size+2))
 
-    light_bubble = bool(
-        bubble_color and (
-            0.299 * bubble_color[0] + 0.587 * bubble_color[1] + 0.114 * bubble_color[2]
-        ) > 160
-    )
+    light_bubble = bool(bubble_color and _color_luminance(bubble_color) > 160)
     quote_text_color = (24, 27, 35, 255) if light_bubble else TEXT_PRIMARY
     preview_text_color = (24, 27, 35, 255) if light_bubble else (190, 198, 211, 255)
 
