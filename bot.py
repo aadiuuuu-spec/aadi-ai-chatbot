@@ -1821,7 +1821,7 @@ async def chat_reply(update,ctx):
         return await msg.reply_text(local_answer,parse_mode=None)
     if malkin_question:
         owner_malkin_question = bool(re.search(
-            r"(?i)\\bowner(?:\\s+ki|\\s+ke)?\\s+malkin\\b|\\bmalkin\\s+(?:mere|hamare)\\s+owner\\b",
+            r"(?i)\bowner(?:\s+ki|\s+ke)?\s+malkin\b|\bmalkin\s+(?:mere|hamare)\s+owner\b",
             msg.text
         ))
         if owner_malkin_question:
@@ -1838,7 +1838,7 @@ async def chat_reply(update,ctx):
         msg.text
     ))
     refinement_trigger = bool(re.search(
-        r"(?i)\\b(?:aur|or|more|different|alag|dusra|doosra|another|again|dobara|naya|new|better|stylish|ache|achhe)\\b",
+        r"(?i)\b(?:aur|or|more|different|alag|dusra|doosra|another|again|dobara|naya|new|better|stylish|ache|achhe)\b",
         msg.text
     ))
     is_font_request = font_trigger or (refinement_trigger and bool(ctx.user_data.get("last_font_name")))
