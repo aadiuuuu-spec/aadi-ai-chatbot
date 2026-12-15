@@ -816,3 +816,18 @@ def test_q_text_delivery_timeout_does_not_send_a_second_error_message(monkeypatc
     update = SimpleNamespace(effective_message=msg, effective_user=SimpleNamespace(id=9))
     asyncio.run(sticker_studio.q_command(update, SimpleNamespace(args=["hello"])))
     assert msg.text_attempts == 0
+
+
+
+def test_decorative_sam_name_is_normalized_without_missing_font_glyphs():
+    from ui.render import normalize_and_shape_text
+
+    assert normalize_and_shape_text("ꜱ ᴀ ᴍ ꪜ") == "s a m v"
+
+
+def test_quote_card_keeps_decorative_sender_name_readable():
+    from ui.render import render_quote_sticker
+
+    sticker = render_quote_sticker("A short quote", sender_name="ꜱ ᴀ ᴍ ꪜ")
+    assert sticker.startswith(b"RIFF")
+    assert sticker[8:12] == b"WEBP"
