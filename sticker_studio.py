@@ -5,6 +5,7 @@ import re
 import logging
 import time
 import shutil
+from types import SimpleNamespace
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 from telegram import (
     InputSticker, BotCommand, BotCommandScopeDefault,
@@ -527,6 +528,64 @@ async def qr_command(update, context):
         )
 
 
+def _hydrate_quote_from_history(replied, chat_id, lookup, *, include_parent=False):
+    """Overlay retained text/sender metadata and hydrate a nested parent from DB."""
+    if not replied or chat_id is None or not lookup:
+        return replied
+
+    def merge(message, row, parent=None):
+        if not row:
+            return message
+        existing_sender = getattr(message, "from_user", None)
+        sender_id = row.get("user_id") or getattr(existing_sender, "id", None)
+        sender_name = row.get("name") or getattr(existing_sender, "full_name", None) or "Telegram User"
+        sender = SimpleNamespace(
+            id=sender_id, full_name=sender_name, first_name=sender_name,
+            is_bot=False, username=getattr(existing_sender, "username", None),
+        )
+        values = {
+            "message_id": row.get("msg_id") or getattr(message, "message_id", None),
+            "from_user": sender,
+            "text": row.get("text") or getattr(message, "text", None) or "",
+            "caption": getattr(message, "caption", None),
+            "photo": getattr(message, "photo", None),
+            "animation": getattr(message, "animation", None),
+            "video": getattr(message, "video", None),
+            "video_note": getattr(message, "video_note", None),
+            "sticker": getattr(message, "sticker", None),
+            "voice": getattr(message, "voice", None),
+            "audio": getattr(message, "audio", None),
+            "document": getattr(message, "document", None),
+            "location": getattr(message, "location", None),
+            "venue": getattr(message, "venue", None),
+            "contact": getattr(message, "contact", None),
+            "poll": getattr(message, "poll", None),
+            "reply_to_message": parent if parent is not None else getattr(message, "reply_to_message", None),
+        }
+        return SimpleNamespace(**values)
+
+    target_id = getattr(replied, "message_id", None)
+    target_row = lookup(chat_id, target_id) if target_id is not None else None
+    if not target_row:
+        return replied
+    parent = getattr(replied, "reply_to_message", None)
+    if include_parent:
+        parent_id = target_row.get("reply_to_id")
+        parent_row = lookup(chat_id, parent_id) if parent_id is not None else None
+        if parent_row:
+            parent = merge(parent or SimpleNamespace(message_id=parent_id), parent_row)
+    return merge(replied, target_row, parent if include_parent else None)
+
+
+def _lookup_group_message(chat_id, message_id):
+    try:
+        from bot import get_group_message
+        return get_group_message(chat_id, message_id)
+    except Exception:
+        log.exception("Q stage=history lookup failed")
+        return None
+
+
 async def q_command(update, context, *, _args=None):
     """Create a text sticker or quote a replied message; never auto-save.
 
@@ -587,6 +646,10 @@ async def q_command(update, context, *, _args=None):
         )
 
     include_reply_preview = options["include_reply_preview"]
+    replied = _hydrate_quote_from_history(
+        replied, getattr(getattr(msg, "chat", None), "id", None),
+        _lookup_group_message, include_parent=include_reply_preview,
+    )
     if include_reply_preview and not getattr(replied, "reply_to_message", None):
         include_reply_preview = False
     log.info(
