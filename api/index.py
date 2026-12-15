@@ -9,6 +9,7 @@ from telegram import Update
 
 from bot import (
     build_application,
+    claim_telegram_update,
     remember_active_group,
     set_sam_commands,
 )
@@ -91,6 +92,12 @@ async def telegram_webhook(
         payload = json.loads(body)
         if not isinstance(payload, dict) or not isinstance(payload.get("update_id"), int):
             raise HTTPException(status_code=400, detail="Invalid Telegram update payload")
+
+        # Telegram may retry webhook deliveries; claim the update ID in the shared
+        # database before dispatch so retries and parallel Vercel instances cannot
+        # execute the same command twice.
+        if not claim_telegram_update(payload["update_id"]):
+            return {"ok": True, "duplicate": True}
 
         tg_app = await get_telegram_app()
         update = Update.de_json(payload, tg_app.bot)
