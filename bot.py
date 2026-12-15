@@ -2649,16 +2649,19 @@ def build_couple_card(first_name, second_name, first_photo, second_photo, percen
     import io, math, random
 
     W, H = 1280, 960
-    # Deep violet radial background with a subtle magenta horizon.
-    pixels = Image.new("RGB", (W, H))
-    px = pixels.load()
+    # Fast Pillow gradient: 960 scanlines + resize instead of 1.2M Python pixel writes.
+    strip = Image.new("RGB", (1, H))
+    strip_px = strip.load()
     for y in range(H):
-        for x in range(W):
-            dx=(x-W*0.5)/(W*0.72); dy=(y-H*0.48)/(H*0.78)
-            glow=max(0.0,1.0-math.sqrt(dx*dx+dy*dy))
-            horizon=max(0.0,1.0-abs(y-H*0.78)/(H*0.38))
-            px[x,y]=(int(3+15*glow+8*horizon),int(2+3*glow),int(12+28*glow+12*horizon))
-    canvas=pixels.convert("RGBA")
+        dy = (y - H * 0.48) / (H * 0.78)
+        glow = max(0.0, 1.0 - abs(dy))
+        horizon = max(0.0, 1.0 - abs(y - H * 0.78) / (H * 0.38))
+        strip_px[0, y] = (
+            int(3 + 15 * glow + 8 * horizon),
+            int(2 + 3 * glow),
+            int(12 + 28 * glow + 12 * horizon),
+        )
+    canvas = strip.resize((W, H), Image.Resampling.BICUBIC).convert("RGBA")
     glow_layer=Image.new("RGBA",(W,H),(0,0,0,0))
     gd=ImageDraw.Draw(glow_layer)
     gd.ellipse((230,210,1050,850),fill=(155,20,255,24))
@@ -2703,10 +2706,15 @@ def build_couple_card(first_name, second_name, first_photo, second_photo, percen
                 source=Image.open(io.BytesIO(raw)).convert("RGB")
                 avatar=ImageOps.fit(source,(avatar_size,avatar_size),method=Image.Resampling.LANCZOS,centering=(0.5,0.42))
             except Exception:
-                pass
-        else:
-            # Elegant abstract avatar placeholder when Telegram photo is unavailable.
+                # A Telegram file can exist but still be undecodable; use the same
+                # polished fallback as a missing/private profile photo.
+                raw = None
+        if not raw:
             ad=ImageDraw.Draw(avatar)
+            for y in range(avatar_size):
+                t=y/max(1,avatar_size-1)
+                shade=(int(30-12*t),int(18-8*t),int(48-18*t))
+                ad.line((0,y,avatar_size,y),fill=shade)
             ad.ellipse((100,48,230,178),fill=(105,70,145))
             ad.ellipse((55,165,275,390),fill=(65,42,105))
             ad.ellipse((90,35,240,185),outline=(220,175,255),width=5)
