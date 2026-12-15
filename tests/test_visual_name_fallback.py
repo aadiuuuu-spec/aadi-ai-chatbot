@@ -134,3 +134,17 @@ def test_decorative_name_combining_marks_stay_with_their_bases():
     assert "꯭" in clusters[0]
     assert any(cluster.startswith("𝛊") and "፝" in cluster and "֟" in cluster for cluster in clusters)
     assert any(cluster.startswith("ʏ") and "⃖" in cluster for cluster in clusters)
+
+
+def test_ltr_sender_name_wrapping_does_not_apply_bidi_reordering(monkeypatch):
+    observed = []
+    original = renderer._line_width
+
+    def capture(clusters, size, cache, *, bidi=True):
+        observed.append(bidi)
+        return original(clusters, size, cache, bidi=bidi)
+
+    monkeypatch.setattr(renderer, "_line_width", capture)
+    renderer._wrap_rich(DECORATIVE_TEST_NAME, 24, 360, {}, bidi=False)
+    assert observed
+    assert not any(observed)
