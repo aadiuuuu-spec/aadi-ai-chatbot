@@ -101,7 +101,7 @@ def _clusters(text):
             unicodedata.combining(char)
             or is_modifier
             or is_tag
-            or char in ("\ufe0e", "\ufe0f", "\u200d", "\u20e3")
+            or char in ("\ufe0e", "\ufe0f", "\u200c", "\u200d", "\u20e3")
             or result[-1].endswith("\u200d")
             or result[-1].endswith("\u094d")
             or (is_regional and previous_is_single_regional)
@@ -324,7 +324,7 @@ def _font_safe_cluster(cluster, font):
     for char in cluster:
         category = unicodedata.category(char)
         if category in {"Cc", "Cs", "Cf"} or char in ("\ufe0e", "\ufe0f"):
-            if char == "\u200d":
+            if char in {"\u200c", "\u200d"}:
                 output.append(char)
             continue
         if _font_has_glyph(font, char):
