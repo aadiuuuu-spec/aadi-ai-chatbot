@@ -2608,13 +2608,34 @@ def build_couple_card(first_name, second_name, first_photo, second_photo, percen
         return get_font(paths, minimum)
 
     def safe_name(value, fallback):
-        raw = str(value or "").strip()
-        # Decorative Unicode alphabets often have no glyph in server fonts.
-        # NFKD turns mathematical/styled Latin letters back into readable text.
-        normalized = unicodedata.normalize("NFKD", raw)
-        plain = normalized.encode("ascii", "ignore").decode("ascii")
-        plain = " ".join("".join(ch if ch.isalnum() or ch in " ._-'()" else " " for ch in plain).split())
-        return plain[:42] or fallback
+        raw = unicodedata.normalize("NFKD", str(value or "").strip())
+        special = {0xAADC:"v", 0x0288:"t", 0x028F:"y", 0x028C:"a", 0x0627:"a"}
+        pieces = []
+        for char in raw:
+            cp = ord(char)
+            if cp in special:
+                pieces.append(special[cp])
+                continue
+            if unicodedata.combining(char) or unicodedata.category(char) in {"Cf", "Mn", "Me"}:
+                continue
+            decomposed = unicodedata.normalize("NFKD", char)
+            if decomposed and decomposed.isascii() and decomposed.isalnum():
+                pieces.append(decomposed)
+                continue
+            name = unicodedata.name(char, "")
+            if "LATIN LETTER SMALL CAPITAL " in name:
+                letter = name.rsplit(" ", 1)[-1]
+                if len(letter) == 1 and letter.isalpha():
+                    pieces.append(letter.lower())
+            elif name.startswith("LATIN SMALL LETTER "):
+                tail = name[len("LATIN SMALL LETTER "):]
+                if tail and tail[0].isalpha():
+                    pieces.append(tail[0].lower())
+            elif char.isspace():
+                pieces.append(" ")
+        plain = " ".join("".join(pieces).split())
+        plain = "".join(ch if ch.isalnum() or ch in " ._-'()" else " " for ch in plain)
+        return " ".join(plain.split())[:42] or fallback
 
     names = [safe_name(first_name, "MEMBER 01"), safe_name(second_name, "MEMBER 02")]
     photos = [first_photo, second_photo]
@@ -2701,6 +2722,11 @@ async def couple(update,ctx):
     msg=update.effective_message
     chat=update.effective_chat
     actor=update.effective_user
+    log.info(
+        "SAM command received name=couples update_id=%s chat_id=%s message_id=%s user_id=%s",
+        getattr(update, "update_id", None), getattr(chat, "id", None),
+        getattr(msg, "message_id", None), getattr(actor, "id", None),
+    )
     if not msg or not chat or chat.type not in ("group","supergroup"):
         if msg:
             await msg.reply_text(small_caps_html("💡 <b>GROUP GAME</b>\nUse /couples inside a group to match two random members."),parse_mode="HTML")
@@ -2755,7 +2781,7 @@ async def couple(update,ctx):
         compatibility_bar=("▰" * (percent//10))+("▱" * (10-percent//10))
         result_caption=small_caps_html(
             f"💗 <b>COUPLE MATCH</b>\n"
-            f"✦ {html.escape(pair[0][1])}  ×  {html.escape(pair[1][1])} ✦\n"
+            f"✦ {html.escape(safe_name(pair[0][1], 'MEMBER 01'))}  ×  {html.escape(safe_name(pair[1][1], 'MEMBER 02'))} ✦\n"
             f"💞 <b>COMPATIBILITY:</b> {percent}%\n"
             f"{compatibility_bar}\n"
             f"{html.escape(caption)}\n"
@@ -3118,6 +3144,12 @@ async def translate_command(update, ctx):
     if not msg:
         return
     target = msg.reply_to_message
+    log.info(
+        "SAM command received name=tr update_id=%s chat_id=%s message_id=%s reply_to=%s user_id=%s",
+        getattr(update, "update_id", None), getattr(getattr(msg, "chat", None), "id", None),
+        getattr(msg, "message_id", None), getattr(target, "message_id", None),
+        getattr(getattr(update, "effective_user", None), "id", None),
+    )
     source = (target.text or target.caption or "").strip() if target else ""
     if not source:
         return await msg.reply_text(
@@ -3259,7 +3291,7 @@ async def set_sam_commands(application):
         ("protect", "ᴜsᴇ ᴘʀᴏᴛᴇᴄᴛɪᴏɴ ɪɴ ᴛʜᴇ ɢᴀᴍᴇ"),
         ("top", "sᴇᴇ ᴛᴏᴘ ᴘʟᴀʏᴇʀs"),
         ("puzzle", "ᴘʟᴀʏ ᴀ ᴘᴜᴢᴢʟᴇ"),
-        ("tictactoe", "ᴘʟᴀʏ ᴛɪᴄ-ᴛᴀᴄ-ᴛᴏᴇ"), ("couples", "ɢᴇɴᴇʀᴀᴛᴇ ᴀ ɢʀᴏᴜᴘ ᴍᴀᴛᴄʜ ᴄᴀʀᴅ"),
+        ("tictactoe", "ᴘʟᴀʏ ᴛɪᴄ-ᴛᴀᴄ-ᴛᴏᴇ"),
         ("waifu", "ɪᴅᴇɴᴛɪғʏ ᴀ ғɪᴄᴛɪᴏɴᴀʟ ᴄʜᴀʀᴀᴄᴛᴇʀ ғʀᴏᴍ ᴀɴ ɪᴍᴀɢᴇ"),
         ("url", "ᴜᴘʟᴏᴀᴅ ᴀ ʀᴇᴘʟɪᴇᴅ ɪᴍᴀɢᴇ ᴀɴᴅ ɢᴇᴛ ɪᴛs ᴅɪʀᴇᴄᴛ ᴜʀʟ"),
         ("addf", "ᴀᴅᴅ ᴀ ғʀɪᴇɴᴅ ᴡɪᴛʜ ᴀ ᴛᴀɢ"),
