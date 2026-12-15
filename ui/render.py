@@ -272,7 +272,7 @@ def _load_cached_family_font(family, size, cache):
 
 def _wrap_rich(text, size, max_width, cache):
     lines = []
-    for paragraph in (text or "").splitlines() or [""]:
+    for paragraph in (text or "").split("\n"):
         current = []
         for cluster in _clusters(paragraph):
             candidate = current + [cluster]
@@ -341,7 +341,7 @@ def normalize_body_text(value):
         char for char in value
         if char in "\n\t" or unicodedata.category(char) not in {"Cc", "Cs"}
     )
-    return value.strip("\n")
+    return value
 def _normalize_preview_text(value):
     """Normalize sender-like preview labels without altering the quote body."""
     return normalize_and_shape_text(value)
@@ -451,7 +451,7 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
     if len(_wrap_rich(sender_name, name_size, card_width - 126, cache)) > 2 and sender_lines:
         sender_lines[-1] = _ellipsize_rich(sender_lines[-1], name_size, card_width - 126, cache)
 
-    body_line_height = body_size + 9
+    body_line_height = body_size + 4
     header_height = max(62, 24 + len(sender_lines) * (name_size + 3) + (14 if subtitle_text else 0))
     gap = 14 if preview_lines else 0
     max_body_height = max(body_line_height, 448 - header_height - gap - preview_height - 18 - 20)
