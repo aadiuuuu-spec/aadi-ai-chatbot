@@ -28,3 +28,10 @@ jobs:
         env:
           PYTHONPATH: .
         run: python -m pytest -q -ra
+      - name: Upload decorative-name visual regression
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: decorative-name-render-preview
+          path: artifacts/decorative-name-render.webp
+          if-no-files-found: ignore
