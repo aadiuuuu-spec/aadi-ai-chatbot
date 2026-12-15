@@ -592,9 +592,10 @@ def normalize_and_shape_text(value):
         char for char in value
         if char in "\n\t" or unicodedata.category(char) not in {"Cc", "Cs"}
     )
-    value = re.sub(r"[ \\t]+", " ", value)
-    value = re.sub(r"\\n[ \\t]*\\n(?:[ \\t]*\\n)+", "\\n\\n", value)
-    return value.strip(" \\n\\t")
+    # Only collapse actual spaces/tabs; a literal 't' is ordinary name text.
+    value = re.sub(r"[ \t]+", " ", value)
+    value = re.sub(r"\n[ \t]*\n(?:[ \t]*\n)+", "\n\n", value)
+    return value.strip(" \n\t")
 
 def normalize_body_text(value):
     """Preserve exact user-supplied Unicode typography while removing unsafe controls."""
