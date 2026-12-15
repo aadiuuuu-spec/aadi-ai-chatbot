@@ -897,7 +897,7 @@ def test_quote_sender_visual_fallback_maps_styled_unicode_without_mutating_sourc
 def test_quote_renderer_keeps_qr_alias_on_reply_pipeline():
     import inspect
     source = inspect.getsource(sticker_studio.qr_command)
-    assert "return await q_command(update, context)" in source
+    assert "q_command(update, context, _args=[])" in source
 
 
 
@@ -920,7 +920,7 @@ def test_font_glyph_check_detects_missing_character_inside_mixed_name():
     class FakeFont:
         def getmask(self, text):
             # Simulate a .notdef glyph for U+1D400 among otherwise supported text.
-            if text == "\\U0010FFFF" or text == "X":
+            if text == "\U0010FFFF" or text == "X":
                 return b"missing"
             return b"glyph-" + text.encode("utf-8")
 
