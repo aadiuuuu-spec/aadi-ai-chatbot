@@ -2102,8 +2102,11 @@ def render_member_event_card(member, group_name, joined, custom_welcome, avatar_
     d.text((610, 174), heading, font=title_font, fill=(248, 249, 255, 255))
 
     name = (getattr(member, "full_name", None) or "Unknown member").strip()
-    name = name[:42] + ("…" if len(name) > 42 else "")
-    d.text((610, 270), name, font=name_font, fill=(255, 255, 255, 255))
+    name = name[:64] + ("…" if len(name) > 64 else "")
+    fitted_name_font = name_font
+    while fitted_name_font.size > 34 and d.textbbox((0, 0), name, font=fitted_name_font)[2] > 790:
+        fitted_name_font = load_font(fitted_name_font.size - 2, True)
+    d.text((610, 270), name, font=fitted_name_font, fill=(255, 255, 255, 255))
 
     username = "@" + member.username if getattr(member, "username", None) else "Telegram member"
     d.text((612, 365), username[:48], font=body_font, fill=(190, 199, 220, 255))
@@ -2119,7 +2122,7 @@ def render_member_event_card(member, group_name, joined, custom_welcome, avatar_
     if len(group_label) > 58:
         group_label = group_label[:55] + "…"
     d.text((610, 514), group_label, font=small_font, fill=(*accent, 255))
-    d.text((610, 558), "SAM COMMUNITY", font=small_font, fill=(132, 145, 174, 255))
+    d.text((610, 558), f"TELEGRAM ID  ·  {member.id}", font=small_font, fill=(132, 145, 174, 255))
     return background.convert("RGB")
 
 async def bot_membership_changed(update, ctx):
