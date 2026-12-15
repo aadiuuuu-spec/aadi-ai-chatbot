@@ -2021,117 +2021,66 @@ async def sticker_reply(update,ctx):
 JOIN_LEAVE_BG_B64 = "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDABcQERQRDhcUEhQaGBcbIjklIh8fIkYyNSk5UkhXVVFIUE5bZoNvW2F8Yk5QcptzfIeLkpSSWG2grJ+OqoOPko3/2wBDARgaGiIeIkMlJUONXlBejY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY3/wAARCABQAQADASIAAhEBAxEB/8QAGQABAQEBAQEAAAAAAAAAAAAAAQACAwG/8QAIxABAQEAAgEEAgMBAAAAAAAAAAECAxExEiEyQSJRE4GRcf/EABcBAQEBAQAAAAAAAAAAAAAAAAABAgP/xAAZEQEBAQEBAQAAAAAAAAAAAAAAARECEkH/2gAMAwEAAhEDEQA/APpaDQw6gECig1rExZ+XlV3B6O+P1duX1272zP4TuzS5dXOPTnPU/Yk6rzggdQkhQkhUkgSSBEICQhCQRC0yYI1DAYjJhEIy0c+YzGs+YM1mggVVlqsjUSz1dfl4FFVXfOprfU8SOd5bnvNnf0592eL0yJOIgQOgSAqSQqSQJJAkkBQMEJBEJDG+bPHrM1L1fv6EdYYIxvWresX3GXYsY13Pfz9txEpaz5jMaz8p/wBGKykhWQaBqAU0UUVlqhWgy1WRUCBUkhUkgSSBJIEYDBCoiIR6JqXsxddkSuGd6zy+jMvTWNb13qZt7vs3xzvd1/ixfTy3P1VXVwZ5Jda5dT38SfT0Mxplzt0xrPyjLWflBmiggBWWqyNAU0UUAiq0Ky0yKgQKklPIq6vXfS6t8R6F4XGPTzo6veqEbSSBGAiEgiEiGCLM6v8AS9Hd7++yRloxlqIhaz5jLWfMGaAQAoHLv+PjuurevqM8fJnlxNZ/z9DWfTRVvXpjGbqe2v6qq0KRRoAgUUGgVJIVvG+va+Fvk79p4YRrPmJJI0kkoUiIiCITAUQwwQwZLUZaglMaz5jLWflBmv/Z"
 
 def render_member_event_card(member, group_name, joined, custom_welcome, avatar_bytes):
-    """Render a polished, readable member event card for Telegram."""
-    from PIL import Image, ImageDraw, ImageOps, ImageFilter, ImageFont
-
-    W, H = 1536, 640
-    accent = (246, 112, 177) if joined else (91, 190, 226)
-    deep = (13, 16, 39) if joined else (12, 25, 42)
-
-    # Smooth midnight gradient; keep the image text-free of emoji for font safety.
-    background = Image.new("RGB", (W, H))
-    pixels = background.load()
-    for x in range(W):
-        t = x / max(1, W - 1)
-        color = tuple(int(deep[i] * (1 - t) + (deep[i] + (24, 17, 32)[i]) * t) for i in range(3))
-        for y in range(H):
-            pixels[x, y] = color
-    background = background.convert("RGBA")
-
-    glow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    from PIL import Image, ImageDraw, ImageOps, ImageFilter
+    import math
+    W, H = 1536, 512
+    # Distinct premium palettes for arrivals and departures; deliberately no text.
+    base = (19, 20, 48) if joined else (17, 27, 43)
+    accent = (255, 126, 190) if joined else (105, 190, 235)
+    im = Image.new("RGB", (W, H))
+    px = im.load()
+    for y in range(H):
+        for x in range(W):
+            t = (x / W) * 0.62 + (y / H) * 0.38
+            px[x,y] = (int(base[0] + 15*t), int(base[1] + 10*t), int(base[2] + 22*t))
+    background = im.convert("RGBA")
+    # Soft light blooms and elegant bokeh.
+    glow = Image.new("RGBA", (W,H), (0,0,0,0))
     gd = ImageDraw.Draw(glow)
-    gd.ellipse((-230, -220, 570, 580), fill=(*accent, 78))
-    gd.ellipse((1020, -240, 1750, 520), fill=(104, 104, 255, 48))
-    gd.ellipse((550, 390, 1250, 990), fill=(*accent, 22))
-    background = Image.alpha_composite(background, glow.filter(ImageFilter.GaussianBlur(105)))
-
-    # Fine frame and a translucent content panel create hierarchy without clutter.
+    gd.ellipse((-250,-250,600,600), fill=(*accent,58))
+    gd.ellipse((950,-260,1780,560), fill=(118,105,255,48))
+    gd.ellipse((470,100,1080,700), fill=(*accent,22))
+    background = Image.alpha_composite(background, glow.filter(ImageFilter.GaussianBlur(95)))
     d = ImageDraw.Draw(background)
-    d.rounded_rectangle((24, 24, W-24, H-24), radius=48, outline=(*accent, 150), width=3)
-    d.rounded_rectangle((43, 43, W-43, H-43), radius=36, outline=(255, 255, 255, 30), width=2)
-    d.rounded_rectangle((545, 92, 1460, 548), radius=38, fill=(8, 12, 31, 158), outline=(255, 255, 255, 28), width=2)
-
-    def load_font(size, bold=False):
-        candidates = (
-            ("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"),
-            ("/usr/share/fonts/truetype/liberation2/LiberationSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/liberation2/LiberationSans-Regular.ttf"),
-        )
-        for path in candidates:
-            try:
-                return ImageFont.truetype(path, size)
-            except (OSError, ValueError):
-                pass
-        return ImageFont.load_default()
-
-    title_font = load_font(54, True)
-    name_font = load_font(62, True)
-    body_font = load_font(27)
-    small_font = load_font(22, True)
-
-    # Profile portrait: a crisp crop, soft shadow and layered accent rings.
-    cx, cy, radius = 310, 320, 190
-    shadow = Image.new("RGBA", (radius*2+100, radius*2+100), (0, 0, 0, 0))
-    ImageDraw.Draw(shadow).ellipse((25, 25, radius*2+75, radius*2+75), fill=(0, 0, 0, 145))
-    background.alpha_composite(shadow.filter(ImageFilter.GaussianBlur(22)), (cx-radius-50, cy-radius-50))
-
+    # Architectural framing, not a text banner.
+    d.rounded_rectangle((22,22,W-22,H-22), radius=48, outline=(*accent,145), width=3)
+    d.rounded_rectangle((40,40,W-40,H-40), radius=38, outline=(255,255,255,28), width=2)
+    for x,y,r in [(145,115,5),(270,365,3),(1285,120,4),(1390,365,5),(1080,80,3),(460,430,4)]:
+        d.ellipse((x-r,y-r,x+r,y+r), fill=(*accent,150))
+    # Decorative orbit arcs around the centered profile picture.
+    cx, cy, radius = W//2, H//2, 198
+    d.ellipse((cx-radius-34,cy-radius-34,cx+radius+34,cy+radius+34), outline=(*accent,95), width=3)
+    d.arc((cx-radius-52,cy-radius-52,cx+radius+52,cy+radius+52), 205, 335, fill=(255,255,255,115), width=4)
+    d.arc((cx-radius-52,cy-radius-52,cx+radius+52,cy+radius+52), 25, 155, fill=(*accent,180), width=4)
     avatar = None
     if avatar_bytes:
         try:
-            with Image.open(io.BytesIO(avatar_bytes)) as source:
-                avatar = ImageOps.fit(source.convert("RGB"), (radius*2, radius*2), centering=(0.5, 0.35))
+            avatar = Image.open(io.BytesIO(avatar_bytes)).convert("RGB")
+            avatar = ImageOps.fit(avatar, (radius*2,radius*2), centering=(0.5,0.35))
         except Exception:
-            log.warning("Could not decode member avatar for event card", exc_info=True)
+            avatar = None
     if avatar is None:
-        avatar = Image.new("RGB", (radius*2, radius*2), (35, 43, 75))
+        avatar = Image.new("RGB",(radius*2,radius*2),(38,43,78))
         ad = ImageDraw.Draw(avatar)
-        ad.ellipse((radius-64, 62, radius+64, 190), fill=accent)
-        ad.rounded_rectangle((radius-122, 205, radius+122, 420), radius=90, fill=accent)
-
-    mask = Image.new("L", (radius*2, radius*2), 0)
-    ImageDraw.Draw(mask).ellipse((0, 0, radius*2-1, radius*2-1), fill=255)
+        ad.ellipse((radius-55,radius-105,radius+55,radius+5), fill=(*accent,))
+        ad.rounded_rectangle((radius-105,radius+12,radius+105,radius+210), radius=75, fill=(*accent,))
+    # Multi-ring avatar frame with soft shadow.
+    mask = Image.new("L",(radius*2,radius*2),0)
+    ImageDraw.Draw(mask).ellipse((0,0,radius*2-1,radius*2-1),fill=255)
+    shadow = Image.new("RGBA",(radius*2+90,radius*2+90),(0,0,0,0))
+    ImageDraw.Draw(shadow).ellipse((12,12,radius*2+78,radius*2+78),fill=(0,0,0,125))
+    shadow = shadow.filter(ImageFilter.GaussianBlur(18))
+    background.alpha_composite(shadow,(cx-radius-45,cy-radius-35))
+    frame = Image.new("RGBA",(radius*2+32,radius*2+32),(0,0,0,0))
+    fd = ImageDraw.Draw(frame)
+    fd.ellipse((0,0,radius*2+31,radius*2+31), fill=(245,247,255,255))
+    fd.ellipse((5,5,radius*2+26,radius*2+26), fill=(*accent,255))
+    frame.paste(avatar,(16,16),mask)
+    background.alpha_composite(frame,(cx-radius-16,cy-radius-16))
+    # Small polished glints on the orbit.
     d = ImageDraw.Draw(background)
-    d.ellipse((cx-radius-18, cy-radius-18, cx+radius+18, cy+radius+18), outline=(255,255,255,235), width=8)
-    d.ellipse((cx-radius-30, cy-radius-30, cx+radius+30, cy+radius+30), outline=(*accent,235), width=5)
-    background.paste(avatar, (cx-radius, cy-radius), mask)
-
-    # Right-side typography with bounded wrapping to avoid clipping on long names.
-    d = ImageDraw.Draw(background)
-    eyebrow = "A NEW MEMBER HAS ARRIVED" if joined else "MEMBER UPDATE"
-    heading = "WELCOME ABOARD" if joined else "UNTIL NEXT TIME"
-    d.text((610, 130), eyebrow, font=small_font, fill=(*accent, 255))
-    d.text((610, 174), heading, font=title_font, fill=(248, 249, 255, 255))
-
-    name = (getattr(member, "full_name", None) or "Unknown member").strip()
-    name = name[:64] + ("…" if len(name) > 64 else "")
-    fitted_name_font = name_font
-    while fitted_name_font.size > 34 and d.textbbox((0, 0), name, font=fitted_name_font)[2] > 790:
-        fitted_name_font = load_font(fitted_name_font.size - 2, True)
-    d.text((610, 270), name, font=fitted_name_font, fill=(255, 255, 255, 255))
-
-    def fit_font(text, base_size, max_width, minimum=16):
-        fitted = base_size
-        font = load_font(fitted)
-        while fitted > minimum and d.textbbox((0, 0), text, font=font)[2] > max_width:
-            fitted -= 1
-            font = load_font(fitted)
-        return font
-
-    username = "@" + member.username if getattr(member, "username", None) else "Telegram member"
-    username = username[:64]
-    d.text((612, 365), username, font=fit_font(username, 27, 780), fill=(190, 199, 220, 255))
-    d.rounded_rectangle((612, 425, 1400, 427), radius=2, fill=(255, 255, 255, 35))
-
-    message = (custom_welcome or "Glad to have you here!") if joined else "Thanks for being part of the group!"
-    message = " ".join(str(message).split())
-    if len(message) > 100:
-        message = message[:97].rstrip() + "…"
-    d.text((612, 456), message, font=fit_font(message, 27, 780), fill=(229, 233, 244, 255))
-
-    group_label = ("GROUP  ·  " + (group_name or "Telegram group")).strip()
-    if len(group_label) > 58:
-        group_label = group_label[:55] + "…"
-    d.text((610, 514), group_label, font=small_font, fill=(*accent, 255))
-    d.text((610, 558), f"TELEGRAM ID  ·  {member.id}", font=small_font, fill=(132, 145, 174, 255))
+    d.ellipse((cx-radius-42,cy-12,cx-radius-24,cy+6), fill=(255,255,255,220))
+    d.ellipse((cx+radius+24,cy+6,cx+radius+42,cy+24), fill=(*accent,230))
     return background.convert("RGB")
 
 async def bot_membership_changed(update, ctx):
