@@ -42,7 +42,7 @@ from telegram import BotCommand, BotCommandScopeDefault, BotCommandScopeAllPriva
 from telegram.ext import ChatMemberHandler, Defaults
 from telegram.constants import ParseMode
 from telegram.ext import Application, CommandHandler, CallbackQueryHandler, MessageHandler, ContextTypes, filters
-from telegram.error import BadRequest
+from telegram.error import BadRequest, NetworkError, RetryAfter, TimedOut
 
 TOKEN = os.getenv("BOT_TOKEN", "").strip()
 KEY = os.getenv("GROQ_API_KEY", "").strip()
@@ -3173,22 +3173,44 @@ async def translate_command(update, ctx):
 async def safe_group_tools(update, ctx):
     try:
         await group_tools(update, ctx)
-    except Exception:
-        log.exception("Group command failed: %s", getattr(update.effective_message, "text", "unknown"))
+    except Exception as exc:
         msg = update.effective_message
+        command = (msg.text.split()[0] if msg and msg.text else "unknown")
+        log.exception("Group command failed command=%s update_id=%s", command, getattr(update, "update_id", None))
+        # A timeout/network error has an ambiguous delivery outcome: Telegram may
+        # already have accepted the command response. Do not send a second message.
+        if isinstance(exc, (NetworkError, TimedOut, RetryAfter)):
+            return
         if msg:
             try:
-                await safe_reply_text(msg,small_caps_html("❌ <b>COMMAND FAILED</b>\nTelegram could not complete this action. Check the command format and Sam's administrator permissions, then try again."),parse_mode="HTML")
+                await safe_reply_text(
+                    msg,
+                    small_caps_html("❌ <b>COMMAND FAILED</b>\\nTelegram could not complete this action. Check the command format and Sam's administrator permissions, then try again."),
+                    parse_mode="HTML",
+                )
             except Exception:
                 log.exception("Could not send group command failure notice")
 
 async def sam_error_handler(update, ctx):
     error = ctx.error
-    log.error("Unhandled Telegram update error", exc_info=(type(error), error, error.__traceback__) if error else None)
     msg = getattr(update, "effective_message", None)
+    command = (msg.text.split()[0] if msg and msg.text else "unknown")
+    log.error(
+        "Unhandled Telegram update error command=%s update_id=%s",
+        command, getattr(update, "update_id", None),
+        exc_info=(type(error), error, error.__traceback__) if error else None,
+    )
+    # Never retry a user-visible send after a timeout: the original response may
+    # have reached Telegram even when the HTTP acknowledgement was lost.
+    if isinstance(error, (NetworkError, TimedOut, RetryAfter)):
+        return
     if msg and msg.text and msg.text.startswith("/"):
         try:
-            await safe_reply_text(msg,small_caps_html("❌ <b>COMMAND ERROR</b>\nAn unexpected error occurred while processing this command. Please try again later."),parse_mode="HTML")
+            await safe_reply_text(
+                msg,
+                small_caps_html("❌ <b>COMMAND ERROR</b>\\nAn unexpected error occurred while processing this command. Please try again later."),
+                parse_mode="HTML",
+            )
         except Exception:
             log.exception("Could not send command error notice")
 
@@ -3232,7 +3254,7 @@ async def set_sam_commands(application):
         ("protect", "ᴜsᴇ ᴘʀᴏᴛᴇᴄᴛɪᴏɴ ɪɴ ᴛʜᴇ ɢᴀᴍᴇ"),
         ("top", "sᴇᴇ ᴛᴏᴘ ᴘʟᴀʏᴇʀs"),
         ("puzzle", "ᴘʟᴀʏ ᴀ ᴘᴜᴢᴢʟᴇ"),
-        ("tictactoe", "ᴘʟᴀʏ ᴛɪᴄ-ᴛᴀᴄ-ᴛᴏᴇ"), ("couples", "ɢᴇɴᴇʀᴀᴛᴇ ᴀ ɢʀᴏᴜᴘ ᴍᴀᴛᴄʜ ᴄᴀʀᴅ"),
+        ("tictactoe", "ᴘʟᴀʏ ᴛɪᴄ-ᴛᴀᴄ-ᴛᴏᴇ"),
         ("waifu", "ɪᴅᴇɴᴛɪғʏ ᴀ ғɪᴄᴛɪᴏɴᴀʟ ᴄʜᴀʀᴀᴄᴛᴇʀ ғʀᴏᴍ ᴀɴ ɪᴍᴀɢᴇ"),
         ("url", "ᴜᴘʟᴏᴀᴅ ᴀ ʀᴇᴘʟɪᴇᴅ ɪᴍᴀɢᴇ ᴀɴᴅ ɢᴇᴛ ɪᴛs ᴅɪʀᴇᴄᴛ ᴜʀʟ"),
         ("addf", "ᴀᴅᴅ ᴀ ғʀɪᴇɴᴅ ᴡɪᴛʜ ᴀ ᴛᴀɢ"),
@@ -3332,7 +3354,7 @@ def build_application():
     if not TOKEN: raise RuntimeError("BOT_TOKEN missing. Set it in Vercel environment variables.")
     init(); app=Application.builder().token(TOKEN).defaults(Defaults(parse_mode=ParseMode.HTML)).post_init(set_sam_commands).build()
     commands={
-        "start":start,"menu":start,"g":number_guess,"help":help_cmd,"stickerhelp":sticker_help,"about":about,"profile":profile,"bal":bal,"couples":couple,"couple":couple,"myid":myid,"groupinfo":groupinfo,"afk":afk,"back":back,
+        "start":start,"menu":start,"g":number_guess,"help":help_cmd,"about":about,"profile":profile,"bal":bal,"couples":couple,"couple":couple,"myid":myid,"groupinfo":groupinfo,"afk":afk,"back":back,
         "level":level_cmd,"xp":level_cmd,"rank":rank_cmd,"streak":streak_cmd,
         "leaderboard":leaderboard,"daily":daily,"work":work,"give":give,"rob":rob,
         "kill":kill,"revive":revive,"protect":protect,"top":top,"puzzle":puzzle,
@@ -3343,7 +3365,7 @@ def build_application():
         "setemoji":set_friend_emoji,"admin":admin_list,"admins":admin_list,"report":report_admins}
     for name,fn in commands.items(): app.add_handler(CommandHandler(name,fn))
     app.add_handler(CommandHandler("tr", translate_command))
-    group_names=("kick","mute","unmute","warn","warnings","resetwarns","promote","demote","pin","unpin","purge","rules","filterlist","setrules","filters","delfilters","filterlist","addblacklist","removeblock","blocklist","approve","unapprove","setwelcome","delsetwelcome","endgame","truth","dare","google","game","join","info","developer","ping","commands","save","get","notes")
+    group_names=("kick","mute","unmute","warn","warnings","resetwarns","promote","demote","pin","unpin","purge","rules","filterlist","setrules","filters","delfilters","addblacklist","removeblock","blocklist","approve","unapprove","setwelcome","delsetwelcome","endgame","truth","dare","google","game","join","info","developer","ping","commands","save","get","notes")
     # Keep Telegram command registration deterministic and avoid duplicate handlers.
     for name in unique_command_names(group_names):
         app.add_handler(CommandHandler(name, safe_group_tools))
