@@ -29,6 +29,7 @@ jobs:
           PYTHONPATH: .
         run: python -m pytest -q -ra
       - name: Generate nested reply PNG previews
+        if: always()
         env:
           PYTHONPATH: .
         run: python scripts/render_nested_reply_previews.py
