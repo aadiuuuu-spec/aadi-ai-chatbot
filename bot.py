@@ -512,9 +512,12 @@ async def sticker(bot,kind,cid,reply_id=None):
         with conn() as c: rows=c.execute("SELECT file_id FROM custom_stickers WHERE action_name=?",(kind,)).fetchall()
         if rows:
             await bot.send_sticker(cid,random.choice([r["file_id"] for r in rows]),reply_to_message_id=reply_id)
-            return
+            return True
         await pack_sticker(bot,kind,cid,reply_id)
-    except Exception: log.exception("Reaction sticker send failed")
+        return True
+    except Exception:
+        log.exception("Reaction sticker send failed")
+        return False
 
 def detect_mood(text):
     t=(text or "").lower()
@@ -559,8 +562,7 @@ async def conversation_sticker(bot,kind,cid,reply_id):
         return False
     LAST_AUTO_STICKER[cid]=now
     try:
-        await sticker(bot,kind,cid,reply_id)
-        return True
+        return bool(await sticker(bot,kind,cid,reply_id))
     except Exception:
         log.exception("Conversation sticker failed for mood %s",kind)
         return False
@@ -1991,8 +1993,14 @@ async def voice_chat_reply(update,ctx):
     except Exception:
         log.exception("Voice chat reply failed")
         return await msg.reply_text("Your voice message was transcribed, but a response could not be generated. Please try again.")
+    voice_sticker_match=re.search(r"\[\[SAM_STICKER:(laugh|happy|wow|sad|excited|shy|wtf|care)\]\]\s*$",answer or "",re.I)
+    voice_sticker_kind=voice_sticker_match.group(1).lower() if voice_sticker_match else None
+    if voice_sticker_match:
+        answer=answer[:voice_sticker_match.start()].rstrip()
     save_chat_turns(update.effective_chat.id,update.effective_user.id,transcript,answer)
     await safe_reply_text(msg,f"🎧 <b>Maine suna:</b> {html.escape(transcript[:1200])}\n\n{html.escape(answer[:2500])}",parse_mode="HTML")
+    if voice_sticker_kind:
+        await conversation_sticker(ctx.bot,voice_sticker_kind,update.effective_chat.id,msg.message_id)
 
 async def sticker_reply(update,ctx):
     msg=update.message; st=msg.sticker if msg else None
