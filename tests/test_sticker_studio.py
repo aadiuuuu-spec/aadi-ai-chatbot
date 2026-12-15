@@ -392,7 +392,7 @@ def test_qr_is_reply_only_and_routes_to_quote_pipeline(monkeypatch):
     update = SimpleNamespace(effective_message=Message())
     asyncio.run(sticker_studio.qr_command(update, SimpleNamespace(args=["pink", "p"])))
     assert called["yes"] is True
-    assert called["args"] == []
+    assert called["args"] == ["r"]
 
 
 def test_qr_without_reply_explains_required_reply():
@@ -946,6 +946,12 @@ def test_qr_ignores_extra_args_and_forces_reply_quote_mode(monkeypatch):
             self.sticker = data
 
     msg = Message()
+    msg.reply_to_message.reply_to_message = SimpleNamespace(
+        text="parent message",
+        caption=None,
+        photo=None,
+        from_user=SimpleNamespace(full_name="Parent Sender"),
+    )
     update = SimpleNamespace(
         effective_message=msg,
         effective_user=SimpleNamespace(id=1),
