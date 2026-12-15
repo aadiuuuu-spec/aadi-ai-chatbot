@@ -2650,10 +2650,12 @@ def build_couple_card(first_name, second_name, first_photo, second_photo, percen
 
     # Footer caption sits in a dedicated quiet zone.
     clean_caption = " ".join(str(caption or "").split())
-    caption_font = font(sans_paths, 16)
+    caption_size = 16
+    caption_font = font(sans_paths, caption_size)
     max_width = 900
-    while clean_caption and d.textbbox((0,0), clean_caption, font=caption_font)[2] > max_width and caption_font.size > 12:
-        caption_font = font(sans_paths, caption_font.size - 1)
+    while clean_caption and d.textbbox((0,0), clean_caption, font=caption_font)[2] > max_width and caption_size > 12:
+        caption_size -= 1
+        caption_font = font(sans_paths, caption_size)
     d.line((300, 817, 900, 817), fill=(207,174,122,100), width=1)
     d.text((W//2, 847), clean_caption, font=caption_font, fill=rose, anchor="mm")
     return im.convert("RGB")
