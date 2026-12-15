@@ -116,3 +116,9 @@ def test_decorative_name_with_cross_script_marks_renders_to_webp():
         assert result.format == "WEBP"
         assert result.size == (512, 512)
         result.load()
+
+
+def test_name_fallback_preserves_join_controls():
+    font = renderer._load_font(renderer.LATIN_FONT, 28)
+    assert renderer._font_safe_cluster("\u200c", font) == "\u200c"
+    assert renderer._font_safe_cluster("\u200d", font) == "\u200d"
