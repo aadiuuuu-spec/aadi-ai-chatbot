@@ -297,7 +297,8 @@ def _draw_rich_line(draw, xy, text, size, fill, cache, emoji_layer):
         if not _font_has_glyph(active_font, value):
             log.warning("Font fallback required for quote glyph run: %s",
                         " ".join(f"U+{ord(ch):04X}" for ch in value))
-            value = "".join(ch if _font_has_glyph(active_font, ch) else "?" for ch in value)
+            # A visible dot is preferable to a tofu box for an unsupported glyph.
+            value = "".join(ch if _font_has_glyph(active_font, ch) else "·" for ch in value)
         if value:
             draw.text((x, y), value, font=active_font, fill=fill)
             x += float(active_font.getlength(value))
@@ -328,12 +329,18 @@ def normalize_and_shape_text(value):
         "NFKC", (value or "").replace("\r", "").replace("\x00", "")
     )
     normalized = []
+    # Normalize decorative Latin glyphs before selecting fonts. Tai Viet low-po
+    # is commonly used as a decorative "v", but is absent from bundled fonts.
+    decorative_map = {"\\uAADC": "v"}
     for char in value:
-        char_name = unicodedata.name(char, "")
-        if "LATIN LETTER SMALL CAPITAL " in char_name:
-            letter = char_name.rsplit(" ", 1)[-1]
-            if len(letter) == 1 and letter.isalpha():
-                char = letter.lower()
+        if char in decorative_map:
+            char = decorative_map[char]
+        else:
+            char_name = unicodedata.name(char, "")
+            if "LATIN LETTER SMALL CAPITAL " in char_name:
+                letter = char_name.rsplit(" ", 1)[-1]
+                if len(letter) == 1 and letter.isalpha():
+                    char = letter.lower()
         normalized.append(char)
     value = "".join(normalized)
     value = re.sub(r"[ \t]+", " ", value)
@@ -439,9 +446,12 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
     preview_lines = _wrap_rich(preview, 16, 390, cache)[:2] if preview else []
     preview_line_height, preview_height = _preview_dimensions(preview_lines, 16, cache)
     subtitle_text = normalize_and_shape_text(sender_subtitle or "")[:40]
+    # Reduce the sender font until the complete name fits in two lines.
     name_size = 25
     sender_lines = _wrap_rich(sender_name, name_size, 322, cache)[:2]
-    while len(sender_lines) > 1 and name_size > 17:
+    while (len(sender_lines) > 2 or any(
+        _line_width(_clusters(line), name_size, cache) > 322 for line in sender_lines
+    )) and name_size > 15:
         name_size -= 1
         sender_lines = _wrap_rich(sender_name, name_size, 322, cache)[:2]
     sender_width = max((_line_width(_clusters(line), name_size, cache) for line in sender_lines), default=0)
