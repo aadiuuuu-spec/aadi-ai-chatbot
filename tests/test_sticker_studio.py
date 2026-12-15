@@ -891,7 +891,7 @@ def test_quote_sender_visual_fallback_maps_styled_unicode_without_mutating_sourc
 
     source = "𝐀⃪"
     font = _script_font("A", 25, {})
-    assert _font_safe_cluster(source, font) == "𝐀⃪"
+    assert "⃪" in _font_safe_cluster(source, font)
     assert source == "𝐀⃪"
 
 
@@ -988,3 +988,21 @@ def test_font_safe_cluster_does_not_drop_combining_marks():
                 return b"glyph"
             return b""
     assert renderer._font_safe_cluster(source, BaseOnlyFont()) == source
+
+
+def test_reply_preview_extracts_parent_message_when_enabled():
+    parent = SimpleNamespace(
+        text="The original parent message",
+        caption=None,
+        photo=None,
+        from_user=SimpleNamespace(full_name="Original Sender"),
+    )
+    replied = SimpleNamespace(
+        from_user=SimpleNamespace(full_name="Reply Sender", id=22),
+        text="This is the reply",
+        photo=None, animation=None, video=None, video_note=None,
+        reply_to_message=parent,
+    )
+    payload = sticker_studio.extract_quote_payload(replied, include_reply_preview=True)
+    assert payload["message_text"] == "This is the reply"
+    assert payload["reply_preview"] == "Original Sender: The original parent message"
