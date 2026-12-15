@@ -980,10 +980,13 @@ def test_quote_renderer_places_avatar_outside_lower_left_of_bubble():
 
 
 def test_script_font_candidates_include_required_unicode_families():
-    assert renderer.TIFINAGH_FONT.name == "NotoSansTifinagh-Regular.ttf"
-    assert renderer.CANADIAN_ABORIGINAL_FONT.name == "NotoSansCanadianAboriginal-Regular.ttf"
-    assert renderer.SYMBOLS2_FONT.name == "NotoSansSymbols2-Regular.ttf"
-    assert renderer.COLOR_EMOJI_FONT.name == "NotoColorEmoji.ttf"
+    assert renderer.MEETEI_MAYEK_FONT.name == "NotoSansMeeteiMayek-Regular.ttf"
+    assert renderer.ETHIOPIC_FONT.name == "NotoSansEthiopic-Regular.ttf"
+    assert renderer.HEBREW_FONT.name == "NotoSansHebrew-Regular.ttf"
+    assert renderer.ARABIC_FONT.name == "NotoSansArabic-Regular.ttf"
+    assert renderer.OGHAM_FONT.name == "NotoSansOgham-Regular.ttf"
+    assert renderer.MATH_FONT.name == "NotoSansMath-Regular.ttf"
+    assert (renderer.EMOJI_DIR / "1f341.png").is_file()
 
 
 def test_font_safe_cluster_does_not_drop_combining_marks():

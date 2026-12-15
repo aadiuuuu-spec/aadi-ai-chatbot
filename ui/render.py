@@ -8,7 +8,9 @@ import re
 import unicodedata
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFont, ImageOps, features
+from fontTools.ttLib import TTFont
+
+from PIL import Image, ImageChops, ImageDraw, ImageFont, ImageOps, features
 
 try:
     import arabic_reshaper
@@ -27,19 +29,16 @@ log = logging.getLogger("sam.stickers.renderer")
 FONT_DIR = Path(__file__).resolve().parents[1] / "assets" / "fonts"
 LATIN_FONT = FONT_DIR / "NotoSans-Regular.ttf"
 DEVANAGARI_FONT = FONT_DIR / "NotoSansDevanagari-Regular.ttf"
-TIFINAGH_FONT = FONT_DIR / "NotoSansTifinagh-Regular.ttf"
-CANADIAN_ABORIGINAL_FONT = FONT_DIR / "NotoSansCanadianAboriginal-Regular.ttf"
-SYMBOLS2_FONT = FONT_DIR / "NotoSansSymbols2-Regular.ttf"
-COLOR_EMOJI_FONT = FONT_DIR / "NotoColorEmoji.ttf"
-ARABIC_FONT_CANDIDATES = (
-    Path("/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf"),
-    Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"),
-    Path("/usr/share/fonts/truetype/dejavu/DejaVuSansCondensed.ttf"),
-    Path("/usr/share/fonts/truetype/freefont/FreeSans.ttf"),
-)
-UNICODE_FALLBACK_FONT = Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf")
+MEETEI_MAYEK_FONT = FONT_DIR / "NotoSansMeeteiMayek-Regular.ttf"
+ETHIOPIC_FONT = FONT_DIR / "NotoSansEthiopic-Regular.ttf"
+HEBREW_FONT = FONT_DIR / "NotoSansHebrew-Regular.ttf"
+ARABIC_FONT = FONT_DIR / "NotoSansArabic-Regular.ttf"
+OGHAM_FONT = FONT_DIR / "NotoSansOgham-Regular.ttf"
+MATH_FONT = FONT_DIR / "NotoSansMath-Regular.ttf"
+UNICODE_FALLBACK_FONT = LATIN_FONT
 EMOJI_DIR = Path(__file__).resolve().parents[1] / "assets" / "emoji"
 _EMOJI_CACHE = {}
+_FONT_CMAP_CACHE = {}
 _RAQM_WARNING_EMITTED = False
 
 
@@ -102,10 +101,10 @@ def _clusters(text):
             and 0x1F1E6 <= ord(result[-1][0]) <= 0x1F1FF
         )
         if result and (
-            unicodedata.combining(char)
+            unicodedata.category(char) in {"Mn", "Mc", "Me"}
             or is_modifier
             or is_tag
-            or char in ("\ufe0e", "\ufe0f", "\u200d", "\u20e3")
+            or char in ("\ufe0e", "\ufe0f", "\u200c", "\u200d", "\u20e3")
             or result[-1].endswith("\u200d")
             or result[-1].endswith("\u094d")
             or (is_regional and previous_is_single_regional)
@@ -127,43 +126,76 @@ def _is_arabic_text(value):
     )
 
 
-def _shape_arabic_run(value):
-    """Shape Arabic and reorder it for Pillow's BASIC layout engine."""
+def _shape_arabic_run(value, *, reorder=True):
+    """Shape Arabic; bidi reordering is optional for mixed-script labels."""
     if not value or not _is_arabic_text(value):
         return value
-    if arabic_reshaper is None or _bidi_get_display is None:
+    if arabic_reshaper is None:
         return value
     try:
-        return _bidi_get_display(arabic_reshaper.reshape(value))
+        shaped = arabic_reshaper.reshape(value)
+        if not reorder or _bidi_get_display is None:
+            return shaped
+        return _bidi_get_display(shaped)
     except (ValueError, TypeError):
         log.warning("Arabic shaping failed; retaining original text", exc_info=True)
         return value
 
 
+def _display_name_uses_ltr(value):
+    """Keep mixed-script sender labels LTR when Latin text is the majority."""
+    ltr = rtl = 0
+    for char in value or "":
+        direction = unicodedata.bidirectional(char)
+        if direction == "L":
+            ltr += 1
+        elif direction in {"R", "AL"}:
+            rtl += 1
+    return ltr >= rtl
+
+
 def _script_font(cluster, size, cache):
-    """Choose a bundled font by Unicode script, verifying the complete grapheme."""
-    codepoints = [ord(ch) for ch in cluster if ch not in ("\u200d", "\ufe0e", "\ufe0f")]
+    """Choose a bundled font for the grapheme's base script, not its accents."""
+    visible = [
+        ch for ch in cluster
+        if ch not in ("\u200d", "\ufe0e", "\ufe0f")
+        and unicodedata.category(ch) not in {"Mn", "Mc", "Me", "Cf"}
+    ]
+    bases = visible or [
+        ch for ch in cluster
+        if ch not in ("\u200d", "\ufe0e", "\ufe0f")
+        and unicodedata.category(ch) not in {"Cf"}
+    ]
+    marks_only = not visible and any(
+        unicodedata.category(ch) in {"Mn", "Mc", "Me"} for ch in cluster
+    )
+    codepoints = [ord(ch) for ch in bases]
     devanagari = any(0x0900 <= cp <= 0x097F or 0xA8E0 <= cp <= 0xA8FF for cp in codepoints)
-    tifinagh = any(0x2D30 <= cp <= 0x2D7F for cp in codepoints)
-    canadian_aboriginal = any(0x1400 <= cp <= 0x167F for cp in codepoints)
-    mathematical = any(0x1D400 <= cp <= 0x1D7FF for cp in codepoints)
-    arabic = _is_arabic_text(cluster)
-    if arabic:
-        candidates = [("arabic", path) for path in ARABIC_FONT_CANDIDATES]
-    elif tifinagh:
-        candidates = [("tifinagh", TIFINAGH_FONT), ("symbols2", SYMBOLS2_FONT), ("latin", LATIN_FONT)]
-    elif canadian_aboriginal:
-        candidates = [("canadian-aboriginal", CANADIAN_ABORIGINAL_FONT), ("symbols2", SYMBOLS2_FONT)]
+    meetei = any(0xABC0 <= cp <= 0xABFF for cp in codepoints)
+    ethiopic = any(0x1200 <= cp <= 0x139F for cp in codepoints)
+    hebrew = any(0x0590 <= cp <= 0x05FF for cp in codepoints)
+    ogham = any(0x1680 <= cp <= 0x169F for cp in codepoints)
+    mathematical = any(0x1D400 <= cp <= 0x1D7FF or 0x20D0 <= cp <= 0x20FF or 0x2300 <= cp <= 0x23FF for cp in codepoints)
+    arabic = _is_arabic_text("".join(bases))
+    if meetei:
+        candidates = [("meetei", MEETEI_MAYEK_FONT), ("latin", LATIN_FONT)]
     elif mathematical:
-        candidates = [("symbols2", SYMBOLS2_FONT), ("latin", LATIN_FONT)]
+        candidates = [("math", MATH_FONT), ("latin", LATIN_FONT)]
+    elif ethiopic:
+        candidates = [("ethiopic", ETHIOPIC_FONT), ("latin", LATIN_FONT)]
+    elif hebrew:
+        candidates = [("hebrew", HEBREW_FONT), ("latin", LATIN_FONT)]
+    elif ogham:
+        candidates = [("ogham", OGHAM_FONT), ("latin", LATIN_FONT)]
+    elif arabic:
+        candidates = [("arabic", ARABIC_FONT), ("math", MATH_FONT), ("latin", LATIN_FONT)]
     elif devanagari:
         candidates = [("devanagari", DEVANAGARI_FONT), ("latin", LATIN_FONT)]
     else:
-        candidates = [("latin", LATIN_FONT), ("symbols2", SYMBOLS2_FONT),
-                      ("tifinagh", TIFINAGH_FONT),
-                      ("canadian-aboriginal", CANADIAN_ABORIGINAL_FONT),
-                      ("devanagari", DEVANAGARI_FONT)]
-    candidates.append(("unicode-fallback", UNICODE_FALLBACK_FONT))
+        candidates = [("latin", LATIN_FONT), ("math", MATH_FONT),
+                      ("meetei", MEETEI_MAYEK_FONT), ("ethiopic", ETHIOPIC_FONT),
+                      ("hebrew", HEBREW_FONT), ("ogham", OGHAM_FONT),
+                      ("arabic", ARABIC_FONT), ("devanagari", DEVANAGARI_FONT)]
     for family, path in candidates:
         key = (family, size)
         if key not in cache:
@@ -172,10 +204,97 @@ def _script_font(cluster, size, cache):
             except (OSError, RuntimeError, ValueError):
                 cache[key] = None
         font = cache[key]
-        if font is not None and _font_has_glyph(font, cluster):
+        if font is not None and (
+            marks_only
+            or _font_has_glyph(font, cluster)
+            or (bases and _font_has_glyph(font, "".join(bases)))
+        ):
             return font
     return cache.get((candidates[0][0], size)) or ImageFont.load_default(size=size)
 
+
+def _draw_mixed_mark_cluster(draw, xy, cluster, size, fill, cache):
+    """Draw the base with its font, then overlay each foreign-script mark on it."""
+    x, y = xy
+    marks = [ch for ch in cluster if unicodedata.category(ch) in {"Mn", "Mc", "Me"}]
+    base = "".join(
+        ch for ch in cluster
+        if unicodedata.category(ch) not in {"Mn", "Mc", "Me", "Cf"}
+        and ch not in ("\ufe0e", "\ufe0f", "\u200d")
+    )
+    if not base or not marks:
+        return None
+    base_font = _script_font(base, size, cache)
+    if not _font_has_glyph(base_font, base):
+        return None
+    base_width = float(base_font.getlength(base))
+    base_box = base_font.getbbox(base)
+    draw.text((x, y), base, font=base_font, fill=fill)
+    for index, mark in enumerate(marks):
+        mark_font = _script_font(mark, size, cache)
+        if not _font_has_glyph(mark_font, mark):
+            log.error("Missing combining glyph U+%04X in %s", ord(mark), getattr(mark_font, "path", "<unknown>"))
+            continue
+        try:
+            # A combining mark can be present in cmap while its font has no
+            # dotted-circle glyph. Use a real visible anchor from that font so
+            # RAQM can apply the mark's GPOS attachment before we isolate it.
+            anchor = None
+            for candidate in ("◌", "o", "A", "0", "|"):
+                if _font_has_glyph(mark_font, candidate):
+                    try:
+                        if bytes(mark_font.getmask(candidate)):
+                            anchor = candidate
+                            break
+                    except (OSError, ValueError):
+                        pass
+            if anchor is None:
+                path = getattr(mark_font, "path", None)
+                if path:
+                    key = str(Path(path).resolve())
+                    if key not in _FONT_CMAP_CACHE:
+                        ttfont = TTFont(key, lazy=True)
+                        _FONT_CMAP_CACHE[key] = ttfont.getBestCmap() or {}
+                        ttfont.close()
+                    for cp in sorted(_FONT_CMAP_CACHE[key]):
+                        candidate = chr(cp)
+                        if unicodedata.category(candidate)[0] != "L":
+                            continue
+                        if _font_has_glyph(mark_font, candidate) and bytes(mark_font.getmask(candidate)):
+                            anchor = candidate
+                            break
+            if anchor is None:
+                log.error("No visible anchor glyph in font for combining mark U+%04X", ord(mark))
+                continue
+            combined_box = mark_font.getbbox(anchor + mark)
+            width = max(size * 5, combined_box[2] + size * 3, 1)
+            height = max(size * 5, combined_box[3] + size * 3, 1)
+            origin = (size * 2, size * 2)
+            combined = Image.new("L", (width, height), 0)
+            anchor_only = Image.new("L", (width, height), 0)
+            ImageDraw.Draw(combined).text(origin, anchor + mark, font=mark_font, fill=255)
+            ImageDraw.Draw(anchor_only).text(origin, anchor, font=mark_font, fill=255)
+            # Subtracting the identical anchor leaves only the attached mark.
+            mark_mask = ImageChops.subtract(combined, anchor_only)
+            bounds = mark_mask.getbbox()
+            if not bounds:
+                log.error("Mapped mark U+%04X has no drawable pixels with anchor %r", ord(mark), anchor)
+                continue
+            mark_mask = mark_mask.crop(bounds)
+            mark_x = x + (base_width - mark_mask.width) / 2
+            mark_name = unicodedata.name(mark, "")
+            if any(token in mark_name for token in ("OVERLAY", "BELOW", "UNDER")):
+                mark_y = y + base_box[3] - max(1, mark_mask.height // 2)
+            else:
+                mark_y = y + base_box[1] - mark_mask.height + size * 0.08
+            mark_y -= index * max(1, size // 12)
+            draw.bitmap((round(mark_x), round(mark_y)), mark_mask, fill=fill)
+            log.debug("Rendered combining mark U+%04X using %s anchor %r at (%d,%d)",
+                      ord(mark), Path(getattr(mark_font, "path", "")).name, anchor,
+                      round(mark_x), round(mark_y))
+        except (OSError, ValueError, TypeError):
+            log.exception("Could not render combining mark U+%04X", ord(mark))
+    return base_width
 
 def _emoji_png(cluster):
     """Load a pre-bundled 64px Twemoji PNG; never access the network at runtime."""
@@ -218,22 +337,38 @@ def _emoji_png(cluster):
 
 
 def _font_has_glyph(font, text):
-    """Check every visible code point against several missing-glyph sentinels."""
+    """Use OpenType cmap coverage; zero-advance combining marks have empty masks."""
     if not text or text.isspace():
         return True
+    path = getattr(font, "path", None)
+    if path:
+        try:
+            key = str(Path(path).resolve())
+            if key not in _FONT_CMAP_CACHE:
+                ttfont = TTFont(key, lazy=True)
+                _FONT_CMAP_CACHE[key] = ttfont.getBestCmap() or {}
+                ttfont.close()
+            cmap = _FONT_CMAP_CACHE[key]
+            for char in text:
+                if unicodedata.category(char) == "Cf" or char in ("\ufe0e", "\ufe0f"):
+                    continue
+                glyph_name = cmap.get(ord(char))
+                if not glyph_name or glyph_name == ".notdef":
+                    return False
+            return True
+        except (OSError, KeyError, ValueError, TypeError):
+            log.exception("OpenType cmap lookup failed for %s", path)
+            return False
+    # File-less test doubles and Pillow's embedded default font.
     try:
         missing = set()
         for sentinel in ("\U0010FFFF", "\u0378", "\uFFFF"):
-            try:
-                mask = font.getmask(sentinel)
-                signature = (getattr(mask, "size", None), bytes(mask))
-                if signature[1]:
-                    missing.add(signature)
-            except (OSError, ValueError, TypeError):
-                continue
+            mask = font.getmask(sentinel)
+            signature = (getattr(mask, "size", None), bytes(mask))
+            if signature[1]:
+                missing.add(signature)
         for char in text:
-            category = unicodedata.category(char)
-            if category == "Cf" or char in ("\ufe0e", "\ufe0f"):
+            if unicodedata.category(char) in {"Cf", "Mn", "Me"} or char in ("\ufe0e", "\ufe0f"):
                 continue
             actual = font.getmask(char)
             signature = (getattr(actual, "size", None), bytes(actual))
@@ -242,6 +377,17 @@ def _font_has_glyph(font, text):
         return True
     except (OSError, ValueError, TypeError):
         return False
+
+def _log_cluster_font_diagnostics(value, size, cache):
+    """Log each grapheme's code points, selected font and cmap coverage."""
+    for cluster in _clusters(value):
+        font = _script_font(cluster, size, cache)
+        path = getattr(font, "path", None)
+        filename = Path(path).name if path else "<embedded>"
+        codepoints = " ".join(f"U+{ord(ch):04X}" for ch in cluster)
+        log.info("SAM cluster [%s] font=%s _font_has_glyph=%s",
+                 codepoints, filename, _font_has_glyph(font, cluster))
+
 
 def _font_family(cluster):
     codepoints = [ord(ch) for ch in cluster if ch not in ("\u200d", "\ufe0e", "\ufe0f")]
@@ -260,9 +406,8 @@ def _font_safe_cluster(cluster, font):
     output = []
     for char in cluster:
         category = unicodedata.category(char)
-        if category in {"Cc", "Cs", "Cf"} or char in ("\ufe0e", "\ufe0f"):
-            if char == "\u200d":
-                output.append(char)
+        if category in {"Cc", "Cs", "Cf"} or char in ("\\ufe0e", "\\ufe0f"):
+            # Keep format controls in the source name, never paint them as glyphs.
             continue
         if _font_has_glyph(font, char):
             output.append(char)
@@ -295,7 +440,7 @@ def _measure_cluster(cluster, size, cache):
     return max(1.0, float(font.getlength(visual)))
 
 
-def _line_width(clusters, size, cache):
+def _line_width(clusters, size, cache, *, bidi=True):
     """Measure script runs after applying the same Arabic shaping as drawing."""
     width = 0.0
     run, active_font = [], None
@@ -303,7 +448,7 @@ def _line_width(clusters, size, cache):
     def flush():
         nonlocal width, run, active_font
         if run:
-            value = _shape_arabic_run("".join(run))
+            value = _shape_arabic_run("".join(run), reorder=bidi)
             width += float(active_font.getlength(value))
         run, active_font = [], None
 
@@ -314,6 +459,19 @@ def _line_width(clusters, size, cache):
             width += size * tile.width / max(1, tile.height) + 2
             continue
         font = _script_font(cluster, size, cache)
+        marks = any(
+            unicodedata.category(ch) in {"Mn", "Mc", "Me"} for ch in cluster
+        )
+        if marks and not _font_has_glyph(font, cluster):
+            flush()
+            base = "".join(
+                ch for ch in cluster
+                if unicodedata.category(ch) not in {"Mn", "Mc", "Me", "Cf"}
+                and ch not in ("\ufe0e", "\ufe0f", "\u200d")
+            )
+            if base and _font_has_glyph(font, base):
+                width += float(font.getlength(base))
+                continue
         if run and font is not active_font:
             flush()
         active_font = font
@@ -330,7 +488,7 @@ def _load_cached_family_font(family, size, cache):
     return cache[key]
 
 
-def _wrap_rich(text, size, max_width, cache):
+def _wrap_rich(text, size, max_width, cache, *, bidi=True):
     lines = []
     # Accept both real line breaks and escaped line-break text pasted by clients.
     text = (text or "").replace("\\n", "\n")
@@ -338,7 +496,7 @@ def _wrap_rich(text, size, max_width, cache):
         current = []
         for cluster in _clusters(paragraph):
             candidate = current + [cluster]
-            if current and _line_width(candidate, size, cache) > max_width:
+            if current and _line_width(candidate, size, cache, bidi=bidi) > max_width:
                 lines.append("".join(current))
                 current = [cluster]
             else:
@@ -347,7 +505,7 @@ def _wrap_rich(text, size, max_width, cache):
     return lines or [""]
 
 
-def _draw_rich_line(draw, xy, text, size, fill, cache, emoji_layer):
+def _draw_rich_line(draw, xy, text, size, fill, cache, emoji_layer, *, bidi=True):
     x, y = xy
     run, active_font = [], None
 
@@ -355,7 +513,13 @@ def _draw_rich_line(draw, xy, text, size, fill, cache, emoji_layer):
         nonlocal x, run, active_font
         if not run:
             return
-        value = _shape_arabic_run("".join(run))
+        value = _shape_arabic_run("".join(run), reorder=bidi)
+        # ZWNJ/ZWJ influence shaping above but are not drawable glyphs. Pillow
+        # may paint a tofu box for them if passed through to draw.text().
+        value = "".join(
+            ch for ch in value
+            if unicodedata.category(ch) != "Cf" and ch not in ("\ufe0e", "\ufe0f")
+        )
         if not _font_has_glyph(active_font, value):
             log.warning("Font fallback required for quote glyph run: %s",
                         " ".join(f"U+{ord(ch):04X}" for ch in value))
@@ -375,7 +539,19 @@ def _draw_rich_line(draw, xy, text, size, fill, cache, emoji_layer):
             emoji_layer.alpha_composite(tile, (int(x), int(y + 2)))
             x += target_w + 2
         else:
-            font = _script_font(cluster, size, cache)
+            candidate_font = _script_font(cluster, size, cache)
+            has_marks = any(
+                unicodedata.category(ch) in {"Mn", "Mc", "Me"} for ch in cluster
+            )
+            if has_marks and not _font_has_glyph(candidate_font, cluster):
+                flush()
+                mixed_width = _draw_mixed_mark_cluster(
+                    draw, (x, y), cluster, size, fill, cache,
+                )
+                if mixed_width is not None:
+                    x += mixed_width
+                    continue
+            font = candidate_font
             if run and font is not active_font:
                 flush()
             active_font = font
@@ -472,6 +648,7 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
     cache = {}
     body = normalize_body_text(text)[:MAX_QUOTE_CHARS] or " "
     sender_name = normalize_and_shape_text(sender_name or "Telegram User") or "Telegram User"
+    _log_cluster_font_diagnostics(sender_name, 25, cache)
     preview = _normalize_preview_text(reply_preview or "")[:180]
 
     body_size = max(
@@ -491,13 +668,19 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
     subtitle_text = normalize_and_shape_text(sender_subtitle or "")[:40]
     # Reduce the sender font until the complete name fits in two lines.
     name_size = 25
-    sender_lines = _wrap_rich(sender_name, name_size, 350, cache)[:3]
+    sender_ltr = _display_name_uses_ltr(sender_name)
+    sender_lines = _wrap_rich(
+        sender_name, name_size, 350, cache, bidi=not sender_ltr,
+    )[:3]
     while (len(sender_lines) > 2 or any(
-        _line_width(_clusters(line), name_size, cache) > 322 for line in sender_lines
+        _line_width(_clusters(line), name_size, cache, bidi=not sender_ltr) > 322
+        for line in sender_lines
     )) and name_size > 15:
         name_size -= 1
-        sender_lines = _wrap_rich(sender_name, name_size, 350, cache)[:3]
-    sender_width = max((_line_width(_clusters(line), name_size, cache) for line in sender_lines), default=0)
+        sender_lines = _wrap_rich(
+            sender_name, name_size, 350, cache, bidi=not sender_ltr,
+        )[:3]
+    sender_width = max((_line_width(_clusters(line), name_size, cache, bidi=not sender_ltr) for line in sender_lines), default=0)
     preview_width = max((_line_width(_clusters(line), 16, cache) for line in preview_lines), default=0)
     body_width = max((_line_width(_clusters(line), body_size, cache) for line in body_lines), default=0)
     card_width = int(max(256, min(448, max(
@@ -508,7 +691,9 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
     body_lines = _wrap_rich(body, body_size, body_inner_width, cache)
     preview_lines = _wrap_rich(preview, 16, card_width - 52, cache)[:2] if preview else []
     preview_line_height, preview_height = _preview_dimensions(preview_lines, 16, cache)
-    sender_lines = _wrap_rich(sender_name, name_size, card_width - 48, cache)[:3]
+    sender_lines = _wrap_rich(
+        sender_name, name_size, card_width - 48, cache, bidi=not sender_ltr,
+    )[:3]
 
     body_line_height = body_size + 4
     header_height = max(62, 24 + len(sender_lines) * (name_size + 3) + (14 if subtitle_text else 0))
@@ -584,7 +769,7 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
     name_y = top + 18
     for idx, line in enumerate(sender_lines):
         _draw_rich_line(draw, (left+24, name_y + idx*(name_size+3)), line, name_size,
-                        TEXT_PRIMARY, cache, canvas)
+                        TEXT_PRIMARY, cache, canvas, bidi=not sender_ltr)
     if subtitle_text:
         subtitle_y = top + header_height - 19
         draw.text((left+25, subtitle_y), subtitle_text, fill=TEXT_MUTED,
