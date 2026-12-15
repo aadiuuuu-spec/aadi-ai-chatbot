@@ -203,23 +203,30 @@ def _emoji_png(cluster):
 
 
 def _font_has_glyph(font, text):
-    """Check glyph coverage per code point; mixed runs can hide missing glyphs."""
+    """Check every visible code point against several missing-glyph sentinels."""
     if not text or text.isspace():
         return True
     try:
-        missing = bytes(font.getmask("\U0010FFFF"))
+        missing = set()
+        for sentinel in ("\U0010FFFF", "\u0378", "\uFFFF"):
+            try:
+                mask = font.getmask(sentinel)
+                signature = (getattr(mask, "size", None), bytes(mask))
+                if signature[1]:
+                    missing.add(signature)
+            except (OSError, ValueError, TypeError):
+                continue
         for char in text:
             category = unicodedata.category(char)
-            # Joiners and variation selectors are shaping controls, not visible glyphs.
             if category == "Cf" or char in ("\ufe0e", "\ufe0f"):
                 continue
-            actual = bytes(font.getmask(char))
-            if not actual or actual == missing:
+            actual = font.getmask(char)
+            signature = (getattr(actual, "size", None), bytes(actual))
+            if not signature[1] or signature in missing:
                 return False
         return True
     except (OSError, ValueError, TypeError):
         return False
-
 
 def _font_family(cluster):
     codepoints = [ord(ch) for ch in cluster if ch not in ("\u200d", "\ufe0e", "\ufe0f")]
@@ -229,33 +236,30 @@ def _font_family(cluster):
 
 
 def _font_safe_cluster(cluster, font):
-    """Render compatibility-styled Unicode as readable text without mutating source data."""
+    """Create a font-safe bitmap spelling while preserving the stored source name."""
     visual = unicodedata.normalize("NFKC", cluster)
-    # Mathematical alphanumeric symbols and presentation forms can have a glyph
-    # in a font but still render as tofu on Telegram sticker viewers. Prefer the
-    # compatibility-equivalent visual spelling while retaining the original name
-    # in Telegram data and logs.
-    if visual == cluster and _font_has_glyph(font, cluster):
-        return cluster
     if visual != cluster:
-        # Decorative combining overlays are presentation-only; dropping them
-        # keeps the compatibility fallback readable at small sticker sizes.
+        # Combining ornaments are visual styling, not part of the underlying name.
         visual = "".join(
             char for char in visual
             if unicodedata.category(char) not in {"Cf", "Mn", "Me"}
         )
-    else:
-        visual = "".join(
-            char for char in visual
-            if unicodedata.category(char) not in {"Cf", "Mn", "Me"}
-            or _font_has_glyph(font, char)
-        )
-    visual = "".join(
-        char if _font_has_glyph(font, char) else "·"
-        for char in visual
-    )
-    return visual or "·"
 
+    output = []
+    for char in visual:
+        category = unicodedata.category(char)
+        if category in {"Cc", "Cs", "Cf"} or char in ("\ufe0e", "\ufe0f"):
+            continue
+        if _font_has_glyph(font, char):
+            output.append(char)
+            continue
+
+        # Unicode small-cap Latin letters are not all compatibility-mapped by NFKC.
+        unicode_name = unicodedata.name(char, "")
+        match = re.fullmatch(r"LATIN LETTER SMALL CAPITAL ([A-Z])", unicode_name)
+        fallback = match.group(1) if match else "·"
+        output.append(fallback if _font_has_glyph(font, fallback) else "·")
+    return "".join(output) or "·"
 
 def _measure_cluster(cluster, size, cache):
     if cluster.isspace():
