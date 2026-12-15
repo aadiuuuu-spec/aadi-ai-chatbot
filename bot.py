@@ -283,6 +283,11 @@ class PostgresCompat:
 def conn():
     if DATABASE_URL:
         return PostgresCompat(DATABASE_URL)
+    # Vercel instances are ephemeral and may scale horizontally. A local SQLite
+    # file there is neither durable nor shared, so fail fast instead of silently
+    # losing state or disabling cross-instance webhook idempotency.
+    if os.getenv("VERCEL") == "1":
+        raise RuntimeError("DATABASE_URL is required for the Vercel production runtime.")
     Path(DB_PATH).parent.mkdir(parents=True, exist_ok=True)
     c = sqlite3.connect(DB_PATH, timeout=15, factory=ClosingSQLiteConnection)
     c.row_factory = sqlite3.Row
@@ -3352,7 +3357,7 @@ async def set_sam_commands(application):
 
 def build_application():
     if not TOKEN: raise RuntimeError("BOT_TOKEN missing. Set it in Vercel environment variables.")
-    init(); app=Application.builder().token(TOKEN).defaults(Defaults(parse_mode=ParseMode.HTML)).post_init(set_sam_commands).build()
+    init(); app=Application.builder().token(TOKEN).defaults(Defaults(parse_mode=ParseMode.HTML)).post_init(post_init).build()
     commands={
         "start":start,"menu":start,"g":number_guess,"help":help_cmd,"about":about,"profile":profile,"bal":bal,"couples":couple,"couple":couple,"myid":myid,"groupinfo":groupinfo,"afk":afk,"back":back,
         "level":level_cmd,"xp":level_cmd,"rank":rank_cmd,"streak":streak_cmd,
@@ -3387,6 +3392,14 @@ def build_application():
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND,chat_reply))
     app.add_error_handler(sam_error_handler)
     return app
+
+async def post_init(application):
+    """Install every feature handler after Telegram initialization for polling mode."""
+    from sticker_studio import install_sticker_studio
+
+    await install_sticker_studio(application)
+    await set_sam_commands(application)
+
 
 def main():
     build_application().run_polling()

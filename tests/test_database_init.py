@@ -28,3 +28,16 @@ def test_sqlite_schema_initializes_and_migrates_idempotently(monkeypatch, tmp_pa
         pass
     else:
         raise AssertionError("SQLite connection remained open after context exit")
+
+
+
+def test_vercel_requires_shared_postgres(monkeypatch):
+    monkeypatch.setattr(bot, "DATABASE_URL", "")
+    monkeypatch.setenv("VERCEL", "1")
+
+    try:
+        bot.conn()
+    except RuntimeError as exc:
+        assert "DATABASE_URL is required" in str(exc)
+    else:
+        raise AssertionError("Vercel must not silently fall back to instance-local SQLite")
