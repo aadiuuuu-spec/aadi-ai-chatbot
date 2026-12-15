@@ -2590,6 +2590,32 @@ def safe_name(value, fallback="Member"):
     return cleaned or fallback
 
 
+def _couple_visual_name(value, font, max_width=420):
+    """Return a readable, bounded bitmap label without changing the Telegram name."""
+    raw = str(value or "").strip()
+    normalized = unicodedata.normalize("NFKD", raw)
+    visible = []
+    missing = bytes(font.getmask("\\U0010FFFF"))
+    for char in normalized:
+        category = unicodedata.category(char)
+        if category in {"Cc", "Cs", "Cf", "Mn", "Me"}:
+            continue
+        glyph = bytes(font.getmask(char))
+        if not glyph or glyph == missing:
+            # Drop unsupported symbols rather than letting Pillow draw tofu boxes.
+            continue
+        visible.append(char)
+    text = "".join(visible).strip()
+    if not text:
+        text = "Member"
+    # Keep labels legible and inside the card even for unusually long names.
+    while text and font.getlength(text) > max_width:
+        text = text[:-2].rstrip() + "…" if len(text) > 2 else "…"
+    if text.endswith("…") and font.getlength(text) > max_width:
+        text = "Member"
+    return text
+
+
 def build_couple_card(first_name, second_name, first_photo, second_photo, percent, caption):
     """Render a polished, font-safe editorial match card."""
     from PIL import Image, ImageDraw, ImageFont, ImageOps, ImageFilter
@@ -2699,8 +2725,10 @@ def build_couple_card(first_name, second_name, first_photo, second_photo, percen
                 if not unicodedata.combining(ch)
                 and unicodedata.category(ch) not in {"Cc", "Cs", "Cf"}
             )
+            monogram_font = get_font(serif_bold, 82)
+            visual_name = _couple_visual_name(visual_name, monogram_font, 300)
             initials = [part[0] for part in visual_name.split()[:2] if part]
-            initial = "".join(initials).upper() or "?"
+            initial = "".join(initials).upper() or "M"
             ad.text((cx, cy), initial, font=get_font(serif_bold, 82), fill=(255, 250, 246), anchor="mm")
             ad.line((cx-72, 274, cx+72, 274), fill=(255, 242, 236), width=2)
             ad.text((cx, 302), "PROFILE PHOTO PRIVATE", font=get_font(sans_bold, 11), fill=(255, 248, 244), anchor="mm")
@@ -2720,7 +2748,9 @@ def build_couple_card(first_name, second_name, first_photo, second_photo, percen
             if not unicodedata.combining(ch)
             and unicodedata.category(ch) not in {"Cc", "Cs", "Cf"}
         ).strip() or "Member"
-        name_font = fit_font(visual_name, sans_bold, 32, x1 - x0 - 50, 16)
+        name_font = fit_font(visual_name, sans_bold, 30, x1 - x0 - 56, 17)
+        visual_name = _couple_visual_name(visual_name, name_font, x1 - x0 - 56)
+        name_font = fit_font(visual_name, sans_bold, 30, x1 - x0 - 56, 17)
         d.text(
             ((x0 + x1) // 2, 669),
             visual_name,
