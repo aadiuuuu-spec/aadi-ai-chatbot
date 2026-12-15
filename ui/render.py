@@ -753,7 +753,8 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
             log.warning("Quote avatar decode failed; using initials", exc_info=True)
     if avatar is None:
         avatar = Image.new("RGBA", (avatar_size, avatar_size), AVATAR_FALLBACK)
-        initial = normalize_and_shape_text(sender_name[:1].upper()) or "?"
+        _first = next((c for c in sender_name if c.isalnum()), "?")
+        initial = normalize_and_shape_text(_first.upper()) or "?"
         initial_font = _script_font(initial, 28, cache)
         ad = ImageDraw.Draw(avatar)
         bb = ad.textbbox((0,0), initial, font=initial_font)
@@ -765,11 +766,19 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
     avatar.putalpha(mask)
     canvas.alpha_composite(avatar, (max(4, left-avatar_size+10), top+card_height-avatar_size+2))
 
+    light_bubble = bool(
+        bubble_color and (
+            0.299 * bubble_color[0] + 0.587 * bubble_color[1] + 0.114 * bubble_color[2]
+        ) > 160
+    )
+    quote_text_color = (24, 27, 35, 255) if light_bubble else TEXT_PRIMARY
+    preview_text_color = (24, 27, 35, 255) if light_bubble else (190, 198, 211, 255)
+
     draw = ImageDraw.Draw(canvas)
     name_y = top + 18
     for idx, line in enumerate(sender_lines):
         _draw_rich_line(draw, (left+24, name_y + idx*(name_size+3)), line, name_size,
-                        TEXT_PRIMARY, cache, canvas, bidi=not sender_ltr)
+                        quote_text_color, cache, canvas, bidi=not sender_ltr)
     if subtitle_text:
         subtitle_y = top + header_height - 19
         draw.text((left+25, subtitle_y), subtitle_text, fill=TEXT_MUTED,
@@ -783,7 +792,7 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
                                radius=2, fill=(129,145,170,255))
         for idx,line in enumerate(preview_lines):
             _draw_rich_line(draw, (left+34,y+6+idx*preview_line_height), line, 16,
-                            (190,198,211,255), cache, canvas)
+                            preview_text_color, cache, canvas)
         y += preview_height + 14
 
     y += 18
@@ -791,7 +800,7 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
         width = _line_width(_clusters(line), body_size, cache)
         x = left + 24
         _draw_rich_line(draw, (x,y), line, body_size,
-                        text_color or TEXT_PRIMARY, cache, canvas)
+                        text_color or quote_text_color, cache, canvas)
         y += body_line_height
 
     output = io.BytesIO()
