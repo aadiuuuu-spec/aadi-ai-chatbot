@@ -337,7 +337,7 @@ def normalize_and_shape_text(value):
         0x0288: "t",  # t with retroflex hook
         0x028F: "y",  # small capital Y
         0x028C: "a",  # turned v commonly used as a decorative a
-        0x0627: "a",  # Arabic alef used in Latin-styled names
+        0x0627: "",  # Decorative Arabic alef is a separator in some mixed-style names
     }
     for char in value:
         cp = ord(char)
@@ -381,7 +381,7 @@ def normalize_body_text(value):
     for char in value:
         cp = ord(char)
         if cp in {0xAADC, 0x0288, 0x028F, 0x028C, 0x0627}:
-            char = {0xAADC:"v", 0x0288:"t", 0x028F:"y", 0x028C:"a", 0x0627:"a"}[cp]
+            char = {0xAADC:"v", 0x0288:"t", 0x028F:"y", 0x028C:"a", 0x0627:""}[cp]
         elif unicodedata.combining(char) or unicodedata.category(char) in {"Cf", "Mn", "Me"}:
             continue
         else:
