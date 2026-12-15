@@ -2546,101 +2546,117 @@ COUPLE_CAPTIONS = [
 ]
 
 def build_couple_card(first_name, second_name, first_photo, second_photo, percent, caption):
+    """Render a polished, premium editorial-style compatibility card."""
     from PIL import Image, ImageDraw, ImageFont, ImageOps, ImageFilter
-    W, H = 1280, 720
-    # Editorial match card: warm ivory paper, ink typography and restrained oxblood.
-    im = Image.new("RGB", (W, H), (239, 233, 222)).convert("RGBA")
-    # Subtle paper grain and warm corner shading.
-    shade = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    sd = ImageDraw.Draw(shade)
-    sd.ellipse((-280, -310, 500, 430), fill=(130, 47, 62, 42))
-    sd.ellipse((850, 300, 1510, 980), fill=(95, 73, 53, 28))
-    im = Image.alpha_composite(im, shade.filter(ImageFilter.GaussianBlur(100)))
+    W, H = 1200, 900
+    base = Image.new("RGB", (W, H))
+    px = base.load()
+    # Deep ink gradient: restrained, high-contrast, and readable in Telegram.
+    top, bottom = (19, 22, 31), (37, 28, 38)
+    for y in range(H):
+        t = y / max(1, H - 1)
+        c = tuple(int(top[i] * (1-t) + bottom[i] * t) for i in range(3))
+        for x in range(W):
+            px[x, y] = c
+    im = base.convert("RGBA")
+    glow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    gd = ImageDraw.Draw(glow)
+    gd.ellipse((-240, -260, 490, 470), fill=(143, 61, 82, 82))
+    gd.ellipse((790, 430, 1450, 1100), fill=(185, 143, 91, 46))
+    im = Image.alpha_composite(im, glow.filter(ImageFilter.GaussianBlur(115)))
     d = ImageDraw.Draw(im)
-    ink = (42, 34, 33, 255)
-    muted = (119, 104, 96, 255)
-    wine = (125, 43, 58, 255)
-    gold = (174, 139, 91, 255)
-    d.rounded_rectangle((26, 26, W-26, H-26), radius=24, outline=(91, 72, 62, 120), width=2)
-    d.rounded_rectangle((38, 38, W-38, H-38), radius=18, outline=(255, 255, 255, 150), width=2)
 
+    serif_paths = [
+        "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf",
+        "/usr/share/fonts/truetype/liberation2/LiberationSerif-Regular.ttf",
+    ]
+    sans_paths = [
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        "/usr/share/fonts/truetype/liberation2/LiberationSans-Regular.ttf",
+    ]
+    bold_paths = [
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+        "/usr/share/fonts/truetype/liberation2/LiberationSans-Bold.ttf",
+    ]
     def font(paths, size):
         for path in paths:
             try:
                 return ImageFont.truetype(path, size)
             except Exception:
-                pass
+                continue
         return ImageFont.load_default()
 
-    serif_paths = ["/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf",
-                   "/usr/share/fonts/truetype/liberation2/LiberationSerif-Regular.ttf"]
-    sans_paths = ["/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-                  "/usr/share/fonts/truetype/liberation2/LiberationSans-Regular.ttf"]
-    small = font(sans_paths, 18)
-    title = font(48 and serif_paths, 48)
-    name_font = font(serif_paths, 31)
-    percent_font = font(serif_paths, 76)
-    caption_font = font(sans_paths, 19)
+    ivory = (247, 240, 231, 255)
+    muted = (190, 176, 168, 255)
+    rose = (218, 151, 157, 255)
+    gold = (207, 174, 122, 255)
+    panel = (255, 255, 255, 13)
 
-    # Header and restrained editorial rules.
-    d.text((W//2, 76), "THE MATCH EDITION", font=small, fill=wine, anchor="mm")
-    d.line((470, 111, 810, 111), fill=gold, width=2)
-    d.text((W//2, 145), "A little chemistry.", font=title, fill=ink, anchor="mm")
-    d.text((W//2, 190), "TWO MEMBERS  /  ONE UNEXPECTED MATCH", font=font(sans_paths, 13), fill=muted, anchor="mm")
+    # Double frame and precise editorial grid.
+    d.rounded_rectangle((24, 24, W-24, H-24), radius=28, outline=(207,174,122,150), width=2)
+    d.rounded_rectangle((39, 39, W-39, H-39), radius=21, outline=(255,255,255,32), width=1)
+    d.text((W//2, 83), "S A M   /   SOCIAL MATCH", font=font(bold_paths, 16), fill=gold, anchor="mm")
+    d.line((470, 119, 730, 119), fill=(207,174,122,180), width=1)
+    d.text((W//2, 171), "The chemistry report", font=font(serif_paths, 54), fill=ivory, anchor="mm")
+    d.text((W//2, 222), "TWO PROFILES. ONE UNEXPECTED CONNECTION.", font=font(sans_paths, 13), fill=muted, anchor="mm")
 
-    centers = [(320, 390), (960, 390)]
-    names = [str(first_name or "Member"), str(second_name or "Member")]
+    # Portrait panels with soft shadow and circular photo crops.
+    centers = [(300, 493), (900, 493)]
+    names = [str(first_name or "Member").strip(), str(second_name or "Member").strip()]
     photos = [first_photo, second_photo]
     for (cx, cy), raw, name in zip(centers, photos, names):
-        # Portrait mount with a soft shadow and double hairline frame.
-        shadow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        shadow = Image.new("RGBA", (W, H), (0,0,0,0))
         sh = ImageDraw.Draw(shadow)
-        sh.ellipse((cx-153, cy-153+10, cx+153, cy+153+10), fill=(30, 20, 20, 75))
-        im = Image.alpha_composite(im, shadow.filter(ImageFilter.GaussianBlur(18)))
+        sh.ellipse((cx-158, cy-151, cx+158, cy+165), fill=(0,0,0,125))
+        im = Image.alpha_composite(im, shadow.filter(ImageFilter.GaussianBlur(20)))
         d = ImageDraw.Draw(im)
-        d.ellipse((cx-151, cy-151, cx+151, cy+151), fill=(249, 245, 237, 255), outline=gold, width=3)
-        d.ellipse((cx-140, cy-140, cx+140, cy+140), outline=(255,255,255,220), width=2)
+        d.ellipse((cx-151, cy-151, cx+151, cy+151), fill=(32,29,35,255), outline=gold, width=3)
         avatar = None
         if raw:
             try:
                 avatar = Image.open(io.BytesIO(raw)).convert("RGB")
-                avatar = ImageOps.fit(avatar, (264,264), centering=(0.5,0.35))
+                avatar = ImageOps.fit(avatar, (270,270), centering=(0.5,0.34))
             except Exception:
                 avatar = None
         if avatar is None:
-            avatar = Image.new("RGB", (264,264), (218, 205, 190))
+            avatar = Image.new("RGB", (270,270), (70,58,68))
             ad = ImageDraw.Draw(avatar)
-            ad.ellipse((82, 35, 182, 135), fill=(151, 108, 101))
-            ad.rounded_rectangle((38, 120, 226, 300), radius=88, fill=(111, 75, 74))
-        mask = Image.new("L", (264,264), 0)
-        ImageDraw.Draw(mask).ellipse((0,0,263,263), fill=255)
-        im.paste(avatar, (cx-132, cy-132), mask)
+            ad.ellipse((86,35,184,133), fill=(194,145,137))
+            ad.rounded_rectangle((42,118,228,300), radius=88, fill=(128,85,98))
+        mask = Image.new("L", (270,270), 0)
+        ImageDraw.Draw(mask).ellipse((0,0,269,269), fill=255)
+        im.paste(avatar, (cx-135,cy-135), mask)
         d = ImageDraw.Draw(im)
-        d.ellipse((cx-134, cy-134, cx+134, cy+134), outline=(249,245,237,255), width=5)
-        # Fit names cleanly without clipping.
-        size = 31
-        while size > 17:
-            nf = font(serif_paths, size)
-            box = d.textbbox((0,0), name, font=nf)
-            if box[2]-box[0] <= 410:
-                break
-            size -= 1
-        d.text((cx, 570), name, font=nf, fill=ink, anchor="mm")
-        d.line((cx-76, 603, cx+76, 603), fill=gold, width=2)
+        d.ellipse((cx-137,cy-137,cx+137,cy+137), outline=(247,240,231,220), width=3)
 
-    # Central seal and compatibility score.
+        # Name plate: measured text width prevents long names from clipping.
+        name_size = 31
+        while name_size > 17:
+            nf = font(serif_paths, name_size)
+            bbox = d.textbbox((0,0), name, font=nf)
+            if bbox[2]-bbox[0] <= 410:
+                break
+            name_size -= 1
+        d.rounded_rectangle((cx-225, 675, cx+225, 739), radius=17, fill=(255,255,255,12), outline=(207,174,122,90), width=1)
+        d.text((cx, 707), name, font=nf, fill=ivory, anchor="mm")
+        d.text((cx, 765), "GROUP MEMBER", font=font(bold_paths, 11), fill=muted, anchor="mm")
+
+    # Central score medallion layered over the gap, deliberately compact.
     d = ImageDraw.Draw(im)
-    d.rounded_rectangle((525, 292, 755, 506), radius=18, fill=(245, 239, 229, 245), outline=(174,139,91,220), width=2)
-    d.text((640, 328), "COMPATIBILITY", font=font(sans_paths, 14), fill=wine, anchor="mm")
-    d.text((640, 405), str(int(percent)) + "%", font=percent_font, fill=ink, anchor="mm")
-    # Small center ornament.
-    d.line((570, 458, 710, 458), fill=gold, width=1)
-    d.text((640, 482), "✦  MATCH  ✦", font=font(sans_paths, 12), fill=muted, anchor="mm")
-    # Footer caption.
-    clean_caption = str(caption or "").strip()
-    if len(clean_caption) > 76:
-        clean_caption = clean_caption[:73].rstrip() + "..."
-    d.text((W//2, 654), clean_caption, font=caption_font, fill=wine, anchor="mm")
+    d.ellipse((500, 385, 700, 585), fill=(29,25,34,255), outline=gold, width=3)
+    d.ellipse((512, 397, 688, 573), outline=(255,255,255,45), width=1)
+    d.text((600, 438), "MATCH", font=font(bold_paths, 13), fill=rose, anchor="mm")
+    d.text((600, 493), f"{int(percent)}%", font=font(serif_paths, 57), fill=ivory, anchor="mm")
+    d.text((600, 544), "COMPATIBILITY", font=font(sans_paths, 10), fill=muted, anchor="mm")
+
+    # Footer caption sits in a dedicated quiet zone.
+    clean_caption = " ".join(str(caption or "").split())
+    caption_font = font(sans_paths, 16)
+    max_width = 900
+    while clean_caption and d.textbbox((0,0), clean_caption, font=caption_font)[2] > max_width and caption_font.size > 12:
+        caption_font = font(sans_paths, caption_font.size - 1)
+    d.line((300, 817, 900, 817), fill=(207,174,122,100), width=1)
+    d.text((W//2, 847), clean_caption, font=caption_font, fill=rose, anchor="mm")
     return im.convert("RGB")
 
 async def couple(update,ctx):
@@ -2667,7 +2683,7 @@ async def couple(update,ctx):
             members.append((uid,row["display_name"] or "Member"))
     if len(members)<2:
         return await msg.reply_text(small_caps_html(
-            "💡 <b>NOT ENOUGH MEMBERS YET</b>\nI need at least two members to have chatted in this group after this feature is enabled. Let a few people send messages, then try /couple again."
+            "💡 <b>NOT ENOUGH MEMBERS YET</b>\nI need at least two members to have chatted in this group after this feature is enabled. Let a few people send messages, then try /couples again."
         ),parse_mode="HTML")
     pair=random.sample(members,2)
     pair_key=tuple(sorted((pair[0][0],pair[1][0])))
@@ -3152,7 +3168,7 @@ async def set_sam_commands(application):
         ("get", "ʀᴇᴀᴅ ᴀ sᴀᴠᴇᴅ ɴᴏᴛᴇ"),
         ("notes", "ʟɪsᴛ ɢʀᴏᴜᴘ ɴᴏᴛᴇs"),
         ("g", "ɢᴜᴇss ᴛʜᴇ ᴀᴜᴛᴏ ᴇᴠᴇɴᴛ ɴᴜᴍʙᴇʀ 100–999"),
-        ("couple", "ᴘɪᴄᴋ ᴛᴡᴏ ʀᴀɴᴅᴏᴍ ɢʀᴏᴜᴘ ᴍᴇᴍʙᴇʀs"),
+        ("couples", "ɢᴇɴᴇʀᴀᴛᴇ ᴀ ᴘʀᴇᴍɪᴜᴍ ᴍᴀᴛᴄʜ ᴄᴀʀᴅ ғᴏʀ ᴛᴡᴏ ɢʀᴏᴜᴘ ᴍᴇᴍʙᴇʀs"),
         ("help", "ʜᴇʟᴘ ᴀɴᴅ ᴛɪᴘs ғᴏʀ ᴜsɪɴɢ sᴀᴍ"),
         ("about", "ᴀʙᴏᴜᴛ sᴀᴍ"),
         ("profile", "ᴠɪᴇᴡ ʏᴏᴜʀ ᴘʀᴏғɪʟᴇ ᴀɴᴅ sᴛᴀᴛs"),
