@@ -770,7 +770,7 @@ async def install_sticker_studio(application):
         application.add_handler(CommandHandler(name, callback))
 
     additions = [
-        BotCommand("q", "Create a quote sticker from a replied message"),
+        BotCommand("q", "Create a text sticker or quote a replied message"),
         BotCommand("sticker", "Create a sticker from a replied photo"),
         BotCommand("own", "Save a replied static sticker to your pack"),
         BotCommand("pack", "View your personal sticker pack"),
