@@ -181,7 +181,7 @@ def test_exact_name_preview_variants_and_codepoint_font_audit():
         },
         "q-pink.png": {
             "text": "Quote sticker preview — /q pink",
-            "bubble_color": (239, 105, 170, 255),
+            "bubble_color": (255, 192, 203, 255),
         },
         "q-blue.png": {
             "text": "Quote sticker preview — /q blue",
@@ -321,3 +321,99 @@ def test_rendered_png_has_no_notdef_mapped_grapheme():
         )
         marked_clusters += 1
     assert marked_clusters >= 3
+
+
+
+def test_plain_latin_names_render_every_letter_with_visible_pixels():
+    """Catch clipped/missing letters in ordinary names, including the lowercase t."""
+    import io
+    from pathlib import Path
+    from PIL import Image, ImageDraw
+
+    names = ("Aditya Kumar", "Tom Test", "Hello World")
+    output_dir = Path("artifacts")
+    output_dir.mkdir(exist_ok=True)
+
+    for name in names:
+        cache = {}
+        for char in name:
+            if char.isspace():
+                continue
+            glyph = Image.new("RGBA", (96, 72), (0, 0, 0, 0))
+            renderer._draw_rich_line(
+                ImageDraw.Draw(glyph), (12, 10), char, 32,
+                (255, 255, 255, 255), cache, glyph,
+            )
+            assert glyph.getchannel("A").getbbox() is not None, (
+                f"Letter {char!r} in {name!r} produced no visible pixels"
+            )
+
+        rendered = renderer.render_quote_sticker("Hello", sender_name=name)
+        with Image.open(io.BytesIO(rendered)) as source:
+            source.load()
+            assert source.size == (512, 512)
+            png_name = "plain-name-" + name.lower().replace(" ", "-") + ".png"
+            source.convert("RGBA").save(output_dir / png_name, format="PNG", optimize=True)
+            assert source.getchannel("A").getbbox() is not None
+
+    # The exact reported regression gets its own easy-to-review preview.
+    assert (output_dir / "plain-name-aditya-kumar.png").is_file()
+
+
+def test_light_bubble_uses_dark_text_for_name_body_and_reply_preview(monkeypatch):
+    """Pink/light bubbles must keep every text layer readable."""
+    calls = []
+    original = renderer._draw_rich_line
+
+    def capture(draw, xy, text, size, fill, cache, layer, **kwargs):
+        calls.append((text, fill))
+        return original(draw, xy, text, size, fill, cache, layer, **kwargs)
+
+    monkeypatch.setattr(renderer, "_draw_rich_line", capture)
+    renderer.render_quote_sticker(
+        "Hello body",
+        sender_name="Aditya Kumar",
+        reply_preview="Parent Name: Hii",
+        bubble_color=(255, 192, 203, 255),
+    )
+    assert calls
+    assert all(fill == (24, 27, 35, 255) for _, fill in calls)
+
+
+def test_dark_bubble_keeps_primary_and_reply_preview_text_colors(monkeypatch):
+    calls = []
+    original = renderer._draw_rich_line
+
+    def capture(draw, xy, text, size, fill, cache, layer, **kwargs):
+        calls.append(fill)
+        return original(draw, xy, text, size, fill, cache, layer, **kwargs)
+
+    monkeypatch.setattr(renderer, "_draw_rich_line", capture)
+    renderer.render_quote_sticker(
+        "Hello body",
+        sender_name="Aditya Kumar",
+        reply_preview="Parent Name: Hii",
+        bubble_color=(52, 120, 246, 255),
+    )
+    assert renderer.TEXT_PRIMARY in calls
+    assert (190, 198, 211, 255) in calls
+
+
+def test_avatar_initial_skips_leading_symbols(monkeypatch):
+    observed = []
+    original = renderer.normalize_and_shape_text
+
+    def capture(value):
+        observed.append(value)
+        return original(value)
+
+    monkeypatch.setattr(renderer, "normalize_and_shape_text", capture)
+    renderer.render_quote_sticker("Hello", sender_name="—⎯ Aadi")
+    assert "A" in observed
+
+
+
+def test_sticker_studio_pink_is_standard_light_pink():
+    import sticker_studio
+
+    assert sticker_studio.COLORS["pink"] == (255, 192, 203)
