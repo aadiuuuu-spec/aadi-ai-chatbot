@@ -625,9 +625,10 @@ def test_body_normalization_preserves_spacing_line_breaks_and_punctuation():
     assert renderer.normalize_body_text(value) == value
 
 
-def test_sender_normalization_does_not_change_body_text():
-    assert renderer.normalize_and_shape_text("𝐀ᴅɪᴛʏᴀ") == "Aditya"
-    body = "𝐀ᴅɪᴛʏᴀ  #tag!!\n  next"
+def test_sender_and_body_preserve_stylized_unicode_exactly():
+    value = "𝐀ᴅɪᴛʏᴀ"
+    assert renderer.normalize_and_shape_text(value) == value
+    body = value + "  #tag!!\n  next"
     assert renderer.normalize_body_text(body) == body
 
 
@@ -847,10 +848,8 @@ def test_styled_name_with_overlays_is_readable_in_quote_renderer():
     styled = "❗️ ⎯꯭‌𝐀⃪ᴅ‌𝛊፝֟ʈʏ⃖ʌ‌ا‌ا🍁ᚚᚖᚗ"
     header = normalize_and_shape_text(styled)
     body = normalize_body_text(styled)
-    assert "A" in header and "d" in header and "i" in header
-    assert "t" in header and "y" in header
-    assert "\\uAADC" not in header
-    assert "A" in body and "d" in body and "i" in body
+    assert header == styled
+    assert body == styled
 
 
 def test_q_command_logs_update_id_for_duplicate_diagnosis(caplog):
