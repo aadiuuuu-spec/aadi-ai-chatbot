@@ -727,3 +727,70 @@ def test_missing_sticker_pack_is_created_and_reported():
     assert result["created"] is True
     assert result["count"] == 1
     assert bot.create_calls == 1
+
+
+def test_q_text_parser_supports_plain_and_colored_text():
+    plain = sticker_studio._parse_q_text_args(["Hello", "world"])
+    assert plain == (DEFAULT_COLORS, False, "Hello world")
+
+    colors, rounded, value = sticker_studio._parse_q_text_args(["pink", "Hello"])
+    assert colors == [COLORS["pink"]]
+    assert rounded is False
+    assert value == "Hello"
+
+    colors, rounded, value = sticker_studio._parse_q_text_args(["red,blue,green", "Hello"])
+    assert colors == [COLORS["red"], COLORS["blue"], COLORS["green"]]
+    assert value == "Hello"
+
+
+def test_q_text_parser_supports_rounded_variant():
+    colors, rounded, value = sticker_studio._parse_q_text_args(["r", "Hello"])
+    assert colors == DEFAULT_COLORS
+    assert rounded is True
+    assert value == "Hello"
+
+
+@pytest.mark.parametrize("args", [["p"], ["i"], ["c"], ["anon"], ["s1.5"]])
+def test_q_text_parser_rejects_quote_only_options(args):
+    with pytest.raises(ValueError, match="Reply to a message"):
+        sticker_studio._parse_q_text_args(args)
+
+
+def test_q_text_command_sends_sticker_without_reply_and_never_saves(monkeypatch):
+    captured = {}
+
+    def fake_render(value, colors=None, rounded=False):
+        captured.update(text=value, colors=colors, rounded=rounded)
+        return b"text-sticker"
+
+    async def forbidden_save(*args, **kwargs):
+        raise AssertionError("/q must never save to a personal sticker pack")
+
+    monkeypatch.setattr(sticker_studio, "render_text_sticker", fake_render)
+    monkeypatch.setattr(sticker_studio, "_save_to_personal_pack", forbidden_save)
+
+    class Message:
+        reply_to_message = None
+        async def reply_text(self, text, **kwargs):
+            self.error = text
+        async def reply_sticker(self, data, **kwargs):
+            self.sent = data
+
+    msg = Message()
+    update = SimpleNamespace(effective_message=msg, effective_user=SimpleNamespace(id=1))
+    asyncio.run(sticker_studio.q_command(update, SimpleNamespace(args=["pink", "Hello"])))
+
+    assert msg.sent == b"text-sticker"
+    assert captured == {"text": "Hello", "colors": [COLORS["pink"]], "rounded": False}
+
+
+def test_q_without_reply_or_text_shows_text_mode_usage():
+    class Message:
+        reply_to_message = None
+        async def reply_text(self, text, **kwargs):
+            self.sent_text = text
+
+    msg = Message()
+    update = SimpleNamespace(effective_message=msg, effective_user=SimpleNamespace(id=1))
+    asyncio.run(sticker_studio.q_command(update, SimpleNamespace(args=[])))
+    assert "/q Hello" in msg.sent_text
