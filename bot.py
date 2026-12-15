@@ -2596,7 +2596,7 @@ def _couple_visual_name(value, font, max_width=420):
     normalized = unicodedata.normalize("NFKC", raw)
     visible = []
     missing_signatures = set()
-    for sentinel in ("\\U0010FFFF", "\\u0378", "\\uFFFF"):
+    for sentinel in ("\U0010FFFF", "\u0378", "\uFFFF"):
         try:
             mask = font.getmask(sentinel)
             signature = (getattr(mask, "size", None), bytes(mask))
