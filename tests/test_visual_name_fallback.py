@@ -234,3 +234,40 @@ def test_exact_name_preview_variants_and_codepoint_font_audit():
         "\n".join(lines) + "\n", encoding="utf-8"
     )
     assert not missing, "Missing glyph/font coverage: " + ", ".join(missing)
+
+
+def test_combining_marks_are_checked_from_opentype_cmap():
+    import unicodedata
+    fonts = {
+        "꯭": renderer.MEETEI_MAYEK_FONT,
+        "፝": renderer.ETHIOPIC_FONT,
+        "֟": renderer.HEBREW_FONT,
+        "⃖": renderer.MATH_FONT,
+    }
+    for mark, path in fonts.items():
+        assert unicodedata.category(mark) in {"Mn", "Me"}
+        font = renderer._load_font(path, 28)
+        assert renderer._font_has_glyph(font, mark), f"{path.name} lacks U+{ord(mark):04X}"
+
+
+def test_rendered_png_has_no_notdef_mapped_grapheme():
+    """A PNG render is accepted only when every rendered name cluster maps to a real glyph."""
+    import io
+    from PIL import Image
+    rendered = renderer.render_quote_sticker(
+        "PNG notdef regression",
+        sender_name=DECORATIVE_TEST_NAME,
+    )
+    with Image.open(io.BytesIO(rendered)) as image:
+        image.load()
+        assert image.format == "WEBP"
+        assert image.size == (512, 512)
+        assert image.getbbox() is not None
+    cache = {}
+    for cluster in renderer._clusters(DECORATIVE_TEST_NAME):
+        font = renderer._script_font(cluster, 25, cache)
+        assert renderer._font_has_glyph(font, cluster), (
+            "Rendered PNG has a .notdef-risk cluster: "
+            + " ".join(f"U+{ord(ch):04X}" for ch in cluster)
+            + " font=" + str(getattr(font, "path", "<embedded>"))
+        )
