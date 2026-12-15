@@ -69,3 +69,50 @@ def test_qr_generates_quote_for_anonymous_group_admin(monkeypatch):
     )
     asyncio.run(sticker_studio.qr_command(update, SimpleNamespace(args=[])))
     assert message.sent == b"generated-sticker"
+
+
+DECORATIVE_TEST_NAME = "⎯꯭‌𝐀⃪ᴅ‌𝛊፝֟ʈʏ⃖ʌ‌ا‌ا🍁ᚚᚖᚗ"
+
+
+def test_decorative_name_required_fonts_are_bundled_and_cover_letters():
+    required = {
+        "⎯": renderer.MATH_FONT,
+        "꯭": renderer.MEETEI_MAYEK_FONT,
+        "𝐀": renderer.MATH_FONT,
+        "ᴅ": renderer.LATIN_FONT,
+        "𝛊": renderer.MATH_FONT,
+        "፝": renderer.ETHIOPIC_FONT,
+        "֟": renderer.HEBREW_FONT,
+        "ʈ": renderer.LATIN_FONT,
+        "ʏ": renderer.LATIN_FONT,
+        "ʌ": renderer.LATIN_FONT,
+        "ا": renderer.ARABIC_FONT,
+        "ᚚ": renderer.OGHAM_FONT,
+        "ᚖ": renderer.OGHAM_FONT,
+        "ᚗ": renderer.OGHAM_FONT,
+    }
+    cache = {}
+    for char, path in required.items():
+        assert path.is_file(), f"Missing bundled font: {path.name}"
+        font = renderer._script_font(char, 30, cache)
+        assert renderer._font_has_glyph(font, char), (
+            f"{path.name} did not render U+{ord(char):04X}"
+        )
+
+
+def test_decorative_name_uses_ltr_direction_when_latin_is_dominant():
+    assert renderer._display_name_uses_ltr(DECORATIVE_TEST_NAME) is True
+
+
+def test_decorative_name_with_cross_script_marks_renders_to_webp():
+    import io
+    from PIL import Image
+
+    rendered = renderer.render_quote_sticker(
+        "Unicode name regression test",
+        sender_name=DECORATIVE_TEST_NAME,
+    )
+    with Image.open(io.BytesIO(rendered)) as result:
+        assert result.format == "WEBP"
+        assert result.size == (512, 512)
+        result.load()
