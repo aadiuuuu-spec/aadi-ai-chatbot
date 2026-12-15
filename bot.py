@@ -689,7 +689,7 @@ MENU_PAGES = {
         "🧩 <b>GAMES & PUZZLES</b>\n\n"
         "/puzzle — Get a puzzle and answer in the chat.\n"
         "/tictactoe — Reply to another member to start Tic-Tac-Toe.\n"
-        "/couples — Generate a playful random pair from the group.\n"
+        "/couples — Create a match card using two active group members and their available profile photos.\n"
         "/g number — Submit a guess in the active number event.\n"
         "/truth [en|hi] — Get a conversation question.\n"
         "/dare [en|hi] — Get a safe, chat-only prompt.\n"
@@ -2546,125 +2546,137 @@ COUPLE_CAPTIONS = [
 ]
 
 def build_couple_card(first_name, second_name, first_photo, second_photo, percent, caption):
-    """Render a refined magazine-style match card with real member portraits."""
+    """Render a polished, font-safe editorial match card."""
     from PIL import Image, ImageDraw, ImageFont, ImageOps, ImageFilter
+    import unicodedata
 
     W, H = 1280, 960
-    # Warm paper, ink and restrained wine-red palette.
-    paper = (241, 236, 228)
-    ink = (35, 31, 34)
-    muted = (119, 108, 104)
-    wine = (105, 39, 57)
-    rose = (181, 111, 119)
-    line = (211, 199, 186)
+    paper = (246, 242, 235)
+    panel = (255, 252, 247)
+    ink = (43, 35, 39)
+    muted = (125, 111, 108)
+    wine = (105, 35, 55)
+    rose = (183, 119, 126)
+    blush = (235, 218, 211)
+    rule = (218, 207, 196)
+
     canvas = Image.new("RGB", (W, H), paper)
     d = ImageDraw.Draw(canvas)
 
-    serif_paths = [
-        "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf",
-        "/usr/share/fonts/truetype/liberation2/LiberationSerif-Regular.ttf",
-    ]
-    serif_bold_paths = [
-        "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf",
-        "/usr/share/fonts/truetype/liberation2/LiberationSerif-Bold.ttf",
-    ]
-    sans_paths = [
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-        "/usr/share/fonts/truetype/liberation2/LiberationSans-Regular.ttf",
-    ]
-    bold_paths = [
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
-        "/usr/share/fonts/truetype/liberation2/LiberationSans-Bold.ttf",
-    ]
+    serif = ["/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf",
+             "/usr/share/fonts/truetype/liberation2/LiberationSerif-Regular.ttf"]
+    serif_bold = ["/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf",
+                  "/usr/share/fonts/truetype/liberation2/LiberationSerif-Bold.ttf"]
+    sans = ["/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+            "/usr/share/fonts/truetype/liberation2/LiberationSans-Regular.ttf"]
+    sans_bold = ["/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+                 "/usr/share/fonts/truetype/liberation2/LiberationSans-Bold.ttf"]
 
-    def font(paths, size):
+    def get_font(paths, size):
         for path in paths:
             try:
                 return ImageFont.truetype(path, size)
             except Exception:
-                pass
+                continue
         return ImageFont.load_default()
 
-    def fit_font(draw, text, paths, size, max_width, minimum=18):
+    def fit_font(text, paths, size, width, minimum=14):
         while size > minimum:
-            candidate = font(paths, size)
-            box = draw.textbbox((0, 0), text, font=candidate)
-            if box[2] - box[0] <= max_width:
+            candidate = get_font(paths, size)
+            box = d.textbbox((0, 0), text, font=candidate)
+            if box[2] - box[0] <= width:
                 return candidate
             size -= 1
-        return font(paths, minimum)
+        return get_font(paths, minimum)
 
-    # Fine outer rules and masthead.
-    d.rounded_rectangle((25, 25, W-25, H-25), radius=20, outline=line, width=2)
-    d.text((72, 68), "S A M   /   SOCIAL CLUB", font=font(bold_paths, 15), fill=wine)
-    d.text((W-72, 68), "THE MATCH EDITION     Nº 01", font=font(sans_paths, 13), fill=muted, anchor="ra")
-    d.line((72, 101, W-72, 101), fill=line, width=2)
+    def safe_name(value, fallback):
+        raw = str(value or "").strip()
+        # Decorative Unicode alphabets often have no glyph in server fonts.
+        # NFKD turns mathematical/styled Latin letters back into readable text.
+        normalized = unicodedata.normalize("NFKD", raw)
+        plain = normalized.encode("ascii", "ignore").decode("ascii")
+        plain = " ".join("".join(ch if ch.isalnum() or ch in " ._-'()" else " " for ch in plain).split())
+        return plain[:42] or fallback
 
-    d.text((W//2, 159), "THE PAIRING", font=font(serif_paths, 66), fill=ink, anchor="mm")
-    d.text((W//2, 213), "TWO MEMBERS  /  ONE UNEXPECTED MATCH", font=font(bold_paths, 13), fill=muted, anchor="mm")
-    d.line((500, 246, 780, 246), fill=rose, width=2)
-
-    names = [str(first_name or "Member").strip(), str(second_name or "Member").strip()]
+    names = [safe_name(first_name, "MEMBER 01"), safe_name(second_name, "MEMBER 02")]
     photos = [first_photo, second_photo]
-    card_boxes = [(82, 286, 548, 733), (732, 286, 1198, 733)]
-    photo_boxes = [(101, 305, 529, 650), (751, 305, 1179, 650)]
+
+    # Editorial frame and masthead.
+    d.rounded_rectangle((26, 25, W-26, H-25), radius=22, outline=rule, width=2)
+    d.text((70, 65), "S A M   /   SOCIAL CLUB", font=get_font(sans_bold, 14), fill=wine)
+    d.text((W-70, 65), "THE MATCH EDITION     NO. 01", font=get_font(sans, 12), fill=muted, anchor="ra")
+    d.line((70, 96, W-70, 96), fill=rule, width=2)
+
+    d.text((W//2, 151), "The Pairing", font=get_font(serif, 62), fill=ink, anchor="mm")
+    d.text((W//2, 207), "TWO MEMBERS. ONE UNEXPECTED MATCH.", font=get_font(sans_bold, 13), fill=muted, anchor="mm")
+    d.line((500, 235, 780, 235), fill=rose, width=3)
+
+    card_boxes = [(72, 274, 570, 724), (710, 274, 1208, 724)]
+    photo_boxes = [(94, 296, 548, 630), (732, 296, 1186, 630)]
 
     for idx, (name, raw, box, photo_box) in enumerate(zip(names, photos, card_boxes, photo_boxes)):
         x0, y0, x1, y1 = box
-        # Subtle offset shadow, clean white mat and fine border.
         shadow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
         sd = ImageDraw.Draw(shadow)
-        sd.rounded_rectangle((x0+5, y0+9, x1+5, y1+9), radius=18, fill=(45, 35, 37, 42))
-        canvas = Image.alpha_composite(canvas.convert("RGBA"), shadow.filter(ImageFilter.GaussianBlur(12)))
+        sd.rounded_rectangle((x0+4, y0+8, x1+4, y1+8), radius=22, fill=(42, 28, 32, 36))
+        canvas = Image.alpha_composite(canvas.convert("RGBA"), shadow.filter(ImageFilter.GaussianBlur(13)))
         d = ImageDraw.Draw(canvas)
-        d.rounded_rectangle(box, radius=18, fill=(250, 247, 241, 255), outline=(215, 204, 192, 255), width=2)
+        d.rounded_rectangle(box, radius=22, fill=panel+(255,), outline=rule+(255,), width=2)
 
         px0, py0, px1, py1 = photo_box
-        target_size = (px1-px0, py1-py0)
+        target = (px1-px0, py1-py0)
         avatar = None
         if raw:
             try:
                 avatar = Image.open(io.BytesIO(raw)).convert("RGB")
-                avatar = ImageOps.fit(avatar, target_size, method=Image.Resampling.LANCZOS, centering=(0.5, 0.38))
+                avatar = ImageOps.fit(avatar, target, method=Image.Resampling.LANCZOS, centering=(0.5, 0.38))
             except Exception:
                 avatar = None
-        if avatar is None:
-            # Neutral monogram tile; never fabricate a face when a photo is unavailable.
-            avatar = Image.new("RGB", target_size, (224, 214, 207) if idx == 0 else (218, 207, 204))
-            ad = ImageDraw.Draw(avatar)
-            initial = (name[:1] or "?").upper()
-            ad.ellipse((target_size[0]//2-74, 55, target_size[0]//2+74, 203), fill=(174, 137, 132))
-            ad.rounded_rectangle((target_size[0]//2-135, 184, target_size[0]//2+135, target_size[1]+95), radius=110, fill=(113, 76, 85))
-            ad.text((target_size[0]//2, target_size[1]-48), initial, font=font(serif_bold_paths, 32), fill=(255, 248, 240), anchor="mm")
 
-        mask = Image.new("L", target_size, 0)
-        ImageDraw.Draw(mask).rounded_rectangle((0, 0, target_size[0]-1, target_size[1]-1), radius=10, fill=255)
+        if avatar is None:
+            # Designed monogram fallback, not a fake portrait.
+            base = (232, 219, 211) if idx == 0 else (226, 214, 211)
+            avatar = Image.new("RGB", target, base)
+            ad = ImageDraw.Draw(avatar)
+            ad.ellipse((target[0]//2-92, 48, target[0]//2+92, 232), fill=(196, 157, 151))
+            ad.ellipse((target[0]//2-76, 64, target[0]//2+76, 216), outline=(250, 240, 231), width=3)
+            initial = name[0].upper() if name else "?"
+            ad.text((target[0]//2, 140), initial, font=get_font(serif_bold, 88), fill=(255, 249, 242), anchor="mm")
+            ad.line((target[0]//2-65, 263, target[0]//2+65, 263), fill=(177, 132, 132), width=2)
+            ad.text((target[0]//2, 293), "PHOTO NOT AVAILABLE", font=get_font(sans_bold, 11), fill=(117, 91, 91), anchor="mm")
+
+        mask = Image.new("L", target, 0)
+        ImageDraw.Draw(mask).rounded_rectangle((0, 0, target[0]-1, target[1]-1), radius=13, fill=255)
         canvas.paste(avatar, (px0, py0), mask)
         d = ImageDraw.Draw(canvas)
-        d.text(((x0+x1)//2, 682), name, font=fit_font(d, name, serif_paths, 39, x1-x0-54, 19), fill=ink, anchor="mm")
-        d.text(((x0+x1)//2, 711), "GROUP MEMBER  ·  0" + str(idx+1), font=font(bold_paths, 10), fill=muted, anchor="mm")
 
-    # Center connector: compact, legible and not laid over either portrait.
+        d.text(((x0+x1)//2, 669), name, font=fit_font(name, serif, 34, x1-x0-50, 16), fill=ink, anchor="mm")
+        d.line((x0+155, 697, x1-155, 697), fill=rule, width=1)
+        d.text(((x0+x1)//2, 709), "MEMBER 0" + str(idx+1), font=get_font(sans_bold, 10), fill=muted, anchor="mm")
+
+    # Center link is drawn with vector strokes to avoid unsupported glyphs.
     d = ImageDraw.Draw(canvas)
-    d.ellipse((592, 445, 688, 541), fill=paper, outline=wine, width=3)
-    d.text((640, 492), "×", font=font(serif_paths, 52), fill=wine, anchor="mm")
-    d.line((548, 493, 590, 493), fill=rose, width=2)
-    d.line((690, 493, 732, 493), fill=rose, width=2)
+    d.line((570, 464, 615, 464), fill=rose, width=3)
+    d.line((665, 464, 710, 464), fill=rose, width=3)
+    d.ellipse((614, 413, 666, 465), fill=paper, outline=wine, width=3)
+    d.line((630, 439, 650, 439), fill=wine, width=3)
+    d.line((640, 429, 640, 449), fill=wine, width=3)
 
-    # Score panel with clear hierarchy.
-    d.rounded_rectangle((82, 772, 1198, 904), radius=16, fill=wine)
-    d.text((122, 805), "COMPATIBILITY INDEX", font=font(bold_paths, 12), fill=(236, 210, 204))
-    d.text((122, 850), f"{int(percent)}%", font=font(serif_paths, 47), fill=(255, 246, 237), anchor="lm")
-    bar_x0, bar_y, bar_x1 = 390, 850, 1090
-    d.rounded_rectangle((bar_x0, bar_y-6, bar_x1, bar_y+6), radius=6, fill=(151, 91, 101))
-    fill_end = bar_x0 + int((bar_x1-bar_x0) * max(0, min(100, int(percent))) / 100)
-    if fill_end > bar_x0:
-        d.rounded_rectangle((bar_x0, bar_y-6, fill_end, bar_y+6), radius=6, fill=(245, 218, 194))
-    d.text((1090, 823), "JUST FOR FUN", font=font(bold_paths, 10), fill=(236, 210, 204), anchor="ra")
-    clean_caption = " ".join(str(caption or "").split())
-    caption_font = fit_font(d, clean_caption, sans_paths, 15, 700, 11)
-    d.text((1090, 875), clean_caption, font=caption_font, fill=(255, 235, 224), anchor="ra")
-    d.text((W//2, 932), "SAM  •  GROUP CONNECTIONS", font=font(bold_paths, 10), fill=muted, anchor="mm")
+    # Score panel: large score, readable progress and a short caption.
+    d.rounded_rectangle((72, 758, 1208, 906), radius=20, fill=wine)
+    d.text((112, 793), "COMPATIBILITY", font=get_font(sans_bold, 12), fill=(244, 220, 211))
+    d.text((112, 852), f"{max(0, min(100, int(percent)))}%", font=get_font(serif, 49), fill=(255, 247, 238), anchor="lm")
+
+    bx0, by, bx1 = 365, 850, 1110
+    d.rounded_rectangle((bx0, by-7, bx1, by+7), radius=7, fill=(153, 91, 105))
+    filled = bx0 + int((bx1-bx0) * max(0, min(100, int(percent))) / 100)
+    if filled > bx0:
+        d.rounded_rectangle((bx0, by-7, filled, by+7), radius=7, fill=(248, 221, 199))
+    d.text((1110, 802), "JUST FOR FUN", font=get_font(sans_bold, 10), fill=(244, 220, 211), anchor="ra")
+    clean_caption = safe_name(" ".join(str(caption or "").split()), "A SURPRISING PAIR")
+    d.text((1110, 884), clean_caption, font=fit_font(clean_caption, sans, 14, 700, 10), fill=(255, 239, 228), anchor="ra")
+
+    d.text((W//2, 932), "SAM  /  GROUP CONNECTIONS", font=get_font(sans_bold, 10), fill=muted, anchor="mm")
     return canvas.convert("RGB")
 
 async def couple(update,ctx):
@@ -3195,7 +3207,7 @@ async def set_sam_commands(application):
         ("protect", "ᴜsᴇ ᴘʀᴏᴛᴇᴄᴛɪᴏɴ ɪɴ ᴛʜᴇ ɢᴀᴍᴇ"),
         ("top", "sᴇᴇ ᴛᴏᴘ ᴘʟᴀʏᴇʀs"),
         ("puzzle", "ᴘʟᴀʏ ᴀ ᴘᴜᴢᴢʟᴇ"),
-        ("tictactoe", "ᴘʟᴀʏ ᴛɪᴄ-ᴛᴀᴄ-ᴛᴏᴇ"),
+        ("tictactoe", "ᴘʟᴀʏ ᴛɪᴄ-ᴛᴀᴄ-ᴛᴏᴇ"), ("couples", "ɢᴇɴᴇʀᴀᴛᴇ ᴀ ɢʀᴏᴜᴘ ᴍᴀᴛᴄʜ ᴄᴀʀᴅ"),
         ("waifu", "ɪᴅᴇɴᴛɪғʏ ᴀ ғɪᴄᴛɪᴏɴᴀʟ ᴄʜᴀʀᴀᴄᴛᴇʀ ғʀᴏᴍ ᴀɴ ɪᴍᴀɢᴇ"),
         ("url", "ᴜᴘʟᴏᴀᴅ ᴀ ʀᴇᴘʟɪᴇᴅ ɪᴍᴀɢᴇ ᴀɴᴅ ɢᴇᴛ ɪᴛs ᴅɪʀᴇᴄᴛ ᴜʀʟ"),
         ("addf", "ᴀᴅᴅ ᴀ ғʀɪᴇɴᴅ ᴡɪᴛʜ ᴀ ᴛᴀɢ"),
@@ -3295,7 +3307,7 @@ def build_application():
     if not TOKEN: raise RuntimeError("BOT_TOKEN missing. Set it in Vercel environment variables.")
     init(); app=Application.builder().token(TOKEN).defaults(Defaults(parse_mode=ParseMode.HTML)).post_init(set_sam_commands).build()
     commands={
-        "start":start,"g":number_guess,"help":help_cmd,"stickerhelp":sticker_help,"about":about,"profile":profile,"bal":bal,"couples":couple,"couple":couple,"myid":myid,"groupinfo":groupinfo,"afk":afk,"back":back,
+        "start":start,"menu":start,"g":number_guess,"help":help_cmd,"stickerhelp":sticker_help,"about":about,"profile":profile,"bal":bal,"couples":couple,"couple":couple,"myid":myid,"groupinfo":groupinfo,"afk":afk,"back":back,
         "level":level_cmd,"xp":level_cmd,"rank":rank_cmd,"streak":streak_cmd,
         "leaderboard":leaderboard,"daily":daily,"work":work,"give":give,"rob":rob,
         "kill":kill,"revive":revive,"protect":protect,"top":top,"puzzle":puzzle,
