@@ -231,6 +231,6 @@ def test_exact_name_preview_variants_and_codepoint_font_audit():
         if (font_name == "MISSING" or font_name.startswith("MISSING ")) and category != "Cf":
             missing.append(cp)
     (output_dir / "codepoint-font-audit.txt").write_text(
-        "\\n".join(lines) + "\\n", encoding="utf-8"
+        "\n".join(lines) + "\n", encoding="utf-8"
     )
     assert not missing, "Missing glyph/font coverage: " + ", ".join(missing)
