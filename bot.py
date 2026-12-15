@@ -2758,7 +2758,7 @@ def build_couple_card(first_name, second_name, first_photo, second_photo, percen
             initial = "".join(initials).upper() or "M"
             ad.text((cx, cy), initial, font=get_font(serif_bold, 82), fill=(255, 250, 246), anchor="mm")
             ad.line((cx-72, 274, cx+72, 274), fill=(255, 242, 236), width=2)
-            ad.text((cx, 302), "PROFILE PHOTO PRIVATE", font=get_font(sans_bold, 11), fill=(255, 248, 244), anchor="mm")
+            ad.text((cx, 302), "PHOTO UNAVAILABLE", font=get_font(sans_bold, 11), fill=(255, 248, 244), anchor="mm")
 
         mask = Image.new("L", target, 0)
         ImageDraw.Draw(mask).rounded_rectangle((0, 0, target[0]-1, target[1]-1), radius=13, fill=255)
