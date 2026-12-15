@@ -502,8 +502,7 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
     body_height = len(body_lines) * body_line_height
     content_height = header_height + gap + preview_height + 18 + body_height + 20
     card_height = max(142, min(448, content_height))
-    left = max(64, (512-card_width)//2)
-    card_width = min(card_width, 512-left-16)
+    left = max(32, (512-card_width)//2)
     top = (512-card_height)//2
     box = (left, top, left+card_width, top+card_height)
 
