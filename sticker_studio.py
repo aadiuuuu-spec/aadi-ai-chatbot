@@ -18,7 +18,7 @@ from ui.render import render_quote_sticker as render_quote_card, render_quote_st
 log = logging.getLogger("sam.stickers")
 
 COLORS = {
-    "red": (231, 76, 60), "blue": (52, 120, 246), "green": (46, 180, 110),
+    "red": (231, 76, 60), "blue": (91, 145, 205), "green": (46, 180, 110),
     "pink": (239, 105, 170), "purple": (142, 91, 210), "black": (24, 27, 35),
     "white": (245, 247, 250), "yellow": (255, 205, 65), "orange": (245, 145, 55),
     "cyan": (60, 190, 210), "grey": (110, 120, 135), "gray": (110, 120, 135),
