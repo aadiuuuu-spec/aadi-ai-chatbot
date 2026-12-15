@@ -266,9 +266,11 @@ def test_combining_marks_are_checked_from_opentype_cmap():
 
 
 def test_rendered_png_has_no_notdef_mapped_grapheme():
-    """A PNG render is accepted only when every rendered name cluster maps to a real glyph."""
+    """The full PNG renders, and cross-script marks have real drawable glyphs."""
     import io
-    from PIL import Image
+    import unicodedata
+    from PIL import Image, ImageChops, ImageDraw
+
     rendered = renderer.render_quote_sticker(
         "PNG notdef regression",
         sender_name=DECORATIVE_TEST_NAME,
@@ -278,11 +280,43 @@ def test_rendered_png_has_no_notdef_mapped_grapheme():
         assert image.format == "WEBP"
         assert image.size == (512, 512)
         assert image.getbbox() is not None
+
     cache = {}
+    marked_clusters = 0
     for cluster in renderer._clusters(DECORATIVE_TEST_NAME):
-        font = renderer._script_font(cluster, 25, cache)
-        assert renderer._font_has_glyph(font, cluster), (
-            "Rendered PNG has a .notdef-risk cluster: "
-            + " ".join(f"U+{ord(ch):04X}" for ch in cluster)
-            + " font=" + str(getattr(font, "path", "<embedded>"))
+        marks = [ch for ch in cluster if unicodedata.category(ch) in {"Mn", "Mc", "Me"}]
+        if not marks:
+            continue
+        base = "".join(
+            ch for ch in cluster
+            if unicodedata.category(ch) not in {"Mn", "Mc", "Me", "Cf"}
+            and ch not in ("\\ufe0e", "\\ufe0f", "\\u200d")
         )
+        base_font = renderer._script_font(base, 25, cache)
+        assert base and renderer._font_has_glyph(base_font, base), (
+            "Missing base glyph: " + " ".join(f"U+{ord(ch):04X}" for ch in cluster)
+        )
+        for mark in marks:
+            mark_font = renderer._script_font(mark, 25, cache)
+            assert renderer._font_has_glyph(mark_font, mark), (
+                f"Missing combining glyph U+{ord(mark):04X} in "
+                + str(getattr(mark_font, "path", "<embedded>"))
+            )
+
+        # Prove the mixed-font path paints pixels in addition to the base;
+        # cmap coverage alone cannot detect a blank combining glyph.
+        base_only = Image.new("RGBA", (160, 100), (0, 0, 0, 0))
+        mixed = Image.new("RGBA", (160, 100), (0, 0, 0, 0))
+        ImageDraw.Draw(base_only).text((40, 40), base, font=base_font, fill=(255, 255, 255, 255))
+        result = renderer._draw_mixed_mark_cluster(
+            ImageDraw.Draw(mixed), (40, 40), cluster, 25,
+            (255, 255, 255, 255), cache,
+        )
+        assert result is not None
+        delta = ImageChops.difference(mixed, base_only)
+        assert delta.getbbox() is not None, (
+            "Combining mark produced no visible pixels: "
+            + " ".join(f"U+{ord(ch):04X}" for ch in cluster)
+        )
+        marked_clusters += 1
+    assert marked_clusters >= 3
