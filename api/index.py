@@ -93,13 +93,17 @@ async def telegram_webhook(
         if not isinstance(payload, dict) or not isinstance(payload.get("update_id"), int):
             raise HTTPException(status_code=400, detail="Invalid Telegram update payload")
 
+        # Initialize the application first. build_application() runs init(),
+        # which creates/migrates the shared database tables used by the dedupe claim.
+        # Claiming before this step causes UndefinedTable on a fresh/migrated DB.
+        tg_app = await get_telegram_app()
+
         # Telegram may retry webhook deliveries; claim the update ID in the shared
         # database before dispatch so retries and parallel Vercel instances cannot
         # execute the same command twice.
         if not claim_telegram_update(payload["update_id"]):
             return {"ok": True, "duplicate": True}
 
-        tg_app = await get_telegram_app()
         update = Update.de_json(payload, tg_app.bot)
         remember_active_group(update.effective_chat)
         async with update_semaphore:
