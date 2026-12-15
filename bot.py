@@ -2139,8 +2139,14 @@ async def member_left(update, ctx):
             f"{html.escape((custom_welcome or 'Glad to have you here!') if joined else 'Thanks for being part of the group!')}"
         )
         await ctx.bot.send_photo(chat_id=chat.id,photo=output,caption=welcome_caption,parse_mode="HTML")
-    except Exception:
-        log.exception("Could not render member join/leave card")
+    except Exception as exc:
+        # Telegram can emit a stale membership update after the group has
+        # disappeared or the bot has lost access. Retrying a second image
+        # cannot recover that chat and only creates duplicate error noise.
+        if isinstance(exc, BadRequest) and "chat not found" in str(exc).lower():
+            log.info("Skipping member event card because group %s is unavailable", chat.id)
+            return
+        log.exception("Could not render or send member join/leave card")
         # Try a safe designed card instead of degrading to unformatted text.
         try:
             from PIL import Image, ImageDraw
