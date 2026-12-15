@@ -485,3 +485,23 @@ def test_safe_group_tools_does_not_retry_ambiguous_network_failure(monkeypatch):
     asyncio.run(bot.safe_group_tools(update, SimpleNamespace(args=[])))
 
     assert msg.sent == []
+
+
+
+def test_couple_visual_name_removes_unsupported_glyphs_and_fits_card():
+    from PIL import ImageFont
+    font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 24)
+    fancy = "⎯꯭‌𝐀⃪ᴅ‌𝛊፝֟ʈʏ⃖ʌ‌ا‌ا🍁ᚚᚖᚗ"
+    visual = bot._couple_visual_name(fancy, font, max_width=360)
+    assert visual
+    assert "□" not in visual
+    assert font.getlength(visual) <= 360
+    assert visual != fancy
+
+
+def test_couples_card_renders_missing_photos_and_decorative_names():
+    fancy_one = "⎯꯭‌𝐀⃪ᴅ‌𝛊፝֟ʈʏ⃖ʌ‌ا‌ا🍁ᚚᚖᚗ"
+    fancy_two = "ꜱ ᴀ ᴍ ꪜ"
+    card = bot.build_couple_card(fancy_one, fancy_two, None, None, 89, "A surprising pair")
+    assert card.size == (1280, 960)
+    assert card.mode == "RGB"
