@@ -1044,4 +1044,9 @@ def test_rich_body_wraps_overlong_word_after_flushing_previous_word(monkeypatch)
     assert renderer._wrap_rich("ok abcdef", 20, 30, {}) == [
         "ok", "abc", "def",
     ]
-
+@pytest.mark.parametrize("name", [
+    "Aditya Kumar", "Tom Test", "Hello World", "tt", "Taratata",
+])
+def test_sender_name_normalization_preserves_literal_t(name):
+    assert renderer.normalize_and_shape_text(name) == name
+\n
