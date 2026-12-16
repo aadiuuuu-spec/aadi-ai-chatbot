@@ -69,6 +69,16 @@ def test_text_sticker_is_valid_512_webp():
     assert image.mode in {"RGBA", "RGB"}
 
 
+def test_quote_sender_accent_has_contrast_for_dark_and_light_bubbles():
+    assert renderer._quote_sender_text_color(bubble_color=(25, 28, 36, 255)) == (112, 207, 190, 255)
+    assert renderer._quote_sender_text_color(bubble_color=(255, 192, 203, 255)) == (43, 112, 79, 255)
+
+
+def test_theme_pink_matches_sticker_studio_pink():
+    from ui.theme import SOLID_COLORS
+    assert SOLID_COLORS["pink"] == (*COLORS["pink"], 255)
+
+
 def test_quote_sticker_uses_initials_fallback_without_avatar():
     image = open_webp(render_quote_sticker("Hello from a group member", "Sam"))
     assert image.mode == "RGBA"
