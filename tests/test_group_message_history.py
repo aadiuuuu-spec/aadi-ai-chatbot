@@ -1,5 +1,6 @@
 from types import SimpleNamespace
 
+import asyncio
 import bot
 
 
@@ -43,7 +44,7 @@ def test_remember_group_message_persists_reply_context(monkeypatch):
     chat = SimpleNamespace(id=-100123, type="supergroup")
     update = SimpleNamespace(effective_message=message, effective_chat=chat)
 
-    bot.remember_group_message(update, None)
+    asyncio.run(bot.remember_group_message(update, None))
 
     sql, params = db.calls[0]
     assert "INSERT INTO group_messages" in sql
