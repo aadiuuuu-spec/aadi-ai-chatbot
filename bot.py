@@ -1,4 +1,4 @@
-import asyncio, base64, html, io, logging, os, random, re, sqlite3, time, unicodedata
+import asyncio, base64, html, inspect, io, logging, os, random, re, sqlite3, time, unicodedata
 from contextvars import ContextVar
 
 SMALL_CAPS_MAP = str.maketrans({
@@ -529,7 +529,8 @@ def install_command_mention_middleware(application):
             async def command_with_actor(update, context, _callback=callback):
                 token = _COMMAND_ACTOR.set(getattr(update, "effective_user", None))
                 try:
-                    return await _callback(update, context)
+                    result = _callback(update, context)
+                    return await result if inspect.isawaitable(result) else result
                 finally:
                     _COMMAND_ACTOR.reset(token)
             command_with_actor._sam_command_mention_wrapped = True
@@ -616,6 +617,13 @@ async def resolve_moderation_target(update, ctx, args):
 
     return None, "The target could not be resolved. Reply to the member's message or provide a valid target."
 
+def forget_group_user(chat_id, user_id):
+    """Remove a departed member from every cached group-member lookup."""
+    with conn() as c:
+        c.execute("DELETE FROM group_members WHERE chat_id=? AND user_id=?", (chat_id, user_id))
+        c.execute("DELETE FROM group_usernames WHERE chat_id=? AND user_id=?", (chat_id, user_id))
+
+
 async def remember_group_user(update, ctx):
     msg=update.effective_message
     user_obj=update.effective_user
@@ -629,6 +637,7 @@ async def remember_group_user(update, ctx):
                 VALUES(?,?,?,?) ON CONFLICT(chat_id,user_id) DO UPDATE SET
                 display_name=excluded.display_name,username=excluded.username""",
                 (chat.id,user_obj.id,user_obj.first_name or "Member",username))
+            c.execute("DELETE FROM group_usernames WHERE chat_id=? AND user_id=?", (chat.id,user_obj.id))
             if username:
                 c.execute("""INSERT INTO group_usernames(chat_id,username,user_id,display_name)
                     VALUES(?,?,?,?) ON CONFLICT(chat_id,username) DO UPDATE SET
@@ -2294,8 +2303,30 @@ async def member_left(update, ctx):
     member=change.new_chat_member.user
     chat=update.effective_chat
     joined=old_status in ("left","kicked") and new_status in ("member","administrator","creator")
-    left=new_status=="left" and old_status not in ("left","kicked")
+    left=new_status in ("left","kicked") and old_status not in ("left","kicked")
     if not joined and not left: return
+    if left:
+        try:
+            forget_group_user(chat.id, member.id)
+            log.info("Removed departed group member from cache chat_id=%s user_id=%s", chat.id, member.id)
+        except Exception:
+            log.exception("Could not remove departed member from group cache")
+    else:
+        # Join events are authoritative: make the user eligible immediately.
+        try:
+            username=(member.username or "").lower() or None
+            with conn() as c:
+                c.execute("""INSERT INTO group_members(chat_id,user_id,display_name,username)
+                    VALUES(?,?,?,?) ON CONFLICT(chat_id,user_id) DO UPDATE SET
+                    display_name=excluded.display_name,username=excluded.username""",
+                    (chat.id,member.id,member.first_name or "Member",username))
+                if username:
+                    c.execute("""INSERT INTO group_usernames(chat_id,username,user_id,display_name)
+                        VALUES(?,?,?,?) ON CONFLICT(chat_id,username) DO UPDATE SET
+                        user_id=excluded.user_id,display_name=excluded.display_name""",
+                        (chat.id,username,member.id,member.first_name or "Member"))
+        except Exception:
+            log.exception("Could not cache newly joined group member")
     custom_welcome=group_state(chat.id,"welcome") if joined else None
     avatar_bytes=None
     try:
@@ -2917,12 +2948,40 @@ async def couple(update,ctx):
                 (chat.id,actor.id,actor.first_name or "Member",(actor.username or "").lower() or None))
     with conn() as c:
         rows=c.execute("""SELECT user_id,display_name FROM group_members
-            WHERE chat_id=? AND user_id<>? ORDER BY display_name""",(chat.id,ctx.bot.id)).fetchall()
+            WHERE chat_id=? AND user_id<>? ORDER BY display_name""",
+            (chat.id,ctx.bot.id)).fetchall()
     members=[]
     for row in rows:
         uid=int(row["user_id"])
-        if all(existing[0]!=uid for existing in members):
+        if any(existing[0]==uid for existing in members):
+            continue
+        # Old cache rows predate leave tracking. Verify current membership before
+        # allowing a user into a match; never guess from a stale database row.
+        try:
+            current=await ctx.bot.get_chat_member(chat.id,uid)
+            status=getattr(current,"status",None)
+            active=status in ("member","administrator","creator") or (
+                status=="restricted" and bool(getattr(current,"is_member",False))
+            )
+        except BadRequest as exc:
+            if "user not found" in str(exc).lower() or "participant_id_invalid" in str(exc).lower():
+                try:
+                    forget_group_user(chat.id,uid)
+                except Exception:
+                    log.exception("Could not purge invalid cached couple member user_id=%s",uid)
+            else:
+                log.warning("Could not verify couple member %s; excluding from this match: %s",uid,exc)
+            continue
+        except Exception:
+            log.exception("Could not verify couple member %s; excluding from this match",uid)
+            continue
+        if active:
             members.append((uid,row["display_name"] or "Member"))
+        else:
+            try:
+                forget_group_user(chat.id,uid)
+            except Exception:
+                log.exception("Could not purge departed couple member user_id=%s",uid)
     if len(members)<2:
         return await msg.reply_text(small_caps_html(
             "💡 <b>NOT ENOUGH MEMBERS YET</b>\nI need at least two members to have chatted in this group after this feature is enabled. Let a few people send messages, then try /couples again."
@@ -3587,7 +3646,9 @@ def build_application():
         app.add_handler(CommandHandler(name, safe_group_tools))
     app.add_handler(MessageHandler(filters.ChatType.GROUPS & filters.TEXT & filters.Regex(re.compile(r"^\.d(?:@\w+)?$",re.I)),safe_delete_shortcut),group=-1)
     app.add_handler(MessageHandler(filters.ChatType.GROUPS,remember_group_message),group=-2)
-    app.add_handler(MessageHandler(filters.ChatType.GROUPS & filters.TEXT & ~filters.COMMAND,remember_group_user),group=-1)
+    # Track members from every group message type, not just ordinary text.
+    # This includes commands, photos, stickers, and other supported message updates.
+    app.add_handler(MessageHandler(filters.ChatType.GROUPS,remember_group_user),group=-1)
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND,group_text_tools),group=1)
     for name in ACTIONS:
         app.add_handler(CommandHandler(name,action))

@@ -13,6 +13,7 @@ from bot import (
     claim_telegram_update,
     claim_telegram_message,
     remember_active_group,
+    install_command_mention_middleware,
     set_sam_commands,
 )
 from sticker_studio import install_sticker_studio
@@ -44,6 +45,10 @@ async def get_telegram_app():
         try:
             await candidate.initialize()
             await install_sticker_studio(candidate)
+            # The webhook runtime does not execute Application.post_init; install
+            # the command callback/mention middleware explicitly after all handlers
+            # (including Sticker Studio) have been registered.
+            install_command_mention_middleware(candidate)
 
             # Command-menu synchronization is non-critical. A temporary Telegram
             # API failure here must not prevent an initialized bot from handling updates.

@@ -54,3 +54,53 @@ def test_mention_id_escapes_names_and_links_to_the_user():
     assert bot.mention_id(123, "Toy & Spirit") == (
         '<a href="tg://user?id=123">Toy &amp; Spirit</a>'
     )
+
+
+
+def test_command_middleware_supports_synchronous_callbacks():
+    class SyncBot:
+        async def send_message(self, *args, **kwargs):
+            return kwargs
+
+        async def send_photo(self, *args, **kwargs):
+            return kwargs
+
+    called = []
+    def sync_callback(update, context):
+        called.append(update.effective_user.id)
+        return None
+
+    handler = CommandHandler("syncsample", sync_callback)
+    fake_bot = SyncBot()
+    application = SimpleNamespace(bot=fake_bot, handlers={0: [handler]})
+    bot.install_command_mention_middleware(application)
+
+    actor = SimpleNamespace(id=777, first_name="Sync User")
+    update = SimpleNamespace(effective_user=actor)
+    context = SimpleNamespace(bot=fake_bot)
+
+    assert asyncio.run(handler.callback(update, context)) is None
+    assert called == [777]
+    assert bot._COMMAND_ACTOR.get() is None
+
+
+def test_forget_group_user_removes_member_and_username_cache(monkeypatch):
+    statements = []
+
+    class FakeConnection:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def execute(self, sql, params):
+            statements.append((sql, params))
+
+    monkeypatch.setattr(bot, "conn", lambda: FakeConnection())
+    bot.forget_group_user(-100123, 456)
+
+    assert statements == [
+        ("DELETE FROM group_members WHERE chat_id=? AND user_id=?", (-100123, 456)),
+        ("DELETE FROM group_usernames WHERE chat_id=? AND user_id=?", (-100123, 456)),
+    ]
