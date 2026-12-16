@@ -476,3 +476,37 @@ def test_quote_luminance_accepts_rgb_and_rgba():
     assert renderer._color_luminance((255, 192, 203)) > 160
     assert renderer._color_luminance((255, 192, 203, 255)) > 160
     assert renderer._color_luminance((52, 120, 246)) < 160
+
+@pytest.mark.parametrize("color_name", ["pink", "white", "yellow", "black", "blue"])
+def test_avatar_bounding_box_is_outside_bubble_for_every_quote_color(color_name):
+    """Avatar and bubble boxes have an 8px gap, aligned bottoms and safe margins."""
+    bubble_color = {
+        "pink": (255, 192, 203, 255),
+        "white": (255, 255, 255, 255),
+        "yellow": (255, 204, 51, 255),
+        "black": (24, 27, 35, 255),
+        "blue": (52, 120, 246, 255),
+    }[color_name]
+    bubble_box, avatar_box = renderer._quote_card_geometry(426, 220)
+
+    assert avatar_box[2] <= bubble_box[0]
+    assert bubble_box[0] - avatar_box[2] >= 8
+    assert avatar_box[3] == bubble_box[3]
+    assert avatar_box[0] >= 12
+    assert bubble_box[2] <= 500
+
+    # Both /q r and plain /q share render_quote_sticker's avatar placement.
+    from PIL import Image
+    import io
+    reply = renderer.render_quote_sticker(
+        "Reply quote", sender_name="Sam", reply_preview="Parent: Original",
+        bubble_color=bubble_color,
+    )
+    plain = renderer.render_text_sticker(
+        "Plain quote", colors=[bubble_color[:3]], sender_name="Sam",
+    )
+    for payload in (reply, plain):
+        with Image.open(io.BytesIO(payload)) as rendered:
+            assert rendered.size == (512, 512)
+            rendered.load()
+
