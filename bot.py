@@ -485,30 +485,32 @@ def _prefix_command_actor(text, actor):
 
 def install_command_mention_middleware(application):
     """Add a clickable invoker mention to every text/photo response sent by commands."""
-    bot = application.bot
-    if getattr(bot, "_sam_command_mentions_installed", False):
+    bot_type = type(application.bot)
+    if getattr(bot_type, "_sam_command_mentions_installed", False):
         return
 
-    original_send_message = bot.send_message
-    async def send_message_with_actor(*args, **kwargs):
+    original_send_message = bot_type.send_message
+    async def send_message_with_actor(self, *args, **kwargs):
         actor = _COMMAND_ACTOR.get()
         if actor is not None:
             if "text" in kwargs:
                 kwargs["text"] = _prefix_command_actor(kwargs["text"], actor)
             elif len(args) > 1:
                 args = (args[0], _prefix_command_actor(args[1], actor), *args[2:])
-        return await original_send_message(*args, **kwargs)
+        return await original_send_message(self, *args, **kwargs)
 
-    original_send_photo = bot.send_photo
-    async def send_photo_with_actor(*args, **kwargs):
+    original_send_photo = bot_type.send_photo
+    async def send_photo_with_actor(self, *args, **kwargs):
         actor = _COMMAND_ACTOR.get()
         if actor is not None and kwargs.get("caption") is not None:
             kwargs["caption"] = _prefix_command_actor(kwargs["caption"], actor)
-        return await original_send_photo(*args, **kwargs)
+        return await original_send_photo(self, *args, **kwargs)
 
-    bot.send_message = send_message_with_actor
-    bot.send_photo = send_photo_with_actor
-    bot._sam_command_mentions_installed = True
+    # Patch the bot class rather than one Bot instance; PTB Bot implementations
+    # may restrict arbitrary instance attributes.
+    bot_type.send_message = send_message_with_actor
+    bot_type.send_photo = send_photo_with_actor
+    bot_type._sam_command_mentions_installed = True
 
     # Wrap every registered command, including Sticker Studio commands installed
     # during post_init. The ContextVar is reset even when a handler raises.
@@ -527,7 +529,6 @@ def install_command_mention_middleware(application):
                     _COMMAND_ACTOR.reset(token)
             command_with_actor._sam_command_mention_wrapped = True
             handler.callback = command_with_actor
-
 
 def target(update):
     return update.message.reply_to_message.from_user if update.message and update.message.reply_to_message else None
