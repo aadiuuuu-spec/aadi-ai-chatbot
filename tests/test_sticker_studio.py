@@ -36,8 +36,7 @@ class _ReplyMessage:
         self.replies.append(text)
 
 
-@pytest.mark.asyncio
-async def test_sticker_dispatch_awaits_async_callback():
+def test_sticker_dispatch_awaits_async_callback():
     message = _ReplyMessage()
     update = SimpleNamespace(effective_message=message)
     context = SimpleNamespace()
@@ -47,19 +46,18 @@ async def test_sticker_dispatch_awaits_async_callback():
         called.append(True)
         return "ok"
 
-    result = await sticker_studio._dispatch_sticker_handler("q", callback, update, context)
+    result = asyncio.run(sticker_studio._dispatch_sticker_handler("q", callback, update, context))
     assert result == "ok"
     assert called == [True]
     assert message.replies == []
 
 
-@pytest.mark.asyncio
-async def test_sticker_dispatch_handles_non_async_callback_without_ptb_await_error():
+def test_sticker_dispatch_handles_non_async_callback_without_ptb_await_error():
     message = _ReplyMessage()
     update = SimpleNamespace(effective_message=message)
     context = SimpleNamespace()
 
-    result = await sticker_studio._dispatch_sticker_handler("q", lambda *_: None, update, context)
+    result = asyncio.run(sticker_studio._dispatch_sticker_handler("q", lambda *_: None, update, context))
     assert result is None
     assert message.replies == [
         "This sticker command could not be started. Please try again in a moment."
