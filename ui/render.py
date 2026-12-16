@@ -634,6 +634,12 @@ def _ellipsize_rich(text, size, max_width, cache):
     return "".join(clusters).rstrip() + "…"
 
 
+def _color_luminance(color):
+    """Calculate perceived luminance from RGB or RGBA input."""
+    red, green, blue = tuple(color[:3])
+    return 0.299 * red + 0.587 * green + 0.114 * blue
+
+
 def _quote_preview_palette(bubble_color=None, gradient_colors=None, text_color=None):
     """Return adaptive reply-pill fill and the quote bubble's readable text fill."""
     if gradient_colors:
@@ -643,8 +649,7 @@ def _quote_preview_palette(bubble_color=None, gradient_colors=None, text_color=N
     else:
         source = bubble_color or DARK_BUBBLE
         base = tuple(source[:3])
-    luminance = 0.299 * base[0] + 0.587 * base[1] + 0.114 * base[2]
-    is_light = luminance > 160
+    is_light = _color_luminance(base) > 160
     overlay = (0, 0, 0) if is_light else (255, 255, 255)
     alpha = 40
     pill_fill = tuple(
@@ -763,9 +768,15 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
         bubble_color=bubble_color, gradient_colors=gradient_colors,
         text_color=text_color,
     )
-    pill_fill, bubble_text_fill = _quote_preview_palette(
-        bubble_color=bubble_color, gradient_colors=gradient_colors,
-        text_color=text_color,
+    if gradient_colors:
+        preview_base = tuple(
+            round(sum(tuple(color[:3])[channel] for color in gradient_colors) / len(gradient_colors))
+            for channel in range(3)
+        )
+    else:
+        preview_base = bubble_color or DARK_BUBBLE
+    preview_text_fill = (
+        bubble_text_fill if _color_luminance(preview_base) > 160 else TEXT_MUTED
     )
     canvas = Image.new("RGBA", (512, 512), (0, 0, 0, 0))
     draw = ImageDraw.Draw(canvas)
@@ -842,7 +853,7 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
                                radius=2, fill=(129,145,170,255))
         for idx,line in enumerate(preview_lines):
             _draw_rich_line(draw, (left+34,y+6+idx*preview_line_height), line, 16,
-                            bubble_text_fill, cache, canvas)
+                            preview_text_fill, cache, canvas)
         y += preview_height + 14
     y += 18
     for line in body_lines:
