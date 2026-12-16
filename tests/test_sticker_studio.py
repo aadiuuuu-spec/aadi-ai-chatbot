@@ -1050,3 +1050,72 @@ def test_rich_body_wraps_overlong_word_after_flushing_previous_word(monkeypatch)
 def test_sender_name_normalization_preserves_literal_t(name):
     assert renderer.normalize_and_shape_text(name) == name
 
+
+def test_nested_reply_history_hydrates_parent_from_database():
+    target = SimpleNamespace(
+        message_id=22,
+        from_user=SimpleNamespace(id=2, full_name="Old Sender", first_name="Old"),
+        text="stale Telegram text",
+        reply_to_message=None,
+    )
+    rows = {
+        22: {
+            "chat_id": -1001, "msg_id": 22, "reply_to_id": 11,
+            "user_id": 2, "name": "Current Sender", "text": "Target message",
+            "created_at": 100,
+        },
+        11: {
+            "chat_id": -1001, "msg_id": 11, "reply_to_id": None,
+            "user_id": 1, "name": "Parent Sender", "text": "Original parent",
+            "created_at": 90,
+        },
+    }
+
+    hydrated = sticker_studio._hydrate_quote_from_history(
+        target, -1001, lambda chat_id, message_id: rows.get(message_id),
+        include_parent=True,
+    )
+    payload = sticker_studio.extract_quote_payload(hydrated, include_reply_preview=True)
+    assert payload["message_text"] == "Target message"
+    assert payload["sender_name"] == "Current Sender"
+    assert payload["reply_preview"] == "Parent Sender: Original parent"
+
+
+def test_nested_reply_history_keeps_live_media_and_falls_back_when_missing():
+    photo = [SimpleNamespace(file_id="telegram-photo")]
+    target = SimpleNamespace(message_id=33, from_user=None, text=None, photo=photo)
+    hydrated = sticker_studio._hydrate_quote_from_history(
+        target, -1001, lambda chat_id, message_id: None, include_parent=True,
+    )
+    assert hydrated is target
+    assert hydrated.photo == photo
+
+
+
+
+@pytest.mark.parametrize(
+    ("color_name", "expected_pill", "expected_text"),
+    [
+        ("pink", (215, 162, 171, 255), (24, 27, 35, 255)),
+        ("white", (207, 208, 211, 255), (24, 27, 35, 255)),
+        ("yellow", (215, 173, 55, 255), (24, 27, 35, 255)),
+        ("black", (60, 63, 70, 255), (246, 247, 250, 255)),
+        ("blue", (117, 162, 213, 255), (246, 247, 250, 255)),
+    ],
+)
+def test_reply_preview_pill_adapts_to_quote_bubble_luminance(
+    color_name, expected_pill, expected_text,
+):
+    pill_fill, text_fill = renderer._quote_preview_palette(
+        bubble_color=COLORS[color_name],
+    )
+    assert pill_fill == expected_pill
+    assert text_fill == expected_text
+
+
+def test_reply_preview_pill_uses_explicit_quote_text_color():
+    custom = (12, 34, 56, 255)
+    _, text_fill = renderer._quote_preview_palette(
+        bubble_color=COLORS["pink"], text_color=custom,
+    )
+    assert text_fill == custom

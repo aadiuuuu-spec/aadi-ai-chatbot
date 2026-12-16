@@ -33,6 +33,11 @@ jobs:
         env:
           PYTHONPATH: .
         run: python -m pytest -q -ra
+      - name: Generate nested reply PNG previews
+        if: always()
+        env:
+          PYTHONPATH: .
+        run: python scripts/render_nested_reply_previews.py
       - name: Upload decorative-name visual regression
         if: always()
         uses: actions/upload-artifact@v4
@@ -42,6 +47,7 @@ jobs:
             artifacts/decorative-name-render.webp
             artifacts/out_name.webp
             artifacts/q-*.png
+            artifacts/nested-reply-*.png
             artifacts/q-r-pink-command.png
             artifacts/q-pink-command.png
             artifacts/plain-name-*.png

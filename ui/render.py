@@ -634,12 +634,27 @@ def _ellipsize_rich(text, size, max_width, cache):
     return "".join(clusters).rstrip() + "…"
 
 
-def _color_luminance(color):
-    """Return sRGB luma for either an RGB or RGBA color tuple."""
-    if color is None or len(color) < 3:
-        return 0.0
-    red, green, blue = color[:3]
-    return 0.299 * red + 0.587 * green + 0.114 * blue
+def _quote_preview_palette(bubble_color=None, gradient_colors=None, text_color=None):
+    """Return adaptive reply-pill fill and the quote bubble's readable text fill."""
+    if gradient_colors:
+        stops = [tuple(color[:3]) for color in gradient_colors] or [DARK_BUBBLE[:3]]
+        base = tuple(round(sum(stop[channel] for stop in stops) / len(stops))
+                     for channel in range(3))
+    else:
+        source = bubble_color or DARK_BUBBLE
+        base = tuple(source[:3])
+    luminance = 0.299 * base[0] + 0.587 * base[1] + 0.114 * base[2]
+    is_light = luminance > 160
+    overlay = (0, 0, 0) if is_light else (255, 255, 255)
+    alpha = 40
+    pill_fill = tuple(
+        round((base[channel] * (255 - alpha) + overlay[channel] * alpha) / 255)
+        for channel in range(3)
+    ) + (255,)
+    bubble_text_fill = text_color or (
+        (24, 27, 35, 255) if is_light else (246, 247, 250, 255)
+    )
+    return pill_fill, bubble_text_fill
 
 
 def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
@@ -744,6 +759,14 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
     top = (512-card_height)//2
     box = (left, top, left+card_width, top+card_height)
 
+    pill_fill, bubble_text_fill = _quote_preview_palette(
+        bubble_color=bubble_color, gradient_colors=gradient_colors,
+        text_color=text_color,
+    )
+    pill_fill, bubble_text_fill = _quote_preview_palette(
+        bubble_color=bubble_color, gradient_colors=gradient_colors,
+        text_color=text_color,
+    )
     canvas = Image.new("RGBA", (512, 512), (0, 0, 0, 0))
     draw = ImageDraw.Draw(canvas)
     if gradient_colors:
@@ -800,37 +823,32 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
     avatar.putalpha(mask)
     canvas.alpha_composite(avatar, (max(4, left-avatar_size+10), top+card_height-avatar_size+2))
 
-    light_bubble = bool(bubble_color and _color_luminance(bubble_color) > 160)
-    quote_text_color = (24, 27, 35, 255) if light_bubble else TEXT_PRIMARY
-    preview_text_color = (24, 27, 35, 255) if light_bubble else (190, 198, 211, 255)
-
     draw = ImageDraw.Draw(canvas)
     name_y = top + 18
     for idx, line in enumerate(sender_lines):
         _draw_rich_line(draw, (left+24, name_y + idx*(name_size+3)), line, name_size,
-                        quote_text_color, cache, canvas, bidi=not sender_ltr)
+                        bubble_text_fill, cache, canvas, bidi=not sender_ltr)
     if subtitle_text:
         subtitle_y = top + header_height - 19
         draw.text((left+25, subtitle_y), subtitle_text, fill=TEXT_MUTED,
                   font=_script_font("A", 14, cache))
-
     y = top + header_height
     if preview_lines:
-        draw.rounded_rectangle((left+18,y,left+card_width-18,y+preview_height),
-                               radius=13, fill=REPLY_BUBBLE)
-        draw.rounded_rectangle((left+18,y,left+22,y+preview_height),
+        pill_top = y
+        pill_bottom = y + preview_height
+        draw.rounded_rectangle((left+18, pill_top, left+card_width-18, pill_bottom),
+                               radius=13, fill=pill_fill)
+        draw.rounded_rectangle((left+18, pill_top, left+22, pill_bottom),
                                radius=2, fill=(129,145,170,255))
         for idx,line in enumerate(preview_lines):
             _draw_rich_line(draw, (left+34,y+6+idx*preview_line_height), line, 16,
-                            preview_text_color, cache, canvas)
+                            bubble_text_fill, cache, canvas)
         y += preview_height + 14
-
     y += 18
     for line in body_lines:
-        width = _line_width(_clusters(line), body_size, cache)
         x = left + 24
         _draw_rich_line(draw, (x,y), line, body_size,
-                        text_color or quote_text_color, cache, canvas)
+                        bubble_text_fill, cache, canvas)
         y += body_line_height
 
     output = io.BytesIO()
