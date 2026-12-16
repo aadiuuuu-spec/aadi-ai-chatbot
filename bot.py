@@ -527,6 +527,11 @@ def install_command_mention_middleware(application):
             if getattr(callback, "_sam_command_mention_wrapped", False):
                 continue
             async def command_with_actor(update, context, _callback=callback):
+                # Designed media/cards own their layout and must not receive a
+                # generic invoker line in the caption or image response.
+                if getattr(_callback, "_sam_skip_command_mention", False):
+                    result = _callback(update, context)
+                    return await result if inspect.isawaitable(result) else result
                 token = _COMMAND_ACTOR.set(getattr(update, "effective_user", None))
                 try:
                     result = _callback(update, context)
@@ -2927,6 +2932,24 @@ def build_couple_card(first_name, second_name, first_photo, second_photo, percen
     d.rounded_rectangle((12,12,W-12,H-12),radius=34,outline=(180,75,255,100),width=3)
     return canvas.convert("RGB")
 
+async def fetch_couple_profile_photo(bot, user_id):
+    """Fetch the largest current Telegram profile photo; missing photos are a normal fallback."""
+    try:
+        profile = await bot.get_user_profile_photos(user_id, limit=1)
+        if not profile or not profile.total_count or not profile.photos:
+            return None
+        sizes = profile.photos[0]
+        if not sizes:
+            return None
+        photo = sizes[-1]
+        tg_file = await bot.get_file(photo.file_id)
+        data = bytes(await tg_file.download_as_bytearray())
+        return data or None
+    except Exception:
+        log.info("Could not fetch couple profile photo for user %s", user_id, exc_info=True)
+        return None
+
+
 async def couple(update,ctx):
     msg=update.effective_message
     chat=update.effective_chat
@@ -2976,7 +2999,11 @@ async def couple(update,ctx):
             log.exception("Could not verify couple member %s; excluding from this match",uid)
             continue
         if active:
-            members.append((uid,row["display_name"] or "Member"))
+            # Telegram's current member object is authoritative; the cached
+            # display_name may be stale after a rename or profile update.
+            current_user = getattr(current, "user", None)
+            fresh_name = getattr(current_user, "full_name", None) or row["display_name"] or "Member"
+            members.append((uid, fresh_name))
         else:
             try:
                 forget_group_user(chat.id,uid)
@@ -2997,18 +3024,11 @@ async def couple(update,ctx):
     COUPLE_LAST_PAIRS[chat.id]=tuple(sorted((pair[0][0],pair[1][0])))
     percent=random.randint(1,100)
     caption=random.choice(COUPLE_CAPTIONS)
-    photos=[]
-    for uid,_ in pair:
-        raw=None
-        try:
-            profile=await ctx.bot.get_user_profile_photos(uid,limit=1)
-            if profile.total_count and profile.photos:
-                photo=profile.photos[0][-1]
-                file=await ctx.bot.get_file(photo.file_id)
-                raw=bytes(await file.download_as_bytearray())
-        except Exception:
-            log.info("Could not fetch couple profile photo for user %s",uid,exc_info=True)
-        photos.append(raw)
+    # Fetch both avatars concurrently; one unavailable/private photo must not
+    # block or discard the other member's real profile image.
+    photos = await asyncio.gather(*(
+        fetch_couple_profile_photo(ctx.bot, uid) for uid, _ in pair
+    ))
     try:
         card=build_couple_card(pair[0][1],pair[1][1],photos[0],photos[1],percent,caption)
         output=io.BytesIO()
@@ -3040,6 +3060,11 @@ async def couple(update,ctx):
             ),
             parse_mode="HTML",
         )
+
+# The couple card already contains the two selected member mentions in its caption.
+# Do not prepend the command invoker (which produced the stray "Aditya" line).
+couple._sam_skip_command_mention = True
+
 
 async def group_tools(update,ctx):
     msg=update.effective_message; chat=update.effective_chat
