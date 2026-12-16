@@ -3356,7 +3356,7 @@ async def sam_error_handler(update, ctx):
         try:
             await safe_reply_text(
                 msg,
-                small_caps_html("❌ <b>COMMAND ERROR</b>\\nAn unexpected error occurred while processing this command. Please try again later."),
+                small_caps_html("❌ <b>COMMAND ERROR</b>\nAn unexpected error occurred while processing this command. Please try again later."),
                 parse_mode="HTML",
             )
         except Exception:

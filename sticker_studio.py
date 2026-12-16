@@ -1,6 +1,7 @@
 """Sam Sticker Studio: quick text stickers, photo conversion and personal packs."""
 import asyncio
 import io
+import inspect
 import re
 import logging
 import time
@@ -905,6 +906,28 @@ async def sticker_help(update, context):
     )
 
 
+async def _dispatch_sticker_handler(command, callback, update, context):
+    """Keep PTB's async callback contract even if a registered callback is mis-bound."""
+    if callable(callback):
+        result = callback(update, context)
+        if inspect.isawaitable(result):
+            return await result
+        result_type = type(result).__name__
+    else:
+        result_type = type(callback).__name__
+
+    log.error(
+        "Sticker handler contract failure command=%s callback_type=%s result_type=%s",
+        command, type(callback).__name__, result_type,
+    )
+    message = getattr(update, "effective_message", None)
+    if message:
+        await message.reply_text(
+            "This sticker command could not be started. Please try again in a moment."
+        )
+    return None
+
+
 async def install_sticker_studio(application):
     """Register Sticker Studio handlers and merge menu entries without duplicates."""
     handlers = {
@@ -917,7 +940,9 @@ async def install_sticker_studio(application):
         "stickerhelp": sticker_help,
     }
     for name, callback in handlers.items():
-        application.add_handler(CommandHandler(name, callback))
+        async def dispatch(update, context, _name=name, _callback=callback):
+            return await _dispatch_sticker_handler(_name, _callback, update, context)
+        application.add_handler(CommandHandler(name, dispatch))
 
     additions = [
         BotCommand("q", "Create a text sticker or quote a replied message"),
