@@ -68,3 +68,8 @@ def test_group_message_lookup_enforces_seven_day_retention(monkeypatch):
     sql, params = db.calls[0]
     assert "created_at>=?" in sql
     assert params == (-100123, 456, 2_000_000_000 - 7 * 86400)
+
+
+def test_group_message_history_handler_is_async_for_telegram_dispatch():
+    import inspect
+    assert inspect.iscoroutinefunction(bot.remember_group_message)
