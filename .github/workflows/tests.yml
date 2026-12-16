@@ -42,6 +42,8 @@ jobs:
             artifacts/decorative-name-render.webp
             artifacts/out_name.webp
             artifacts/q-*.png
+            artifacts/q-r-pink-command.png
+            artifacts/q-pink-command.png
             artifacts/plain-name-*.png
             artifacts/plain-name-*.png
             artifacts/codepoint-font-audit.txt

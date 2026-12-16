@@ -417,3 +417,62 @@ def test_sticker_studio_pink_is_standard_light_pink():
     import sticker_studio
 
     assert sticker_studio.COLORS["pink"] == (255, 192, 203)
+
+
+def _assert_dark_text_pixels(image, *, crop=None):
+    from PIL import Image
+    image = image.convert("RGBA")
+    if crop:
+        image = image.crop(crop)
+    pixels = list(image.getdata())
+    dark = sum(1 for r, g, b, a in pixels if a > 180 and r < 90 and g < 90 and b < 105)
+    near_white = sum(1 for r, g, b, a in pixels if a > 180 and r > 235 and g > 235 and b > 235)
+    assert dark > 80, f"Expected dark text pixels, found {dark}"
+    assert near_white == 0, f"Found {near_white} white text-like pixels"
+
+
+def test_q_pink_command_png_uses_dark_text_pixels():
+    """Exercise the no-reply /q pink renderer, not only its color helper."""
+    import io
+    from pathlib import Path
+    from PIL import Image
+    import sticker_studio
+
+    pink = sticker_studio.COLORS["pink"]
+    rendered = sticker_studio.render_text_sticker(
+        "Pink command text", colors=[pink],
+    )
+    with Image.open(io.BytesIO(rendered)) as source:
+        source.load()
+        png = source.convert("RGBA")
+    Path("artifacts").mkdir(exist_ok=True)
+    png.save("artifacts/q-pink-command.png")
+    _assert_dark_text_pixels(png)
+
+
+def test_q_r_pink_command_png_uses_dark_text_pixels():
+    """Exercise the replied-message /q r pink quote renderer."""
+    import io
+    from pathlib import Path
+    from PIL import Image
+
+    rendered = renderer.render_quote_sticker(
+        "Pink reply quote",
+        sender_name="Aditya Kumar",
+        reply_preview="Parent: Original message",
+        bubble_color=(255, 192, 203, 255),
+    )
+    with Image.open(io.BytesIO(rendered)) as source:
+        source.load()
+        png = source.convert("RGBA")
+    Path("artifacts").mkdir(exist_ok=True)
+    png.save("artifacts/q-r-pink-command.png")
+    # Exclude the overlapping avatar at the far left; inspect text-bearing
+    # bubble pixels only.
+    _assert_dark_text_pixels(png, crop=(125, 40, 470, 470))
+
+
+def test_quote_luminance_accepts_rgb_and_rgba():
+    assert renderer._color_luminance((255, 192, 203)) > 160
+    assert renderer._color_luminance((255, 192, 203, 255)) > 160
+    assert renderer._color_luminance((52, 120, 246)) < 160
