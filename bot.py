@@ -319,7 +319,7 @@ def get_group_message(chat_id, message_id):
         return dict(row) if row else None
 
 
-def remember_group_message(update, ctx):
+async def remember_group_message(update, ctx):
     """Persist minimal group-message context for seven-day nested quote previews."""
     msg = update.effective_message
     chat = update.effective_chat
