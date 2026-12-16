@@ -104,3 +104,10 @@ def test_forget_group_user_removes_member_and_username_cache(monkeypatch):
         ("DELETE FROM group_members WHERE chat_id=? AND user_id=?", (-100123, 456)),
         ("DELETE FROM group_usernames WHERE chat_id=? AND user_id=?", (-100123, 456)),
     ]
+
+
+
+def test_group_message_tracking_callback_is_async_for_telegram_handler():
+    import inspect
+
+    assert inspect.iscoroutinefunction(bot.remember_group_message)
