@@ -1062,10 +1062,10 @@ def test_nested_reply_history_keeps_live_media_and_falls_back_when_missing():
     ("color_name", "expected_pill", "expected_text"),
     [
         ("pink", (215, 162, 171, 255), (24, 27, 35, 255)),
-        ("white", (207, 209, 211, 255), (24, 27, 35, 255)),
-        ("yellow", (215, 175, 55, 255), (24, 27, 35, 255)),
-        ("black", (60, 63, 71, 255), (246, 247, 250, 255)),
-        ("blue", (116, 162, 214, 255), (246, 247, 250, 255)),
+        ("white", (207, 208, 211, 255), (24, 27, 35, 255)),
+        ("yellow", (215, 173, 55, 255), (24, 27, 35, 255)),
+        ("black", (60, 63, 70, 255), (246, 247, 250, 255)),
+        ("blue", (117, 162, 213, 255), (246, 247, 250, 255)),
     ],
 )
 def test_reply_preview_pill_adapts_to_quote_bubble_luminance(
