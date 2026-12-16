@@ -489,18 +489,43 @@ def _load_cached_family_font(family, size, cache):
 
 
 def _wrap_rich(text, size, max_width, cache, *, bidi=True):
+    """Wrap at word boundaries; split only a word wider than the whole line."""
     lines = []
     # Accept both real line breaks and escaped line-break text pasted by clients.
     text = (text or "").replace("\\n", "\n")
+
+    def append_word_chunks(word, current):
+        """Append a single overlong word, splitting only at grapheme boundaries."""
+        chunks = []
+        chunk = []
+        for cluster in _clusters(word):
+            candidate = chunk + [cluster]
+            if chunk and _line_width(candidate, size, cache, bidi=bidi) > max_width:
+                chunks.append("".join(chunk))
+                chunk = [cluster]
+            else:
+                chunk = candidate
+        if chunk:
+            chunks.append("".join(chunk))
+        if current:
+            lines.append("".join(current))
+        if len(chunks) > 1:
+            lines.extend(chunks[:-1])
+            return list(_clusters(chunks[-1]))
+        return list(_clusters(chunks[0])) if chunks else []
+
     for paragraph in text.split("\n"):
         current = []
-        for cluster in _clusters(paragraph):
-            candidate = current + [cluster]
+        for word in paragraph.split():
+            word_clusters = _clusters(word)
+            candidate = current + ([" "] if current else []) + word_clusters
             if current and _line_width(candidate, size, cache, bidi=bidi) > max_width:
                 lines.append("".join(current))
-                current = [cluster]
+                current = []
+            if _line_width(word_clusters, size, cache, bidi=bidi) > max_width:
+                current = append_word_chunks(word, current)
             else:
-                current = candidate
+                current.extend(([" "] if current else []) + word_clusters)
         lines.append("".join(current))
     return lines or [""]
 
@@ -567,9 +592,10 @@ def normalize_and_shape_text(value):
         char for char in value
         if char in "\n\t" or unicodedata.category(char) not in {"Cc", "Cs"}
     )
-    value = re.sub(r"[ \\t]+", " ", value)
-    value = re.sub(r"\\n[ \\t]*\\n(?:[ \\t]*\\n)+", "\\n\\n", value)
-    return value.strip(" \\n\\t")
+    # Only collapse actual spaces/tabs; a literal 't' is ordinary name text.
+    value = re.sub(r"[ \t]+", " ", value)
+    value = re.sub(r"\n[ \t]*\n(?:[ \t]*\n)+", "\n\n", value)
+    return value.strip(" \n\t")
 
 def normalize_body_text(value):
     """Preserve exact user-supplied Unicode typography while removing unsafe controls."""
@@ -609,7 +635,7 @@ def _ellipsize_rich(text, size, max_width, cache):
 
 
 def _quote_preview_palette(bubble_color=None, gradient_colors=None, text_color=None):
-    """Return a translucent preview-pill fill and text color matching its quote bubble."""
+    """Return adaptive reply-pill fill and the quote bubble's readable text fill."""
     if gradient_colors:
         stops = [tuple(color[:3]) for color in gradient_colors] or [DARK_BUBBLE[:3]]
         base = tuple(round(sum(stop[channel] for stop in stops) / len(stops))
@@ -617,10 +643,7 @@ def _quote_preview_palette(bubble_color=None, gradient_colors=None, text_color=N
     else:
         source = bubble_color or DARK_BUBBLE
         base = tuple(source[:3])
-
-    luminance = (
-        0.2126 * base[0] + 0.7152 * base[1] + 0.0722 * base[2]
-    )
+    luminance = 0.299 * base[0] + 0.587 * base[1] + 0.114 * base[2]
     is_light = luminance > 160
     overlay = (0, 0, 0) if is_light else (255, 255, 255)
     alpha = 40
@@ -740,6 +763,10 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
         bubble_color=bubble_color, gradient_colors=gradient_colors,
         text_color=text_color,
     )
+    pill_fill, bubble_text_fill = _quote_preview_palette(
+        bubble_color=bubble_color, gradient_colors=gradient_colors,
+        text_color=text_color,
+    )
     canvas = Image.new("RGBA", (512, 512), (0, 0, 0, 0))
     draw = ImageDraw.Draw(canvas)
     if gradient_colors:
@@ -783,7 +810,8 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
             log.warning("Quote avatar decode failed; using initials", exc_info=True)
     if avatar is None:
         avatar = Image.new("RGBA", (avatar_size, avatar_size), AVATAR_FALLBACK)
-        initial = normalize_and_shape_text(sender_name[:1].upper()) or "?"
+        _first = next((c for c in sender_name if c.isalnum()), "?")
+        initial = normalize_and_shape_text(_first.upper()) or "?"
         initial_font = _script_font(initial, 28, cache)
         ad = ImageDraw.Draw(avatar)
         bb = ad.textbbox((0,0), initial, font=initial_font)
@@ -799,33 +827,25 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
     name_y = top + 18
     for idx, line in enumerate(sender_lines):
         _draw_rich_line(draw, (left+24, name_y + idx*(name_size+3)), line, name_size,
-                        TEXT_PRIMARY, cache, canvas, bidi=not sender_ltr)
+                        bubble_text_fill, cache, canvas, bidi=not sender_ltr)
     if subtitle_text:
         subtitle_y = top + header_height - 19
         draw.text((left+25, subtitle_y), subtitle_text, fill=TEXT_MUTED,
                   font=_script_font("A", 14, cache))
-
     y = top + header_height
     if preview_lines:
         pill_top = y
         pill_bottom = y + preview_height
-        draw.rounded_rectangle(
-            (left+18, pill_top, left+card_width-18, pill_bottom),
-            radius=13, fill=pill_fill,
-        )
-        # The accent bar shares the pill's exact vertical bounds.
-        draw.rounded_rectangle(
-            (left+18, pill_top, left+22, pill_bottom),
-            radius=2, fill=(129,145,170,255),
-        )
+        draw.rounded_rectangle((left+18, pill_top, left+card_width-18, pill_bottom),
+                               radius=13, fill=pill_fill)
+        draw.rounded_rectangle((left+18, pill_top, left+22, pill_bottom),
+                               radius=2, fill=(129,145,170,255))
         for idx,line in enumerate(preview_lines):
             _draw_rich_line(draw, (left+34,y+6+idx*preview_line_height), line, 16,
                             bubble_text_fill, cache, canvas)
         y += preview_height + 14
-
     y += 18
     for line in body_lines:
-        width = _line_width(_clusters(line), body_size, cache)
         x = left + 24
         _draw_rich_line(draw, (x,y), line, body_size,
                         bubble_text_fill, cache, canvas)
