@@ -635,11 +635,49 @@ def _ellipsize_rich(text, size, max_width, cache):
 
 
 def _color_luminance(color):
-    """Return sRGB luma for either an RGB or RGBA color tuple."""
-    if color is None or len(color) < 3:
-        return 0.0
-    red, green, blue = color[:3]
+    """Calculate perceived luminance from RGB or RGBA input."""
+    red, green, blue = tuple(color[:3])
     return 0.299 * red + 0.587 * green + 0.114 * blue
+
+
+def _quote_preview_palette(bubble_color=None, gradient_colors=None, text_color=None):
+    """Return adaptive reply-pill fill and the quote bubble's readable text fill."""
+    if gradient_colors:
+        stops = [tuple(color[:3]) for color in gradient_colors] or [DARK_BUBBLE[:3]]
+        base = tuple(round(sum(stop[channel] for stop in stops) / len(stops))
+                     for channel in range(3))
+    else:
+        source = bubble_color or DARK_BUBBLE
+        base = tuple(source[:3])
+    is_light = _color_luminance(base) > 160
+    overlay = (0, 0, 0) if is_light else (255, 255, 255)
+    alpha = 40
+    pill_fill = tuple(
+        round((base[channel] * (255 - alpha) + overlay[channel] * alpha) / 255)
+        for channel in range(3)
+    ) + (255,)
+    bubble_text_fill = text_color or (
+        (24, 27, 35, 255) if is_light else (246, 247, 250, 255)
+    )
+    return pill_fill, bubble_text_fill
+
+
+def _quote_card_geometry(card_width, card_height, canvas_size=512,
+                         avatar_size=54, avatar_gap=8, min_margin=16):
+    """Center the bubble+avatar as one unit and keep the avatar fully outside."""
+    max_bubble_width = canvas_size - (2 * min_margin) - avatar_size - avatar_gap
+    if card_width > max_bubble_width:
+        raise ValueError("quote bubble is too wide to preserve the avatar margin")
+    group_width = avatar_size + avatar_gap + card_width
+    group_left = (canvas_size - group_width) // 2
+    bubble_left = group_left + avatar_size + avatar_gap
+    top = (canvas_size - card_height) // 2
+    bubble_box = (bubble_left, top, bubble_left + card_width, top + card_height)
+    avatar_box = (
+        group_left, top + card_height - avatar_size,
+        group_left + avatar_size, top + card_height,
+    )
+    return bubble_box, avatar_box
 
 
 def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
@@ -717,7 +755,9 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
     sender_width = max((_line_width(_clusters(line), name_size, cache, bidi=not sender_ltr) for line in sender_lines), default=0)
     preview_width = max((_line_width(_clusters(line), 16, cache) for line in preview_lines), default=0)
     body_width = max((_line_width(_clusters(line), body_size, cache) for line in body_lines), default=0)
-    card_width = int(max(256, min(448, max(
+    # Reserve 54px for the avatar, an 8px gap, and 16px outer margins.
+    # The bubble is capped at 418px so the full composition stays <=480px.
+    card_width = int(max(256, min(416, max(
         sender_width + 50, preview_width + 52, body_width + 48,
     ))))
 
@@ -740,10 +780,24 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
     body_height = len(body_lines) * body_line_height
     content_height = header_height + gap + preview_height + 18 + body_height + 20
     card_height = max(142, min(448, content_height))
-    left = max(32, (512-card_width)//2)
-    top = (512-card_height)//2
-    box = (left, top, left+card_width, top+card_height)
+    avatar_size = 54
+    box, avatar_box = _quote_card_geometry(card_width, card_height, avatar_size=avatar_size)
+    left, top = box[:2]
 
+    pill_fill, bubble_text_fill = _quote_preview_palette(
+        bubble_color=bubble_color, gradient_colors=gradient_colors,
+        text_color=text_color,
+    )
+    if gradient_colors:
+        preview_base = tuple(
+            round(sum(tuple(color[:3])[channel] for color in gradient_colors) / len(gradient_colors))
+            for channel in range(3)
+        )
+    else:
+        preview_base = bubble_color or DARK_BUBBLE
+    preview_text_fill = (
+        bubble_text_fill if _color_luminance(preview_base) > 160 else (190, 198, 211, 255)
+    )
     canvas = Image.new("RGBA", (512, 512), (0, 0, 0, 0))
     draw = ImageDraw.Draw(canvas)
     if gradient_colors:
@@ -776,7 +830,6 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
             fill=bubble_color or DARK_BUBBLE,
         )
 
-    avatar_size = 54
     avatar = None
     if avatar_bytes:
         try:
@@ -798,39 +851,34 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
     mask = Image.new("L", (avatar_size,avatar_size), 0)
     ImageDraw.Draw(mask).ellipse((0,0,avatar_size-1,avatar_size-1), fill=255)
     avatar.putalpha(mask)
-    canvas.alpha_composite(avatar, (max(4, left-avatar_size+10), top+card_height-avatar_size+2))
-
-    light_bubble = bool(bubble_color and _color_luminance(bubble_color) > 160)
-    quote_text_color = (24, 27, 35, 255) if light_bubble else TEXT_PRIMARY
-    preview_text_color = (24, 27, 35, 255) if light_bubble else (190, 198, 211, 255)
+    canvas.alpha_composite(avatar, avatar_box[:2])
 
     draw = ImageDraw.Draw(canvas)
     name_y = top + 18
     for idx, line in enumerate(sender_lines):
         _draw_rich_line(draw, (left+24, name_y + idx*(name_size+3)), line, name_size,
-                        quote_text_color, cache, canvas, bidi=not sender_ltr)
+                        bubble_text_fill, cache, canvas, bidi=not sender_ltr)
     if subtitle_text:
         subtitle_y = top + header_height - 19
         draw.text((left+25, subtitle_y), subtitle_text, fill=TEXT_MUTED,
                   font=_script_font("A", 14, cache))
-
     y = top + header_height
     if preview_lines:
-        draw.rounded_rectangle((left+18,y,left+card_width-18,y+preview_height),
-                               radius=13, fill=REPLY_BUBBLE)
-        draw.rounded_rectangle((left+18,y,left+22,y+preview_height),
+        pill_top = y
+        pill_bottom = y + preview_height
+        draw.rounded_rectangle((left+18, pill_top, left+card_width-18, pill_bottom),
+                               radius=13, fill=pill_fill)
+        draw.rounded_rectangle((left+18, pill_top, left+22, pill_bottom),
                                radius=2, fill=(129,145,170,255))
         for idx,line in enumerate(preview_lines):
             _draw_rich_line(draw, (left+34,y+6+idx*preview_line_height), line, 16,
-                            preview_text_color, cache, canvas)
+                            preview_text_fill, cache, canvas)
         y += preview_height + 14
-
     y += 18
     for line in body_lines:
-        width = _line_width(_clusters(line), body_size, cache)
         x = left + 24
         _draw_rich_line(draw, (x,y), line, body_size,
-                        text_color or quote_text_color, cache, canvas)
+                        bubble_text_fill, cache, canvas)
         y += body_line_height
 
     output = io.BytesIO()
