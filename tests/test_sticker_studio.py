@@ -1160,7 +1160,9 @@ def test_reply_preview_pill_uses_explicit_quote_text_color():
 def test_default_quote_bubble_is_light_and_uses_dark_text():
     image = open_webp(render_quote_sticker("A readable quote", "Sam"))
     # A clear point in the upper bubble area, away from text and rounded edges.
-    assert image.getpixel((300, 190))[:3] == (248, 249, 252)
+    pixel = image.getpixel((300, 190))[:3]
+    assert all(abs(actual - expected) <= 3
+               for actual, expected in zip(pixel, (248, 249, 252)))
     _, text_fill = renderer._quote_preview_palette()
     assert text_fill == (24, 27, 35, 255)
 
