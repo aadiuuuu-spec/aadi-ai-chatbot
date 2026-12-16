@@ -487,7 +487,7 @@ def test_avatar_bounding_box_is_outside_bubble_for_every_quote_color(color_name)
         "black": (24, 27, 35, 255),
         "blue": (52, 120, 246, 255),
     }[color_name]
-    bubble_box, avatar_box = renderer._quote_card_geometry(418, 220)
+    bubble_box, avatar_box = renderer._quote_card_geometry(416, 220)
 
     assert avatar_box[2] <= bubble_box[0]
     assert bubble_box[0] - avatar_box[2] >= 8
