@@ -48,3 +48,12 @@ def test_command_handler_send_message_and_photo_caption_include_invoker():
     expected = '<a href="tg://user?id=99">Test User</a>\n'
     assert sent[0][2]["text"] == expected + "<b>Command result</b>"
     assert sent[1][2]["caption"] == expected + "<b>Couple match</b>"
+
+
+
+def test_couple_member_names_are_clickable_mentions_from_stored_ids():
+    first = bot.mention_id(101, "Toy & Co")
+    second = bot.mention_id(202, "Spirit")
+
+    assert first == '<a href="tg://user?id=101">Toy &amp; Co</a>'
+    assert second == '<a href="tg://user?id=202">Spirit</a>'
