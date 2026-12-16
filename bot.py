@@ -2948,8 +2948,8 @@ async def couple(update,ctx):
                 (chat.id,actor.id,actor.first_name or "Member",(actor.username or "").lower() or None))
     with conn() as c:
         rows=c.execute("""SELECT user_id,display_name FROM group_members
-            WHERE chat_id=? AND user_id<>? AND user_id<>? ORDER BY display_name""",
-            (chat.id,ctx.bot.id,actor.id if actor else 0)).fetchall()
+            WHERE chat_id=? AND user_id<>? ORDER BY display_name""",
+            (chat.id,ctx.bot.id)).fetchall()
     members=[]
     for row in rows:
         uid=int(row["user_id"])
