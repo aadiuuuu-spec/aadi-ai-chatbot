@@ -111,3 +111,39 @@ def test_group_message_tracking_callback_is_async_for_telegram_handler():
     import inspect
 
     assert inspect.iscoroutinefunction(bot.remember_group_message)
+
+
+
+def test_designed_couple_card_skips_generic_command_actor_prefix():
+    sent = []
+
+    class FakeBot:
+        async def send_message(self, *args, **kwargs):
+            sent.append(("message", kwargs))
+            return kwargs
+
+        async def send_photo(self, *args, **kwargs):
+            sent.append(("photo", kwargs))
+            return kwargs
+
+    async def couple_callback(update, context):
+        await context.bot.send_photo(
+            chat_id=1,
+            photo=b"card",
+            caption="<b>COUPLE MATCH</b>\\nMember A × Member B",
+        )
+
+    couple_callback._sam_skip_command_mention = True
+    handler = CommandHandler("couples", couple_callback)
+    fake_bot = FakeBot()
+    application = SimpleNamespace(bot=fake_bot, handlers={0: [handler]})
+    bot.install_command_mention_middleware(application)
+
+    actor = SimpleNamespace(id=99, first_name="Aditya")
+    asyncio.run(handler.callback(
+        SimpleNamespace(effective_user=actor),
+        SimpleNamespace(bot=fake_bot),
+    ))
+
+    assert sent[0][1]["caption"] == "<b>COUPLE MATCH</b>\\nMember A × Member B"
+    assert "Aditya" not in sent[0][1]["caption"]
