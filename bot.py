@@ -319,7 +319,7 @@ def get_group_message(chat_id, message_id):
         return dict(row) if row else None
 
 
-def remember_group_message(update, ctx):
+def _remember_group_message_sync(update):
     """Persist minimal group-message context for seven-day nested quote previews."""
     msg = update.effective_message
     chat = update.effective_chat
@@ -354,6 +354,12 @@ def remember_group_message(update, ctx):
             c.execute("DELETE FROM group_messages WHERE created_at < ?", (now - 7 * 86400,))
     except Exception:
         log.exception("Could not persist seven-day group message context")
+
+
+async def remember_group_message(update, ctx):
+    """Async PTB handler; move synchronous database writes off the event loop."""
+    await asyncio.to_thread(_remember_group_message_sync, update)
+
 
 def claim_telegram_update(update_id):
     """Atomically ensure one Telegram update is processed only once across webhook instances."""
