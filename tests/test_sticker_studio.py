@@ -1155,3 +1155,21 @@ def test_reply_preview_pill_uses_explicit_quote_text_color():
         bubble_color=COLORS["pink"], text_color=custom,
     )
     assert text_fill == custom
+
+
+def test_default_quote_bubble_is_light_and_uses_dark_text():
+    image = open_webp(render_quote_sticker("A readable quote", "Sam"))
+    # A clear point in the upper bubble area, away from text and rounded edges.
+    pixel = image.getpixel((300, 190))[:3]
+    assert all(abs(actual - expected) <= 3
+               for actual, expected in zip(pixel, (248, 249, 252)))
+    _, text_fill = renderer._quote_preview_palette()
+    assert text_fill == (24, 27, 35, 255)
+
+
+def test_soft_pink_quote_uses_dark_text_and_adaptive_reply_pill():
+    pink = (255, 192, 203, 255)
+    pill, text_fill = renderer._quote_preview_palette(bubble_color=pink)
+    assert text_fill == (24, 27, 35, 255)
+    assert pill[:3] != pink[:3]
+    assert COLORS["pink"] == (255, 192, 203)

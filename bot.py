@@ -319,7 +319,7 @@ def get_group_message(chat_id, message_id):
         return dict(row) if row else None
 
 
-def remember_group_message(update, ctx):
+def _remember_group_message_sync(update):
     """Persist minimal group-message context for seven-day nested quote previews."""
     msg = update.effective_message
     chat = update.effective_chat
@@ -354,6 +354,12 @@ def remember_group_message(update, ctx):
             c.execute("DELETE FROM group_messages WHERE created_at < ?", (now - 7 * 86400,))
     except Exception:
         log.exception("Could not persist seven-day group message context")
+
+
+async def remember_group_message(update, ctx):
+    """Async PTB handler; move synchronous database writes off the event loop."""
+    await asyncio.to_thread(_remember_group_message_sync, update)
+
 
 def claim_telegram_update(update_id):
     """Atomically ensure one Telegram update is processed only once across webhook instances."""
@@ -491,34 +497,35 @@ def _prefix_command_actor(text, actor):
 def install_command_mention_middleware(application):
     """Add a clickable invoker mention to every text/photo response sent by commands."""
     bot_type = type(application.bot)
-    if getattr(bot_type, "_sam_command_mentions_installed", False):
-        return
+    # Patch Bot send methods once per Bot class, but NEVER return early here:
+    # handlers may be registered after the first installation (notably in the
+    # webhook runtime). Every call must scan and wrap newly-added CommandHandlers.
+    if not getattr(bot_type, "_sam_command_mentions_installed", False):
+        original_send_message = bot_type.send_message
+        async def send_message_with_actor(self, *args, **kwargs):
+            actor = _COMMAND_ACTOR.get()
+            if actor is not None:
+                if "text" in kwargs:
+                    kwargs["text"] = _prefix_command_actor(kwargs["text"], actor)
+                elif len(args) > 1:
+                    args = (args[0], _prefix_command_actor(args[1], actor), *args[2:])
+            return await original_send_message(self, *args, **kwargs)
 
-    original_send_message = bot_type.send_message
-    async def send_message_with_actor(self, *args, **kwargs):
-        actor = _COMMAND_ACTOR.get()
-        if actor is not None:
-            if "text" in kwargs:
-                kwargs["text"] = _prefix_command_actor(kwargs["text"], actor)
-            elif len(args) > 1:
-                args = (args[0], _prefix_command_actor(args[1], actor), *args[2:])
-        return await original_send_message(self, *args, **kwargs)
+        original_send_photo = bot_type.send_photo
+        async def send_photo_with_actor(self, *args, **kwargs):
+            actor = _COMMAND_ACTOR.get()
+            if actor is not None and kwargs.get("caption") is not None:
+                kwargs["caption"] = _prefix_command_actor(kwargs["caption"], actor)
+            return await original_send_photo(self, *args, **kwargs)
 
-    original_send_photo = bot_type.send_photo
-    async def send_photo_with_actor(self, *args, **kwargs):
-        actor = _COMMAND_ACTOR.get()
-        if actor is not None and kwargs.get("caption") is not None:
-            kwargs["caption"] = _prefix_command_actor(kwargs["caption"], actor)
-        return await original_send_photo(self, *args, **kwargs)
+        # Patch the bot class rather than one Bot instance; PTB Bot implementations
+        # may restrict arbitrary instance attributes.
+        bot_type.send_message = send_message_with_actor
+        bot_type.send_photo = send_photo_with_actor
+        bot_type._sam_command_mentions_installed = True
 
-    # Patch the bot class rather than one Bot instance; PTB Bot implementations
-    # may restrict arbitrary instance attributes.
-    bot_type.send_message = send_message_with_actor
-    bot_type.send_photo = send_photo_with_actor
-    bot_type._sam_command_mentions_installed = True
-
-    # Wrap every registered command, including Sticker Studio commands installed
-    # during post_init. The ContextVar is reset even when a handler raises.
+    # Always wrap every currently registered command, including handlers added
+    # after an earlier middleware install. The ContextVar resets on every path.
     for handlers in application.handlers.values():
         for handler in handlers:
             if not isinstance(handler, CommandHandler):

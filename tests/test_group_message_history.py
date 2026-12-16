@@ -1,5 +1,6 @@
 from types import SimpleNamespace
 
+import asyncio
 import bot
 
 
@@ -43,7 +44,7 @@ def test_remember_group_message_persists_reply_context(monkeypatch):
     chat = SimpleNamespace(id=-100123, type="supergroup")
     update = SimpleNamespace(effective_message=message, effective_chat=chat)
 
-    bot.remember_group_message(update, None)
+    asyncio.run(bot.remember_group_message(update, None))
 
     sql, params = db.calls[0]
     assert "INSERT INTO group_messages" in sql
@@ -67,3 +68,8 @@ def test_group_message_lookup_enforces_seven_day_retention(monkeypatch):
     sql, params = db.calls[0]
     assert "created_at>=?" in sql
     assert params == (-100123, 456, 2_000_000_000 - 7 * 86400)
+
+
+def test_group_message_history_handler_is_async_for_telegram_dispatch():
+    import inspect
+    assert inspect.iscoroutinefunction(bot.remember_group_message)

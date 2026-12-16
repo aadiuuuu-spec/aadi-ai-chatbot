@@ -104,3 +104,39 @@ def test_forget_group_user_removes_member_and_username_cache(monkeypatch):
         ("DELETE FROM group_members WHERE chat_id=? AND user_id=?", (-100123, 456)),
         ("DELETE FROM group_usernames WHERE chat_id=? AND user_id=?", (-100123, 456)),
     ]
+
+
+
+def test_middleware_wraps_command_handlers_added_after_first_install():
+    class FakeBot:
+        async def send_message(self, *args, **kwargs):
+            return kwargs
+
+        async def send_photo(self, *args, **kwargs):
+            return kwargs
+
+    fake_bot = FakeBot()
+    first = CommandHandler("first", lambda *_: None)
+    application = SimpleNamespace(bot=fake_bot, handlers={0: [first]})
+    bot.install_command_mention_middleware(application)
+    assert asyncio.iscoroutinefunction(first.callback)
+
+    calls = []
+    def late_sync_callback(update, context):
+        calls.append(update.effective_user.id)
+        return None
+
+    late = CommandHandler("late", late_sync_callback)
+    application.handlers[0].append(late)
+
+    # The Bot class send-method patch is already installed, but the newly
+    # registered callback must still be wrapped on a subsequent installation.
+    bot.install_command_mention_middleware(application)
+    assert asyncio.iscoroutinefunction(late.callback)
+
+    actor = SimpleNamespace(id=808, first_name="Late Handler")
+    update = SimpleNamespace(effective_user=actor)
+    context = SimpleNamespace(bot=fake_bot)
+    assert asyncio.run(late.callback(update, context)) is None
+    assert calls == [808]
+    assert bot._COMMAND_ACTOR.get() is None

@@ -20,7 +20,7 @@ except ImportError:
     _bidi_get_display = None
 
 from ui.theme import (
-    AVATAR_FALLBACK, CARD_BOX, CARD_RADIUS, DARK_BUBBLE, DEFAULT_GRADIENT,
+    AVATAR_FALLBACK, CARD_BOX, CARD_RADIUS, DEFAULT_QUOTE_BUBBLE, DEFAULT_GRADIENT,
     MAX_QUOTE_CHARS, MAX_QUOTE_LINES, MAX_STICKER_BYTES, MIN_QUOTE_FONT_SIZE,
     MAX_QUOTE_FONT_SIZE, REPLY_BUBBLE, TEXT_MUTED, TEXT_PRIMARY, SOLID_COLORS,
 )
@@ -643,11 +643,11 @@ def _color_luminance(color):
 def _quote_preview_palette(bubble_color=None, gradient_colors=None, text_color=None):
     """Return adaptive reply-pill fill and the quote bubble's readable text fill."""
     if gradient_colors:
-        stops = [tuple(color[:3]) for color in gradient_colors] or [DARK_BUBBLE[:3]]
+        stops = [tuple(color[:3]) for color in gradient_colors] or [DEFAULT_QUOTE_BUBBLE[:3]]
         base = tuple(round(sum(stop[channel] for stop in stops) / len(stops))
                      for channel in range(3))
     else:
-        source = bubble_color or DARK_BUBBLE
+        source = bubble_color or DEFAULT_QUOTE_BUBBLE
         base = tuple(source[:3])
     is_light = _color_luminance(base) > 160
     overlay = (0, 0, 0) if is_light else (255, 255, 255)
@@ -794,14 +794,14 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
             for channel in range(3)
         )
     else:
-        preview_base = bubble_color or DARK_BUBBLE
+        preview_base = bubble_color or DEFAULT_QUOTE_BUBBLE
     preview_text_fill = (
         bubble_text_fill if _color_luminance(preview_base) > 160 else (190, 198, 211, 255)
     )
     canvas = Image.new("RGBA", (512, 512), (0, 0, 0, 0))
     draw = ImageDraw.Draw(canvas)
     if gradient_colors:
-        stops = [tuple(color[:3]) for color in gradient_colors] or [DARK_BUBBLE[:3]]
+        stops = [tuple(color[:3]) for color in gradient_colors] or [DEFAULT_QUOTE_BUBBLE[:3]]
         if len(stops) == 1:
             stops *= 2
         base = Image.new("RGBA", (512, 512), (0, 0, 0, 0))
@@ -819,7 +819,7 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
         base.putalpha(mask)
         canvas.alpha_composite(base)
     else:
-        draw.rounded_rectangle(box, radius=32, fill=bubble_color or DARK_BUBBLE)
+        draw.rounded_rectangle(box, radius=32, fill=bubble_color or DEFAULT_QUOTE_BUBBLE)
 
     # Small lower-left speech tail, matching the quote bubble.
     if not gradient_colors:
@@ -827,7 +827,7 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
             [(left+18, top+card_height-28),
              (left+42, top+card_height-28),
              (left+12, top+card_height-4)],
-            fill=bubble_color or DARK_BUBBLE,
+            fill=bubble_color or DEFAULT_QUOTE_BUBBLE,
         )
 
     avatar = None

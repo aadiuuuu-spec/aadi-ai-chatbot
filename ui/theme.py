@@ -2,9 +2,9 @@
 CANVAS_SIZE = 512
 CARD_BOX = (32, 32, 480, 480)
 CARD_RADIUS = 32
-DARK_BUBBLE = (25, 28, 36, 255)
-TEXT_PRIMARY = (246, 247, 250, 255)
-TEXT_MUTED = (151, 160, 175, 255)
+DEFAULT_QUOTE_BUBBLE = (248, 249, 252, 255)
+TEXT_PRIMARY = (28, 32, 42, 255)
+TEXT_MUTED = (100, 108, 122, 255)
 REPLY_BUBBLE = (105, 69, 48, 255)
 AVATAR_FALLBACK = (77, 91, 118, 255)
 MAX_STICKER_BYTES = 512 * 1024
@@ -17,7 +17,7 @@ SOLID_COLORS = {
     "red": (231, 76, 60, 255),
     "blue": (52, 120, 246, 255),
     "green": (46, 180, 110, 255),
-    "pink": (239, 105, 170, 255),
+    "pink": (255, 192, 203, 255),
     "black": (24, 27, 35, 255),
     "white": (245, 247, 250, 255),
 }
