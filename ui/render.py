@@ -662,6 +662,17 @@ def _quote_preview_palette(bubble_color=None, gradient_colors=None, text_color=N
     return pill_fill, bubble_text_fill
 
 
+def _quote_sender_text_color(bubble_color=None, gradient_colors=None):
+    """Give the sender a subtle accent while preserving contrast on every bubble."""
+    if gradient_colors:
+        stops = [tuple(color[:3]) for color in gradient_colors] or [DARK_BUBBLE[:3]]
+        base = tuple(round(sum(stop[channel] for stop in stops) / len(stops))
+                     for channel in range(3))
+    else:
+        base = tuple((bubble_color or DARK_BUBBLE)[:3])
+    return (43, 112, 79, 255) if _color_luminance(base) > 160 else (112, 207, 190, 255)
+
+
 def _quote_card_geometry(card_width, card_height, canvas_size=512,
                          avatar_size=54, avatar_gap=8, min_margin=16):
     """Center the bubble+avatar as one unit and keep the avatar fully outside."""
@@ -855,9 +866,12 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
 
     draw = ImageDraw.Draw(canvas)
     name_y = top + 18
+    sender_text_fill = _quote_sender_text_color(
+        bubble_color=bubble_color, gradient_colors=gradient_colors,
+    )
     for idx, line in enumerate(sender_lines):
         _draw_rich_line(draw, (left+24, name_y + idx*(name_size+3)), line, name_size,
-                        bubble_text_fill, cache, canvas, bidi=not sender_ltr)
+                        sender_text_fill, cache, canvas, bidi=not sender_ltr)
     if subtitle_text:
         subtitle_y = top + header_height - 19
         draw.text((left+25, subtitle_y), subtitle_text, fill=TEXT_MUTED,
