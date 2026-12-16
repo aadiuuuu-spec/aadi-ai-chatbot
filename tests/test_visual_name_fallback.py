@@ -1,5 +1,7 @@
 """Regression tests for Unicode name rendering in SAM's bitmap cards."""
 
+import pytest
+
 import bot
 import ui.render as renderer
 
