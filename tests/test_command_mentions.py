@@ -48,3 +48,9 @@ def test_command_handler_send_message_and_photo_caption_include_invoker():
     expected = '<a href="tg://user?id=99">Test User</a>\n'
     assert sent[0][2]["text"] == expected + "<b>Command result</b>"
     assert sent[1][2]["caption"] == expected + "<b>Couple match</b>"
+
+
+def test_mention_id_escapes_names_and_links_to_the_user():
+    assert bot.mention_id(123, "Toy & Spirit") == (
+        '<a href="tg://user?id=123">Toy &amp; Spirit</a>'
+    )
