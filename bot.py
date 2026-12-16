@@ -480,7 +480,7 @@ def _prefix_command_actor(text, actor):
     tag = mention(actor)
     if tag in text:
         return text
-    return tag + "\\n" + text
+    return tag + "\n" + text
 
 
 def install_command_mention_middleware(application):
