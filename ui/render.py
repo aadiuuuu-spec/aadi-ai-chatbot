@@ -663,7 +663,7 @@ def _quote_preview_palette(bubble_color=None, gradient_colors=None, text_color=N
 
 
 def _quote_card_geometry(card_width, card_height, canvas_size=512,
-                         avatar_size=54, avatar_gap=8, min_margin=12):
+                         avatar_size=54, avatar_gap=8, min_margin=16):
     """Center the bubble+avatar as one unit and keep the avatar fully outside."""
     max_bubble_width = canvas_size - (2 * min_margin) - avatar_size - avatar_gap
     if card_width > max_bubble_width:
@@ -755,9 +755,9 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
     sender_width = max((_line_width(_clusters(line), name_size, cache, bidi=not sender_ltr) for line in sender_lines), default=0)
     preview_width = max((_line_width(_clusters(line), 16, cache) for line in preview_lines), default=0)
     body_width = max((_line_width(_clusters(line), body_size, cache) for line in body_lines), default=0)
-    # Reserve 54px for the avatar, an 8px gap, and 12px outer margins.
-    # The bubble is capped at 426px so the complete composition fits 512px.
-    card_width = int(max(256, min(426, max(
+    # Reserve 54px for the avatar, an 8px gap, and 16px outer margins.
+    # The bubble is capped at 418px so the full composition stays <=480px.
+    card_width = int(max(256, min(418, max(
         sender_width + 50, preview_width + 52, body_width + 48,
     ))))
 
