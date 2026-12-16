@@ -776,7 +776,7 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
     else:
         preview_base = bubble_color or DARK_BUBBLE
     preview_text_fill = (
-        bubble_text_fill if _color_luminance(preview_base) > 160 else TEXT_MUTED
+        bubble_text_fill if _color_luminance(preview_base) > 160 else (190, 198, 211, 255)
     )
     canvas = Image.new("RGBA", (512, 512), (0, 0, 0, 0))
     draw = ImageDraw.Draw(canvas)
