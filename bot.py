@@ -466,8 +466,13 @@ def touch(u):
         c.execute("UPDATE users SET xp=?,level=? WHERE id=?",(xp,level,u.id))
     return user(u)
 
+def mention_id(user_id, display_name):
+    """Build a safe, clickable Telegram mention from a stored user ID and name."""
+    return f'<a href="tg://user?id={int(user_id)}">{html.escape(str(display_name or "User"))}</a>'
+
+
 def mention(u):
-    return f'<a href="tg://user?id={u.id}">{html.escape(u.first_name or "User")}</a>'
+    return mention_id(u.id, u.first_name or "User")
 
 # Active command actor is scoped to one handler invocation. Bot API send wrappers
 # use it to make the invoking user's name a real Telegram mention consistently.
@@ -2954,7 +2959,7 @@ async def couple(update,ctx):
         compatibility_bar=("▰" * (percent//10))+("▱" * (10-percent//10))
         result_caption=small_caps_html(
             f"💗 <b>COUPLE MATCH</b>\n"
-            f"✦ {html.escape(safe_name(pair[0][1], 'MEMBER 01'))}  ×  {html.escape(safe_name(pair[1][1], 'MEMBER 02'))} ✦\n"
+            f"✦ {mention_id(pair[0][0], safe_name(pair[0][1], 'MEMBER 01'))}  ×  {mention_id(pair[1][0], safe_name(pair[1][1], 'MEMBER 02'))} ✦\n"
             f"💞 <b>COMPATIBILITY:</b> {percent}%\n"
             f"{compatibility_bar}\n"
             f"{html.escape(caption)}\n"
