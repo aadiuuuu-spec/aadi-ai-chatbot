@@ -670,7 +670,7 @@ def _quote_sender_text_color(bubble_color=None, gradient_colors=None):
                      for channel in range(3))
     else:
         base = tuple((bubble_color or DARK_BUBBLE)[:3])
-    return (43, 112, 79, 255) if _color_luminance(base) > 160 else (112, 207, 190, 255)
+    return (24, 27, 35, 255) if _color_luminance(base) > 160 else (112, 207, 190, 255)
 
 
 def _quote_card_geometry(card_width, card_height, canvas_size=512,
