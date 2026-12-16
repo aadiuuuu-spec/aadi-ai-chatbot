@@ -757,7 +757,7 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
     body_width = max((_line_width(_clusters(line), body_size, cache) for line in body_lines), default=0)
     # Reserve 54px for the avatar, an 8px gap, and 16px outer margins.
     # The bubble is capped at 418px so the full composition stays <=480px.
-    card_width = int(max(256, min(418, max(
+    card_width = int(max(256, min(416, max(
         sender_width + 50, preview_width + 52, body_width + 48,
     ))))
 
