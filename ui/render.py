@@ -662,6 +662,24 @@ def _quote_preview_palette(bubble_color=None, gradient_colors=None, text_color=N
     return pill_fill, bubble_text_fill
 
 
+def _quote_card_geometry(card_width, card_height, canvas_size=512,
+                         avatar_size=54, avatar_gap=8, min_margin=12):
+    """Center the bubble+avatar as one unit and keep the avatar fully outside."""
+    max_bubble_width = canvas_size - (2 * min_margin) - avatar_size - avatar_gap
+    if card_width > max_bubble_width:
+        raise ValueError("quote bubble is too wide to preserve the avatar margin")
+    group_width = avatar_size + avatar_gap + card_width
+    group_left = (canvas_size - group_width) // 2
+    bubble_left = group_left + avatar_size + avatar_gap
+    top = (canvas_size - card_height) // 2
+    bubble_box = (bubble_left, top, bubble_left + card_width, top + card_height)
+    avatar_box = (
+        group_left, top + card_height - avatar_size,
+        group_left + avatar_size, top + card_height,
+    )
+    return bubble_box, avatar_box
+
+
 def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
                          photo_bytes=None, reply_preview=None, bubble_color=None,
                          gradient_colors=None, text_color=None,
@@ -737,7 +755,9 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
     sender_width = max((_line_width(_clusters(line), name_size, cache, bidi=not sender_ltr) for line in sender_lines), default=0)
     preview_width = max((_line_width(_clusters(line), 16, cache) for line in preview_lines), default=0)
     body_width = max((_line_width(_clusters(line), body_size, cache) for line in body_lines), default=0)
-    card_width = int(max(256, min(448, max(
+    # Reserve 54px for the avatar, an 8px gap, and 12px outer margins.
+    # The bubble is capped at 426px so the complete composition fits 512px.
+    card_width = int(max(256, min(426, max(
         sender_width + 50, preview_width + 52, body_width + 48,
     ))))
 
@@ -760,9 +780,9 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
     body_height = len(body_lines) * body_line_height
     content_height = header_height + gap + preview_height + 18 + body_height + 20
     card_height = max(142, min(448, content_height))
-    left = max(32, (512-card_width)//2)
-    top = (512-card_height)//2
-    box = (left, top, left+card_width, top+card_height)
+    avatar_size = 54
+    box, avatar_box = _quote_card_geometry(card_width, card_height, avatar_size=avatar_size)
+    left, top = box[:2]
 
     pill_fill, bubble_text_fill = _quote_preview_palette(
         bubble_color=bubble_color, gradient_colors=gradient_colors,
@@ -810,7 +830,6 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
             fill=bubble_color or DARK_BUBBLE,
         )
 
-    avatar_size = 54
     avatar = None
     if avatar_bytes:
         try:
@@ -832,7 +851,7 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
     mask = Image.new("L", (avatar_size,avatar_size), 0)
     ImageDraw.Draw(mask).ellipse((0,0,avatar_size-1,avatar_size-1), fill=255)
     avatar.putalpha(mask)
-    canvas.alpha_composite(avatar, (max(4, left-avatar_size+10), top+card_height-avatar_size+2))
+    canvas.alpha_composite(avatar, avatar_box[:2])
 
     draw = ImageDraw.Draw(canvas)
     name_y = top + 18
