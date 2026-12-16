@@ -469,6 +469,10 @@ def touch(u):
 def mention(u):
     return f'<a href="tg://user?id={u.id}">{html.escape(u.first_name or "User")}</a>'
 
+def mention_id(user_id, display_name):
+    """Build a clickable Telegram mention when only a stored user ID is available."""
+    return f'<a href="tg://user?id={int(user_id)}">{html.escape(display_name or "User")}</a>'
+
 # Active command actor is scoped to one handler invocation. Bot API send wrappers
 # use it to make the invoking user's name a real Telegram mention consistently.
 _COMMAND_ACTOR = ContextVar("sam_command_actor", default=None)
@@ -2954,7 +2958,7 @@ async def couple(update,ctx):
         compatibility_bar=("▰" * (percent//10))+("▱" * (10-percent//10))
         result_caption=small_caps_html(
             f"💗 <b>COUPLE MATCH</b>\n"
-            f"✦ {html.escape(safe_name(pair[0][1], 'MEMBER 01'))}  ×  {html.escape(safe_name(pair[1][1], 'MEMBER 02'))} ✦\n"
+            f"✦ {mention_id(pair[0][0], safe_name(pair[0][1], 'MEMBER 01'))}  ×  {mention_id(pair[1][0], safe_name(pair[1][1], 'MEMBER 02'))} ✦\n"
             f"💞 <b>COMPATIBILITY:</b> {percent}%\n"
             f"{compatibility_bar}\n"
             f"{html.escape(caption)}\n"
@@ -2972,7 +2976,7 @@ async def couple(update,ctx):
         await ctx.bot.send_message(
             chat_id=chat.id,
             text=small_caps_html(
-                f"💗 <b>COUPLE MATCH</b>\n{html.escape(pair[0][1])} × {html.escape(pair[1][1])}\nCompatibility: <b>{percent}%</b>\n{html.escape(caption)}"
+                f"💗 <b>COUPLE MATCH</b>\n{mention_id(pair[0][0], pair[0][1])} × {mention_id(pair[1][0], pair[1][1])}\nCompatibility: <b>{percent}%</b>\n{html.escape(caption)}"
             ),
             parse_mode="HTML",
         )
