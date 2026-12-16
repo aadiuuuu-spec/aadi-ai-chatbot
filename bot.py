@@ -1,4 +1,5 @@
 import asyncio, base64, html, io, logging, os, random, re, sqlite3, time, unicodedata
+from contextvars import ContextVar
 
 SMALL_CAPS_MAP = str.maketrans({
     "a":"ᴀ","b":"ʙ","c":"ᴄ","d":"ᴅ","e":"ᴇ","f":"ғ","g":"ɢ","h":"ʜ","i":"ɪ","j":"ᴊ","k":"ᴋ","l":"ʟ","m":"ᴍ","n":"ɴ","o":"ᴏ","p":"ᴘ","q":"ǫ","r":"ʀ","s":"s","t":"ᴛ","u":"ᴜ","v":"ᴠ","w":"ᴡ","x":"x","y":"ʏ","z":"ᴢ",
@@ -465,8 +466,74 @@ def touch(u):
         c.execute("UPDATE users SET xp=?,level=? WHERE id=?",(xp,level,u.id))
     return user(u)
 
+def mention_id(user_id, display_name):
+    """Build a safe, clickable Telegram mention from a stored user ID and name."""
+    return f'<a href="tg://user?id={int(user_id)}">{html.escape(str(display_name or "User"))}</a>'
+
+
 def mention(u):
-    return f'<a href="tg://user?id={u.id}">{html.escape(u.first_name or "User")}</a>'
+    return mention_id(u.id, u.first_name or "User")
+
+# Active command actor is scoped to one handler invocation. Bot API send wrappers
+# use it to make the invoking user's name a real Telegram mention consistently.
+_COMMAND_ACTOR = ContextVar("sam_command_actor", default=None)
+
+
+def _prefix_command_actor(text, actor):
+    if not isinstance(text, str) or actor is None:
+        return text
+    tag = mention(actor)
+    if tag in text:
+        return text
+    return tag + "\n" + text
+
+
+def install_command_mention_middleware(application):
+    """Add a clickable invoker mention to every text/photo response sent by commands."""
+    bot_type = type(application.bot)
+    if getattr(bot_type, "_sam_command_mentions_installed", False):
+        return
+
+    original_send_message = bot_type.send_message
+    async def send_message_with_actor(self, *args, **kwargs):
+        actor = _COMMAND_ACTOR.get()
+        if actor is not None:
+            if "text" in kwargs:
+                kwargs["text"] = _prefix_command_actor(kwargs["text"], actor)
+            elif len(args) > 1:
+                args = (args[0], _prefix_command_actor(args[1], actor), *args[2:])
+        return await original_send_message(self, *args, **kwargs)
+
+    original_send_photo = bot_type.send_photo
+    async def send_photo_with_actor(self, *args, **kwargs):
+        actor = _COMMAND_ACTOR.get()
+        if actor is not None and kwargs.get("caption") is not None:
+            kwargs["caption"] = _prefix_command_actor(kwargs["caption"], actor)
+        return await original_send_photo(self, *args, **kwargs)
+
+    # Patch the bot class rather than one Bot instance; PTB Bot implementations
+    # may restrict arbitrary instance attributes.
+    bot_type.send_message = send_message_with_actor
+    bot_type.send_photo = send_photo_with_actor
+    bot_type._sam_command_mentions_installed = True
+
+    # Wrap every registered command, including Sticker Studio commands installed
+    # during post_init. The ContextVar is reset even when a handler raises.
+    for handlers in application.handlers.values():
+        for handler in handlers:
+            if not isinstance(handler, CommandHandler):
+                continue
+            callback = handler.callback
+            if getattr(callback, "_sam_command_mention_wrapped", False):
+                continue
+            async def command_with_actor(update, context, _callback=callback):
+                token = _COMMAND_ACTOR.set(getattr(update, "effective_user", None))
+                try:
+                    return await _callback(update, context)
+                finally:
+                    _COMMAND_ACTOR.reset(token)
+            command_with_actor._sam_command_mention_wrapped = True
+            handler.callback = command_with_actor
 
 def target(update):
     return update.message.reply_to_message.from_user if update.message and update.message.reply_to_message else None
@@ -2892,7 +2959,7 @@ async def couple(update,ctx):
         compatibility_bar=("▰" * (percent//10))+("▱" * (10-percent//10))
         result_caption=small_caps_html(
             f"💗 <b>COUPLE MATCH</b>\n"
-            f"✦ {html.escape(safe_name(pair[0][1], 'MEMBER 01'))}  ×  {html.escape(safe_name(pair[1][1], 'MEMBER 02'))} ✦\n"
+            f"✦ {mention_id(pair[0][0], safe_name(pair[0][1], 'MEMBER 01'))}  ×  {mention_id(pair[1][0], safe_name(pair[1][1], 'MEMBER 02'))} ✦\n"
             f"💞 <b>COMPATIBILITY:</b> {percent}%\n"
             f"{compatibility_bar}\n"
             f"{html.escape(caption)}\n"
@@ -2910,7 +2977,7 @@ async def couple(update,ctx):
         await ctx.bot.send_message(
             chat_id=chat.id,
             text=small_caps_html(
-                f"💗 <b>COUPLE MATCH</b>\n{html.escape(pair[0][1])} × {html.escape(pair[1][1])}\nCompatibility: <b>{percent}%</b>\n{html.escape(caption)}"
+                f"💗 <b>COUPLE MATCH</b>\n{mention_id(pair[0][0], pair[0][1])} × {mention_id(pair[1][0], pair[1][1])}\nCompatibility: <b>{percent}%</b>\n{html.escape(caption)}"
             ),
             parse_mode="HTML",
         )
@@ -3356,7 +3423,7 @@ async def sam_error_handler(update, ctx):
         try:
             await safe_reply_text(
                 msg,
-                small_caps_html("❌ <b>COMMAND ERROR</b>\\nAn unexpected error occurred while processing this command. Please try again later."),
+                small_caps_html("❌ <b>COMMAND ERROR</b>\nAn unexpected error occurred while processing this command. Please try again later."),
                 parse_mode="HTML",
             )
         except Exception:
@@ -3543,6 +3610,7 @@ async def post_init(application):
     from sticker_studio import install_sticker_studio
 
     await install_sticker_studio(application)
+    install_command_mention_middleware(application)
     await set_sam_commands(application)
 
 
