@@ -114,8 +114,9 @@ def test_username_lookup_can_resolve_other_bot_admin_without_cache(monkeypatch):
     expected_user = SimpleNamespace(id=777002, username="im_bakabot", is_bot=True)
 
     class FakeBot:
-        async def get_chat_administrators(self, chat_id):
+        async def get_chat_administrators(self, chat_id, *, api_kwargs=None):
             assert chat_id == -100123
+            assert api_kwargs == {"return_bots": True}
             return [SimpleNamespace(user=expected_user)]
 
     target, error = asyncio.run(bot.resolve_moderation_target(
