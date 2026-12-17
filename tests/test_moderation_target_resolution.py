@@ -5,8 +5,9 @@ import bot
 
 
 class FakeCursor:
-    def __init__(self, row):
+    def __init__(self, row, username="im_bakabot"):
         self.row = row
+        self.username = username
 
     def fetchone(self):
         return self.row
@@ -25,7 +26,7 @@ class FakeConnection:
     def execute(self, sql, params):
         assert "FROM group_usernames WHERE username=?" in sql
         assert "ORDER BY CASE WHEN chat_id=? THEN 0 ELSE 1 END" in sql
-        assert params == ("im_bakabot", -100123)
+        assert params == (self.username, -100123)
         return FakeCursor(self.row)
 
 
@@ -89,7 +90,7 @@ def test_username_resolution_rejects_private_chat(monkeypatch):
 
 
 def test_username_lookup_can_resolve_current_group_bot_admin_without_cache(monkeypatch):
-    monkeypatch.setattr(bot, "conn", lambda: FakeConnection(None))
+    monkeypatch.setattr(bot, "conn", lambda: FakeConnection(None, "samxchatbot"))
     expected_user = SimpleNamespace(id=777001, username="samxchatbot", is_bot=True)
 
     class FakeBot:
