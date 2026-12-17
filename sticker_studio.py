@@ -201,9 +201,15 @@ async def _quote_avatar_bytes(context, sender):
 # ordinary User object delivered with a group message. A lookup is best-effort:
 # users who have never opened a private chat with the bot may not be resolvable.
 _TELEGRAM_ACCENT_FALLBACKS = {
-    0: (232, 83, 91), 1: (225, 133, 55), 2: (169, 105, 225),
-    3: (61, 174, 112), 4: (42, 177, 199), 5: (67, 139, 220),
-    6: (222, 94, 145),
+    # (dark-theme foreground, light-theme foreground) for Telegram's basic
+    # theme-customisable accent IDs. Explicit server palette data wins below.
+    0: ((239, 103, 111), (190, 45, 54)),
+    1: ((244, 165, 83), (184, 91, 28)),
+    2: ((192, 139, 244), (119, 61, 176)),
+    3: ((95, 205, 145), (36, 133, 79)),
+    4: ((91, 211, 225), (20, 130, 150)),
+    5: ((113, 174, 246), (43, 101, 176)),
+    6: ((242, 139, 183), (178, 58, 112)),
 }
 
 
@@ -225,14 +231,14 @@ def _accent_color_from_id(color_id, *, light_bubble=False):
         for entry in AccentColor:
             if getattr(entry, "identifier", None) != color_id:
                 continue
-            values = getattr(entry, "dark_colors" if light_bubble else "light_colors", ())
+            values = getattr(entry, "light_colors" if light_bubble else "dark_colors", ())
             if values:
                 return _telegram_rgb(values[0])
     except (ImportError, TypeError, AttributeError):
         pass
     fallback = _TELEGRAM_ACCENT_FALLBACKS.get(color_id)
     if fallback:
-        return (*fallback, 255)
+        return (*fallback[1 if light_bubble else 0], 255)
     return None
 
 
