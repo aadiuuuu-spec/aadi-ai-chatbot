@@ -783,18 +783,38 @@ def _hydrate_quote_from_history(replied, chat_id, lookup, *, include_parent=Fals
             retained_entities = json.loads(row.get("entities_json") or "[]")
         except (TypeError, ValueError):
             retained_entities = []
+        try:
+            forward_metadata = json.loads(row.get("forward_metadata_json") or "{}")
+        except (TypeError, ValueError):
+            forward_metadata = {}
+
+        def as_namespace(value):
+            if isinstance(value, dict):
+                return SimpleNamespace(**{
+                    key: as_namespace(item) for key, item in value.items()
+                })
+            if isinstance(value, list):
+                return [as_namespace(item) for item in value]
+            return value
+
+        def forward_value(field):
+            live_value = getattr(message, field, None)
+            if live_value is not None:
+                return live_value
+            return as_namespace(forward_metadata.get(field))
+
         values = {
             "message_id": row.get("msg_id") or getattr(message, "message_id", None),
             "from_user": sender,
-            # Keep Telegram's original forward/sender attribution when the live
-            # replied-to Message object is available during history hydration.
-            "forward_origin": getattr(message, "forward_origin", None),
-            "forward_from": getattr(message, "forward_from", None),
-            "forward_from_chat": getattr(message, "forward_from_chat", None),
-            "forward_sender_name": getattr(message, "forward_sender_name", None),
-            "forward_date": getattr(message, "forward_date", None),
-            "sender_chat": getattr(message, "sender_chat", None),
-            "is_automatic_forward": getattr(message, "is_automatic_forward", None),
+            # Prefer Telegram's live objects, otherwise rebuild the stored
+            # forward attribution so history-only quote previews retain it.
+            "forward_origin": forward_value("forward_origin"),
+            "forward_from": forward_value("forward_from"),
+            "forward_from_chat": forward_value("forward_from_chat"),
+            "forward_sender_name": forward_value("forward_sender_name"),
+            "forward_date": forward_value("forward_date"),
+            "sender_chat": forward_value("sender_chat"),
+            "is_automatic_forward": forward_value("is_automatic_forward"),
             "text": row.get("text") or getattr(message, "text", None) or "",
             "entities": retained_entities or getattr(message, "entities", None),
             "caption_entities": retained_entities or getattr(message, "caption_entities", None),
