@@ -470,6 +470,68 @@ async def _extract_video_frame(raw):
     return stdout
 
 
+def _message_sender_details(message):
+    """Resolve visible sender identity for normal and forwarded Telegram messages."""
+    sender = getattr(message, "from_user", None)
+    if sender:
+        return sender, getattr(sender, "full_name", None) or getattr(sender, "first_name", None) or "Telegram User"
+    sender_chat = getattr(message, "sender_chat", None)
+    if sender_chat:
+        return None, getattr(sender_chat, "title", None) or getattr(sender_chat, "username", None) or "Telegram Channel"
+    origin = getattr(message, "forward_origin", None)
+    origin_type = getattr(origin, "type", None)
+    if origin_type == "user":
+        forwarded = getattr(origin, "sender_user", None)
+        if forwarded:
+            return forwarded, getattr(forwarded, "full_name", None) or getattr(forwarded, "first_name", None) or "Forwarded user"
+    if origin_type == "hidden_user":
+        return None, getattr(origin, "sender_user_name", None) or "Hidden sender"
+    if origin_type == "chat":
+        forwarded = getattr(origin, "sender_chat", None)
+        if forwarded:
+            return None, getattr(forwarded, "title", None) or "Forwarded chat"
+    if origin_type == "channel":
+        forwarded = getattr(origin, "chat", None)
+        if forwarded:
+            return None, getattr(forwarded, "title", None) or "Forwarded channel"
+    forwarded = getattr(message, "forward_from", None)
+    if forwarded:
+        return forwarded, getattr(forwarded, "full_name", None) or "Forwarded user"
+    return None, getattr(message, "forward_sender_name", None) or "Forwarded message"
+
+
+def _serialize_message_entities(entities):
+    """Keep Telegram formatting metadata in a small renderer-safe shape."""
+    output = []
+    for entity in entities or ():
+        if isinstance(entity, dict):
+            data = entity
+        else:
+            try:
+                data = entity.to_dict()
+            except Exception:
+                data = {key: getattr(entity, key, None) for key in (
+                    "type", "offset", "length", "url", "language", "custom_emoji_id"
+                )}
+        if not isinstance(data, dict):
+            continue
+        kind, offset, length = data.get("type"), data.get("offset"), data.get("length")
+        if not isinstance(kind, str) or not isinstance(offset, int) or not isinstance(length, int):
+            continue
+        item = {"type": kind, "offset": offset, "length": length}
+        for key in ("url", "language", "custom_emoji_id"):
+            if isinstance(data.get(key), str):
+                item[key] = data[key]
+        output.append(item)
+    return output
+
+
+def _shift_entity_offsets(entities, prefix):
+    """Shift Telegram UTF-16 entity offsets after a sender label is prepended."""
+    shift = len((prefix or "").encode("utf-16-le")) // 2
+    return [dict(entity, offset=entity["offset"] + shift) for entity in entities or ()]
+
+
 def extract_quote_payload(replied, include_reply_preview=False, anonymize=False):
     """Convert a Telegram message into a small, renderer-independent payload."""
     photo = getattr(replied, "photo", None)
@@ -515,8 +577,13 @@ def extract_quote_payload(replied, include_reply_preview=False, anonymize=False)
             if not file_size or file_size <= 20 * 1024 * 1024:
                 return {"kind": "photo", "photo_file_id": document.file_id, "image_only": True}
 
-    sender = getattr(replied, "from_user", None)
+    sender, resolved_sender_name = _message_sender_details(replied)
+    is_caption = not bool(getattr(replied, "text", None))
     message_text = getattr(replied, "text", None) or getattr(replied, "caption", None) or ""
+    entities = _serialize_message_entities(
+        getattr(replied, "entities", None) if not is_caption
+        else getattr(replied, "caption_entities", None)
+    )
     if not message_text:
         if getattr(replied, "sticker", None):
             message_text = "Sent a sticker"
@@ -536,19 +603,32 @@ def extract_quote_payload(replied, include_reply_preview=False, anonymize=False)
             message_text = "Shared a message"
 
     preview = ""
+    reply_entities = []
     parent = getattr(replied, "reply_to_message", None)
     if include_reply_preview and parent:
+        parent_is_caption = not bool(getattr(parent, "text", None))
         parent_text = getattr(parent, "text", None) or getattr(parent, "caption", None)
-        preview = parent_text or ("Photo" if getattr(parent, "photo", None) else "Media message")
-        parent_sender = getattr(getattr(parent, "from_user", None), "full_name", None)
-        if parent_sender and not anonymize:
-            preview = f"{parent_sender}: {preview}"
+        preview_body = parent_text or ("Photo" if getattr(parent, "photo", None) else "Media message")
+        parent_entities = _serialize_message_entities(
+            getattr(parent, "entities", None) if not parent_is_caption
+            else getattr(parent, "caption_entities", None)
+        )
+        _, parent_sender_name = _message_sender_details(parent)
+        if parent_sender_name and not anonymize:
+            prefix = f"{parent_sender_name}: "
+            preview = prefix + preview_body
+            reply_entities = _shift_entity_offsets(parent_entities, prefix)
+        else:
+            preview = preview_body
+            reply_entities = parent_entities
     return {
         "kind": "text",
         "sender": None if anonymize else sender,
-        "sender_name": "Anonymous" if anonymize else (getattr(sender, "full_name", None) or "Telegram User"),
+        "sender_name": "Anonymous" if anonymize else resolved_sender_name,
         "message_text": message_text,
+        "entities": [] if anonymize else entities,
         "reply_preview": preview,
+        "reply_entities": [] if anonymize else reply_entities,
     }
 
 
