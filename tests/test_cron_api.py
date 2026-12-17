@@ -29,13 +29,6 @@ def test_cron_initializes_database_and_bot_then_delivers_games(monkeypatch):
     monkeypatch.setenv("CRON_SECRET", "test-secret")
     monkeypatch.setattr(cron, "TOKEN", "test-token")
     lifecycle = {"database": 0, "initialized": 0, "shutdown": 0}
-    fake_bot = object()
-
-    class FakeTelegramBot:
-        def __new__(cls, token):
-            assert token == "test-token"
-            return fake_bot
-
     # asyncio.to_thread invokes the synchronous initializer in a worker thread.
     def init_database():
         lifecycle["database"] += 1
@@ -96,3 +89,19 @@ def test_cron_shuts_down_bot_when_delivery_fails(monkeypatch):
         asyncio.run(cron.cron_number_games("Bearer test-secret", force=True))
 
     assert lifecycle == {"initialized": 1, "shutdown": 1}
+
+
+def test_cron_requires_bot_token_before_database_initialization(monkeypatch):
+    monkeypatch.setenv("CRON_SECRET", "test-secret")
+    monkeypatch.setattr(cron, "TOKEN", "")
+    monkeypatch.setattr(
+        cron,
+        "init",
+        lambda: (_ for _ in ()).throw(AssertionError("database must not initialize")),
+    )
+
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(cron.cron_number_games("Bearer test-secret", force=True))
+
+    assert error.value.status_code == 500
+    assert error.value.detail == "BOT_TOKEN is not configured"
