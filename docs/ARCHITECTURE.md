@@ -7,18 +7,25 @@ Sam is a Telegram bot served through FastAPI on Vercel. The runtime uses Python 
 ## Current repository layout
 
 ```text
+.env.example                 documented environment variables
+.python-version              pinned Python runtime
 api/
-  index.py                 authenticated Telegram webhook
-  cron.py                  lightweight scheduled number-game delivery
-bot.py                     current command/application core (large legacy module)
-command_utils.py           shared parsing and Telegram error helpers
-sticker_studio.py          /q, /sticker, /own, /pack and related handlers
-ui/
-  render.py                reusable sticker/quote rendering
-  theme.py                 renderer theme constants
+  index.py                   authenticated Telegram webhook
+  cron.py                    lightweight scheduled number-game delivery
+assets/
+  emoji/                     rendered emoji image assets
+  fonts/                     bundled Unicode fallback fonts and licenses
+bot.py                       current command/application core
+command_utils.py             shared parsing and Telegram error helpers
+docs/
+  ARCHITECTURE.md             current runtime and repository architecture
+  UPGRADE_ROADMAP.md          staged modernization plan
+requirements.txt              Python dependencies
 scripts/
   render_nested_reply_previews.py  deterministic nested-reply PNG previews
+sticker_studio.py             /q, /sticker, /own, /pack and related handlers
 tests/
+  conftest.py
   test_bot_regressions.py
   test_command_mentions.py
   test_command_utils.py
@@ -31,9 +38,11 @@ tests/
   test_render_regressions.py
   test_sticker_history_regressions.py
   test_sticker_studio.py
-.github/workflows/
-  tests.yml                compile + unit/regression test gate
-  number-game.yml          scheduled group number event
+  test_visual_name_fallback.py
+ui/
+  render.py                   reusable sticker/quote rendering
+  theme.py                    renderer theme constants
+vercel.json                   serverless routing and cron schedule
 ```
 
 ## Current implementation
