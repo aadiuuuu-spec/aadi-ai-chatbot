@@ -567,7 +567,6 @@ def _draw_rich_line(draw, xy, text, size, fill, cache, emoji_layer, *, bidi=True
                     entities=None, source_offset=0):
     x, y = xy
     run, active_font, active_styles = [], None, frozenset()
-    ranges = _telegram_entity_ranges(entities and entities.get("_source", "") or "", entities) if False else []
     # Entity offsets are resolved against the original source text by the caller.
     # Here they are supplied as already-normalized codepoint spans.
     ranges = entities or []
