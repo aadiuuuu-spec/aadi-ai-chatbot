@@ -26,6 +26,7 @@ COLORS = {
     "cyan": (60, 190, 210), "grey": (110, 120, 135), "gray": (110, 120, 135),
 }
 DEFAULT_COLORS = [(94, 82, 220), (236, 92, 150)]
+QUOTE_AVATAR_CACHE_TTL_SECONDS = 300
 
 
 def _font(size):
@@ -177,7 +178,7 @@ async def _quote_avatar_bytes(context, sender):
     cache = cache.setdefault("quote_avatar_cache", {})
     key = f"user:{sender.id}"
     cached = cache.get(key)
-    if cached and time.time() - cached[0] < 3600:
+    if cached and time.time() - cached[0] < QUOTE_AVATAR_CACHE_TTL_SECONDS:
         return cached[1]
     try:
         photos = await asyncio.wait_for(
@@ -367,10 +368,40 @@ def extract_quote_payload(replied, include_reply_preview=False, anonymize=False)
         return {"kind": "photo", "photo_file_id": photo[-1].file_id, "image_only": True}
     if animation or video or video_note:
         media = animation or video or video_note
+        thumbnail = getattr(media, "thumbnail", None) or getattr(media, "thumb", None)
+        # Large media can exceed Telegram's cloud Bot API download limit. Prefer
+        # its Telegram-generated thumbnail in that case instead of failing /q.
+        file_size = getattr(media, "file_size", None)
+        if thumbnail and file_size and file_size > 20 * 1024 * 1024:
+            return {"kind": "photo", "photo_file_id": thumbnail.file_id, "image_only": True}
         return {
             "kind": "video", "media_file_id": media.file_id,
             "frame_only": True, "image_only": True,
         }
+
+    sticker = getattr(replied, "sticker", None)
+    if sticker:
+        thumbnail = getattr(sticker, "thumbnail", None) or getattr(sticker, "thumb", None)
+        is_animated = bool(getattr(sticker, "is_animated", False))
+        is_video_sticker = bool(getattr(sticker, "is_video", False))
+        if is_animated or is_video_sticker:
+            if thumbnail:
+                return {"kind": "photo", "photo_file_id": thumbnail.file_id, "image_only": True}
+            # TGS/WebM stickers are not directly decodable by Pillow.
+        else:
+            # Static Telegram stickers are WebP images and can be rendered as
+            # image-only quote stickers without raster conversion elsewhere.
+            return {"kind": "photo", "photo_file_id": sticker.file_id, "image_only": True}
+
+    document = getattr(replied, "document", None)
+    if document:
+        mime_type = (getattr(document, "mime_type", None) or "").lower()
+        file_name = (getattr(document, "file_name", None) or "").lower()
+        image_extensions = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".tif", ".tiff")
+        if mime_type.startswith("image/") or file_name.endswith(image_extensions):
+            file_size = getattr(document, "file_size", None)
+            if not file_size or file_size <= 20 * 1024 * 1024:
+                return {"kind": "photo", "photo_file_id": document.file_id, "image_only": True}
 
     sender = getattr(replied, "from_user", None)
     message_text = getattr(replied, "text", None) or getattr(replied, "caption", None) or ""
