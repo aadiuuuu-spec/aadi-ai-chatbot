@@ -2,6 +2,8 @@
 import asyncio
 import io
 import inspect
+import json
+import random
 import re
 import logging
 import time
@@ -23,7 +25,9 @@ COLORS = {
     "red": (231, 76, 60), "blue": (91, 145, 205), "green": (46, 180, 110),
     "pink": (255, 192, 203), "purple": (142, 91, 210), "black": (24, 27, 35),
     "white": (245, 247, 250), "yellow": (255, 205, 65), "orange": (245, 145, 55),
-    "cyan": (60, 190, 210), "grey": (110, 120, 135), "gray": (110, 120, 135),
+    "cyan": (60, 190, 210), "teal": (35, 155, 145), "indigo": (85, 95, 205),
+    "magenta": (205, 65, 155), "lime": (135, 185, 55), "brown": (145, 95, 65),
+    "grey": (110, 120, 135), "gray": (110, 120, 135),
 }
 DEFAULT_COLORS = [(94, 82, 220), (236, 92, 150)]
 QUOTE_AVATAR_CACHE_TTL_SECONDS = 300
@@ -296,15 +300,29 @@ def _parse_q_options(args):
     else:
         tokens = [part for value in (args or []) for part in str(value).strip().lower().split()]
 
-    flags = {"r", "p", "i", "c", "anon"}
-    scale_tokens = [token for token in tokens if re.fullmatch(r"s(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)", token)]
-    count_tokens = [token for token in tokens if re.fullmatch(r"[0-9]+", token)]
-    if any(tokens.count(flag) > 1 for flag in flags) or len(scale_tokens) > 1 or len(count_tokens) > 1:
+    aliases = {
+        "r": "r", "reply": "r", "p": "p", "png": "p",
+        "i": "i", "img": "i", "c": "c", "crop": "c",
+        "anon": "anon", "hidden": "anon",
+    }
+    parsed_flags, scale_tokens, count_tokens, colors = set(), [], [], []
+    for token in tokens:
+        if token in aliases:
+            parsed_flags.add(aliases[token])
+        elif len(token) > 1 and all(char in "rpic" for char in token):
+            parsed_flags.update(token)
+        elif re.fullmatch(r"s(?:[0-9]+(?:\\.[0-9]+)?|\\.[0-9]+)", token):
+            scale_tokens.append(token)
+        elif re.fullmatch(r"[0-9]+", token):
+            count_tokens.append(token)
+        elif token == "random" or token in COLORS or re.fullmatch(r"#[0-9a-f]{6}", token):
+            colors.append(token)
+        else:
+            raise ValueError("Unsupported Q options")
+    if len(scale_tokens) > 1 or len(count_tokens) > 1 or len(colors) > 1:
         raise ValueError("Unsupported Q options")
-    output_flags = [flag for flag in ("p", "i") if flag in tokens]
-    colors = [token for token in tokens if token not in flags and token not in scale_tokens and token not in count_tokens]
-    if len(output_flags) > 1 or len(colors) > 1:
-        raise ValueError("Unsupported Q options")
+    if "p" in parsed_flags and "i" in parsed_flags:
+        raise ValueError("Choose either PNG photo (p) or PNG document (i), not both.")
 
     count = int(count_tokens[0]) if count_tokens else 1
     if not 1 <= count <= 10:
@@ -315,18 +333,18 @@ def _parse_q_options(args):
     bubble_color = None
     if colors:
         color = colors[0]
-        if color in COLORS:
+        if color == "random":
+            bubble_color = tuple(random.choice(list(COLORS.values()))) + (255,)
+        elif color in COLORS:
             bubble_color = tuple(COLORS[color]) + (255,)
-        elif re.fullmatch(r"#[0-9a-f]{6}", color):
-            bubble_color = tuple(int(color[index:index + 2], 16) for index in (1, 3, 5)) + (255,)
         else:
-            raise ValueError("Unsupported Q options")
+            bubble_color = tuple(int(color[index:index + 2], 16) for index in (1, 3, 5)) + (255,)
     return {
-        "include_reply_preview": "r" in tokens,
+        "include_reply_preview": "r" in parsed_flags,
         "bubble_color": bubble_color,
-        "output": "photo" if "p" in tokens else "document" if "i" in tokens else "sticker",
-        "crop_media": "c" in tokens,
-        "anonymize": "anon" in tokens,
+        "output": "photo" if "p" in parsed_flags else "document" if "i" in parsed_flags else "sticker",
+        "crop_media": "c" in parsed_flags,
+        "anonymize": "anon" in parsed_flags,
         "scale": scale,
         "count": count,
     }
