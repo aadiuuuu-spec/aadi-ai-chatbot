@@ -204,10 +204,14 @@ def _script_font(cluster, size, cache):
             except (OSError, RuntimeError, ValueError):
                 cache[key] = None
         font = cache[key]
+        # A mark-only grapheme must use a font that actually contains that
+        # combining code point. Previously marks_only short-circuited this
+        # check and always selected the first (Latin) font, even when the mark
+        # existed only in NotoSansMath/Ethiopic/Hebrew. This silently dropped
+        # accents and left broken-looking decorative names.
         if font is not None and (
-            marks_only
-            or _font_has_glyph(font, cluster)
-            or (bases and _font_has_glyph(font, "".join(bases)))
+            _font_has_glyph(font, cluster)
+            or (not marks_only and bases and _font_has_glyph(font, "".join(bases)))
         ):
             return font
     return cache.get((candidates[0][0], size)) or ImageFont.load_default(size=size)
@@ -305,17 +309,12 @@ def _emoji_png(cluster):
     if key not in _EMOJI_CACHE:
         path = EMOJI_DIR / f"{key}.png"
         if not path.is_file():
-            # A new Unicode emoji may not be in the curated offline Twemoji set.
-            # Keep the quote usable with a neutral tile instead of a tofu glyph.
-            log.warning("Emoji asset is not bundled: %s; using neutral fallback", key)
-            tile = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
-            placeholder = Image.new("RGBA", (56, 56), (92, 101, 116, 255))
-            ImageDraw.Draw(placeholder).rounded_rectangle((0, 0, 55, 55), radius=14, fill=(92, 101, 116, 255))
-            ImageDraw.Draw(placeholder).ellipse(
-                (18, 18, 38, 38), outline=(235, 239, 245, 230), width=3,
-            )
-            tile.alpha_composite(placeholder, (4, 4))
-            _EMOJI_CACHE[key] = tile
+            # Do not draw a generic square/circle in place of an unsupported
+            # emoji: it looks like a broken glyph in the finished sticker.
+            # Keep layout stable with a transparent advance; known emoji still
+            # use the bundled Twemoji PNGs below.
+            log.warning("Emoji asset is not bundled: %s; omitting unsupported emoji", key)
+            _EMOJI_CACHE[key] = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
         else:
             try:
                 with Image.open(path) as source:
@@ -325,14 +324,9 @@ def _emoji_png(cluster):
                     _EMOJI_CACHE[key] = source.convert("RGBA")
             except (OSError, ValueError) as exc:
                 log.warning("Emoji asset is invalid: %s; using placeholder", key, exc_info=True)
-                tile = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
-                placeholder = Image.new("RGBA", (56, 56), (92, 101, 116, 255))
-                ImageDraw.Draw(placeholder).rounded_rectangle((0, 0, 55, 55), radius=14, fill=(92, 101, 116, 255))
-                ImageDraw.Draw(placeholder).ellipse(
-                    (18, 18, 38, 38), outline=(235, 239, 245, 230), width=3,
-                )
-                tile.alpha_composite(placeholder, (4, 4))
-                _EMOJI_CACHE[key] = tile
+                # Invalid assets are omitted rather than replaced by a fake
+                # square glyph. This avoids introducing a visible box artifact.
+                _EMOJI_CACHE[key] = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
     return _EMOJI_CACHE[key]
 
 
