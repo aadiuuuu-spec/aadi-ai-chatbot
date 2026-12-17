@@ -1334,15 +1334,15 @@ def test_q_count_reports_missing_history_instead_of_silently_quoting_one(monkeyp
     msg = Message()
     update = SimpleNamespace(effective_message=msg, effective_user=SimpleNamespace(id=1))
     asyncio.run(sticker_studio.q_command(update, SimpleNamespace(args=["3"])))
-    assert "Could not find 3 recent messages" in msg.sent
+    assert "Could not find the replied message" in msg.sent
 
 
 
 def test_q_multi_message_success_renders_transcript_and_sends_sticker(monkeypatch):
     rows = [
-        {"name": "Alice", "text": "First line", "reply_to_id": 5},
-        {"name": "Bob", "text": "Second line", "reply_to_id": None},
-        {"name": "Cara", "text": "Third line", "reply_to_id": None},
+        {"msg_id": 28, "name": "Alice", "text": "First line", "reply_to_id": 5},
+        {"msg_id": 29, "name": "Bob", "text": "Second line", "reply_to_id": None},
+        {"msg_id": 30, "name": "Cara", "text": "Third line", "reply_to_id": None},
     ]
     monkeypatch.setattr(sticker_studio, "_lookup_group_messages", lambda *args: rows)
     monkeypatch.setattr(
