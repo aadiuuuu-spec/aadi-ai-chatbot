@@ -741,9 +741,7 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
     max_inner_width = 348
     # Match the supplied reference: the card carries a fixed BAKA wordmark;
     # the quoted sender remains represented by the external Telegram avatar.
-    sender_ltr = True
     name_size = 27
-    sender_lines = ["BAKA"]
     sender_width = _line_width(_clusters("BAKA"), name_size, cache)
 
     preview_size = 16
@@ -773,7 +771,6 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
     card_width = int(max(card_width, min(396, sender_width + 94)))
     body_inner_width = card_width - 48
     preview_inner_width = card_width - 52
-    sender_inner_width = card_width - 48
 
     # Reflow at the final measured width and reduce type size only when needed.
     body_lines = _wrap_rich(body, body_size, body_inner_width, cache)
@@ -782,10 +779,8 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
         body_lines = _wrap_rich(body, body_size, body_inner_width, cache)
     preview_lines = _wrap_rich(preview, preview_size, preview_inner_width, cache)[:2] if preview else []
     preview_line_height, preview_height = _preview_dimensions(preview_lines, preview_size, cache)
-    sender_lines = ["BAKA"]
-
     body_line_height = body_size + 4
-    header_height = max(58, 22 + len(sender_lines) * (name_size + 3) + (14 if subtitle_text else 0))
+    header_height = max(58, 22 + name_size + 3 + (14 if subtitle_text else 0))
     gap = 12 if preview_lines else 0
     body_top_padding = 14
     bottom_padding = 18
