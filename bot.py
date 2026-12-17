@@ -324,7 +324,7 @@ def get_group_messages_before(chat_id, message_id, count):
     count = max(1, min(int(count), 10))
     with conn() as c:
         rows = c.execute(
-            "SELECT chat_id,msg_id,reply_to_id,user_id,name,text,created_at "
+            "SELECT chat_id,msg_id,reply_to_id,user_id,name,text,entities_json,created_at "
             "FROM group_messages WHERE chat_id=? AND msg_id<=? AND created_at>=? "
             "ORDER BY msg_id DESC LIMIT ?",
             (int(chat_id), int(message_id), time.time() - 7 * 86400, count),
@@ -376,7 +376,7 @@ async def remember_group_message(update, ctx):
                    name=excluded.name,text=excluded.text,entities_json=excluded.entities_json,
                    created_at=excluded.created_at""",
                 (int(chat.id), int(msg.message_id), reply_to_id,
-                 int(sender.id) if sender else None, name, body, now),
+                 int(sender.id) if sender else None, name, body, entities_json, now),
             )
             # Enforce physical seven-day retention on every stored group message.
             c.execute("DELETE FROM group_messages WHERE created_at < ?", (now - 7 * 86400,))
