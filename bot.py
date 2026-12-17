@@ -622,6 +622,10 @@ async def resolve_cached_group_username(update, ctx, username):
         # account is still present in this group. get_chat(username) is not a valid
         # arbitrary-user lookup in the Telegram Bot API.
         member = await ctx.bot.get_chat_member(chat.id, row["user_id"])
+        command = (msg.text.split(maxsplit=1)[0].split("@", 1)[0].lstrip("/").lower()
+                   if (msg := update.effective_message) and msg.text else "")
+        if member.status in {"left", "kicked"} and command != "unban":
+            return None, "That account is no longer a member of this group. Reply to a current member's message or use a valid member ID."
         return member.user, None
     except Exception as exc:
         log.warning(
