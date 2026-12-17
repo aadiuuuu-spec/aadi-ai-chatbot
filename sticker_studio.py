@@ -229,21 +229,11 @@ def _telegram_rgb(value):
 
 
 def _accent_color_from_id(color_id, *, light_bubble=False):
-    """Resolve Telegram AccentColor metadata without guessing unknown IDs."""
-    try:
-        from telegram.constants import AccentColor
-        for entry in AccentColor:
-            if getattr(entry, "identifier", None) != color_id:
-                continue
-            values = getattr(entry, "light_colors" if light_bubble else "dark_colors", ())
-            if values:
-                return _telegram_rgb(values[0])
-    except (ImportError, TypeError, AttributeError):
-        pass
-    fallback = _TELEGRAM_ACCENT_FALLBACKS.get(color_id)
-    if fallback:
-        return (*fallback[1 if light_bubble else 0], 255)
-    return None
+    """Resolve Telegram profile accent IDs using light/dark contrast palettes."""
+    light = {0:(204,80,73),1:(214,119,34),2:(149,92,219),3:(64,169,32),4:(48,158,186),5:(54,138,209),6:(199,80,139),7:(225,80,82),8:(224,128,43),9:(160,95,243),10:(39,169,16),11:(39,172,206),12:(51,145,212),13:(221,67,113),14:(36,123,237),15:(214,119,34),16:(23,158,66),17:(40,148,175),18:(12,154,179),19:(119,87,214),20:(21,133,207)}
+    dark = {0:(255,142,134),1:(255,163,87),2:(177,143,255),3:(77,214,191),4:(69,232,209),5:(122,201,255),6:(255,127,213),7:(255,147,128),8:(236,176,78),9:(198,151,255),10:(167,235,110),11:(64,216,208),12:(82,191,255),13:(255,134,166),14:(63,162,254),15:(255,144,94),16:(102,211,100),17:(34,188,226),18:(34,188,226),19:(151,145,255),20:(61,166,235)}
+    color = (light if light_bubble else dark).get(color_id)
+    return (*color, 255) if color else None
 
 
 async def _quote_sender_color(context, sender, bubble_color=None):
