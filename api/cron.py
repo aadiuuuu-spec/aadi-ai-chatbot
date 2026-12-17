@@ -24,9 +24,10 @@ async def cron_number_games(authorization: str = Header(default=""), force: bool
     # its post-init hooks for no benefit on this one-shot serverless endpoint.
     await asyncio.to_thread(init)
     telegram_bot = Bot(token=TOKEN)
-    await telegram_bot.initialize()
     try:
+        await telegram_bot.initialize()
         result = await send_auto_number_games(telegram_bot, force=force)
     finally:
+        # Also attempt cleanup if initialize() partially opened the request client.
         await telegram_bot.shutdown()
     return {"ok": True, **result}
