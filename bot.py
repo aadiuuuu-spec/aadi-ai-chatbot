@@ -378,6 +378,27 @@ async def remember_group_message(update, ctx):
                 (int(chat.id), int(msg.message_id), reply_to_id,
                  int(sender.id) if sender else None, name, body, entities_json, now),
             )
+            # Cache the sender in the same transaction instead of opening a second
+            # database connection for remember_group_user on every group update.
+            if sender and not getattr(sender, "is_bot", False):
+                username = (getattr(sender, "username", None) or "").lower() or None
+                c.execute(
+                    """INSERT INTO group_members(chat_id,user_id,display_name,username)
+                       VALUES(?,?,?,?) ON CONFLICT(chat_id,user_id) DO UPDATE SET
+                       display_name=excluded.display_name,username=excluded.username""",
+                    (int(chat.id), int(sender.id), name, username),
+                )
+                c.execute(
+                    "DELETE FROM group_usernames WHERE chat_id=? AND user_id=?",
+                    (int(chat.id), int(sender.id)),
+                )
+                if username:
+                    c.execute(
+                        """INSERT INTO group_usernames(chat_id,username,user_id,display_name)
+                           VALUES(?,?,?,?) ON CONFLICT(chat_id,username) DO UPDATE SET
+                           user_id=excluded.user_id,display_name=excluded.display_name""",
+                        (int(chat.id), username, int(sender.id), name),
+                    )
             # Enforce physical seven-day retention on every stored group message.
             c.execute("DELETE FROM group_messages WHERE created_at < ?", (now - 7 * 86400,))
     except Exception:
@@ -3718,9 +3739,7 @@ def build_application():
         app.add_handler(CommandHandler(name, safe_group_tools))
     app.add_handler(MessageHandler(filters.ChatType.GROUPS & filters.TEXT & filters.Regex(re.compile(r"^\.d(?:@\w+)?$",re.I)),safe_delete_shortcut),group=-1)
     app.add_handler(MessageHandler(filters.ChatType.GROUPS,remember_group_message),group=-2)
-    # Track members from every group message type, not just ordinary text.
-    # This includes commands, photos, stickers, and other supported message updates.
-    app.add_handler(MessageHandler(filters.ChatType.GROUPS,remember_group_user),group=-1)
+    # Member username caching is folded into remember_group_message's transaction.
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND,group_text_tools),group=1)
     for name in ACTIONS:
         app.add_handler(CommandHandler(name,action))
