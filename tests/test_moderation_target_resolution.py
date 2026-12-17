@@ -93,8 +93,9 @@ def test_username_lookup_can_resolve_current_group_bot_admin_without_cache(monke
     expected_user = SimpleNamespace(id=777001, username="samxchatbot", is_bot=True)
 
     class FakeBot:
-        async def get_chat_administrators(self, chat_id):
+        async def get_chat_administrators(self, chat_id, *, api_kwargs=None):
             assert chat_id == -100123
+            assert api_kwargs == {"return_bots": True}
             return [
                 SimpleNamespace(user=SimpleNamespace(id=111, username="other_admin")),
                 SimpleNamespace(user=expected_user),
