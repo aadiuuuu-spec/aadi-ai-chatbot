@@ -31,6 +31,7 @@ COLORS = {
 }
 DEFAULT_COLORS = [(94, 82, 220), (236, 92, 150)]
 QUOTE_AVATAR_CACHE_TTL_SECONDS = 300
+QUOTE_SENDER_COLOR_CACHE_TTL_SECONDS = 1800
 
 
 def _font(size):
@@ -677,7 +678,8 @@ async def render_quote_output(payload, assets, bubble_color=None, crop_media=Fal
         data = render_quote_card(
             payload["message_text"], payload["sender_name"], assets.get("avatar_bytes"),
             reply_preview=payload.get("reply_preview", ""), bubble_color=bubble_color,
-            sender_color=sender_color,
+            sender_color=sender_color, entities=payload.get("entities"),
+            reply_entities=payload.get("reply_entities"),
         )
     except Exception as exc:
         stage_name = _stage_from_render_error(exc)
