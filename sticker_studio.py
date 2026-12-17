@@ -770,10 +770,16 @@ def _hydrate_quote_from_history(replied, chat_id, lookup, *, include_parent=Fals
             id=sender_id, full_name=sender_name, first_name=sender_name,
             is_bot=False, username=getattr(existing_sender, "username", None),
         )
+        try:
+            retained_entities = json.loads(row.get("entities_json") or "[]")
+        except (TypeError, ValueError):
+            retained_entities = []
         values = {
             "message_id": row.get("msg_id") or getattr(message, "message_id", None),
             "from_user": sender,
             "text": row.get("text") or getattr(message, "text", None) or "",
+            "entities": retained_entities or getattr(message, "entities", None),
+            "caption_entities": retained_entities or getattr(message, "caption_entities", None),
             "caption": getattr(message, "caption", None),
             "photo": getattr(message, "photo", None),
             "animation": getattr(message, "animation", None),
