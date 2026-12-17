@@ -652,10 +652,10 @@ def _quote_preview_palette(bubble_color=None, gradient_colors=None, text_color=N
     is_light = _color_luminance(base) > 160
     overlay = (0, 0, 0) if is_light else (255, 255, 255)
     alpha = 40
-    if is_light:
-        pill_fill = (226, 232, 239, 255)
-    else:
-        pill_fill = (38, 51, 68, 255)
+    pill_fill = tuple(
+        round((base[channel] * (255 - alpha) + overlay[channel] * alpha) / 255)
+        for channel in range(3)
+    ) + (255,)
     bubble_text_fill = text_color or (
         (24, 27, 35, 255) if is_light else (246, 247, 250, 255)
     )
@@ -738,7 +738,7 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
     # Pick the bubble width from measured content, not a fixed minimum card.
     # Telegram still receives a 512x512 sticker canvas, but the visible card
     # grows/shrinks around its text while preserving room for the avatar.
-    max_inner_width = 368
+    max_inner_width = 348
     # Match the supplied reference: the card carries a fixed BAKA wordmark;
     # the quoted sender remains represented by the external Telegram avatar.
     sender_ltr = True
@@ -763,7 +763,7 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
 
     # 24px left/right body padding; preview and sender need slightly more.
     # Short messages now make compact cards; longer lines use the full safe width.
-    card_width = int(max(190, min(416, max(
+    card_width = int(max(190, min(396, max(
         sender_width + 48, preview_width + 48, body_width + 48,
     ))))
     body_inner_width = card_width - 48
