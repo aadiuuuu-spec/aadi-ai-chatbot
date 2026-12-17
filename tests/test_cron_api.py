@@ -105,3 +105,24 @@ def test_cron_requires_bot_token_before_database_initialization(monkeypatch):
 
     assert error.value.status_code == 500
     assert error.value.detail == "BOT_TOKEN is not configured"
+
+
+def test_cron_shuts_down_bot_when_initialization_fails(monkeypatch):
+    monkeypatch.setenv("CRON_SECRET", "test-secret")
+    monkeypatch.setattr(cron, "TOKEN", "test-token")
+    lifecycle = {"shutdown": 0}
+
+    class FakeBotClient:
+        async def initialize(self):
+            raise RuntimeError("initialization failed")
+
+        async def shutdown(self):
+            lifecycle["shutdown"] += 1
+
+    monkeypatch.setattr(cron, "init", lambda: None)
+    monkeypatch.setattr(cron, "Bot", lambda token: FakeBotClient())
+
+    with pytest.raises(RuntimeError, match="initialization failed"):
+        asyncio.run(cron.cron_number_games("Bearer test-secret", force=True))
+
+    assert lifecycle["shutdown"] == 1
