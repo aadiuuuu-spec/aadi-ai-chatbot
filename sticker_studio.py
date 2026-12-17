@@ -205,7 +205,7 @@ def _parse_q_options(args):
         tokens = [part for value in (args or []) for part in str(value).strip().lower().split()]
 
     flags = {"r", "p", "i", "c", "anon"}
-    scale_tokens = [token for token in tokens if re.fullmatch(r"s(?:[0-9]+(?:\\.[0-9]+)?|\\.[0-9]+)", token)]
+    scale_tokens = [token for token in tokens if re.fullmatch(r"s(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)", token)]
     count_tokens = [token for token in tokens if re.fullmatch(r"[0-9]+", token)]
     if any(tokens.count(flag) > 1 for flag in flags) or len(scale_tokens) > 1 or len(count_tokens) > 1:
         raise ValueError("Unsupported Q options")
