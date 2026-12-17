@@ -197,6 +197,92 @@ async def _quote_avatar_bytes(context, sender):
         return None
 
 
+# Telegram accent colours are available on ChatFullInfo (getChat), not on the
+# ordinary User object delivered with a group message. A lookup is best-effort:
+# users who have never opened a private chat with the bot may not be resolvable.
+_TELEGRAM_ACCENT_FALLBACKS = {
+    0: (232, 83, 91), 1: (225, 133, 55), 2: (169, 105, 225),
+    3: (61, 174, 112), 4: (42, 177, 199), 5: (67, 139, 220),
+    6: (222, 94, 145),
+}
+
+
+def _telegram_rgb(value):
+    """Convert Telegram's packed 0xRRGGBB integer to an RGBA tuple."""
+    try:
+        packed = int(value)
+    except (TypeError, ValueError):
+        return None
+    if not 0 <= packed <= 0xFFFFFF:
+        return None
+    return ((packed >> 16) & 255, (packed >> 8) & 255, packed & 255, 255)
+
+
+def _accent_color_from_id(color_id, *, light_bubble=False):
+    """Resolve Telegram AccentColor metadata without guessing unknown IDs."""
+    try:
+        from telegram.constants import AccentColor
+        for entry in AccentColor:
+            if getattr(entry, "identifier", None) != color_id:
+                continue
+            values = getattr(entry, "dark_colors" if light_bubble else "light_colors", ())
+            if values:
+                return _telegram_rgb(values[0])
+    except (ImportError, TypeError, AttributeError):
+        pass
+    fallback = _TELEGRAM_ACCENT_FALLBACKS.get(color_id)
+    if fallback:
+        return (*fallback, 255)
+    return None
+
+
+async def _quote_sender_color(context, sender, bubble_color=None):
+    """Fetch Telegram's sender-name accent colour when Bot API exposes it."""
+    sender_id = getattr(sender, "id", None) if sender else None
+    if not sender_id:
+        return None
+    is_light_bubble = False
+    if bubble_color:
+        is_light_bubble = (
+            0.299 * bubble_color[0] + 0.587 * bubble_color[1] + 0.114 * bubble_color[2]
+        ) > 160
+
+    # Newer Telegram gift palettes are the most precise name/reply colour data.
+    info = None
+    cache = getattr(context, "bot_data", None)
+    if cache is None:
+        cache = {}
+        context.bot_data = cache
+    color_cache = cache.setdefault("quote_sender_color_cache", {})
+    cached = color_cache.get(int(sender_id))
+    if cached and time.time() - cached[0] < QUOTE_AVATAR_CACHE_TTL_SECONDS:
+        info = cached[1]
+    else:
+        try:
+            info = await asyncio.wait_for(
+                context.bot.get_chat(chat_id=sender_id), timeout=4,
+            )
+            if len(color_cache) >= 256:
+                color_cache.pop(next(iter(color_cache)))
+            color_cache[int(sender_id)] = (time.time(), info)
+        except Exception as exc:
+            log.debug("Q stage=sender_color unavailable user_id=%s: %s", sender_id, exc)
+            return None
+
+    gift = getattr(info, "unique_gift_colors", None)
+    if gift:
+        field = "light_theme_main_color" if is_light_bubble else "dark_theme_main_color"
+        color = _telegram_rgb(getattr(gift, field, None))
+        if color:
+            return color
+    accent_id = getattr(info, "accent_color_id", None)
+    if accent_id is None:
+        accent_id = getattr(sender, "accent_color_id", None)
+    if accent_id is not None:
+        return _accent_color_from_id(int(accent_id), light_bubble=is_light_bubble)
+    return None
+
+
 def _parse_q_options(args):
     """Parse safe quote options, including a bounded group message range."""
     if isinstance(args, str):
@@ -470,7 +556,7 @@ def _stage_from_render_error(exc, default="render"):
     return default
 
 
-async def render_quote_output(payload, assets, bubble_color=None, crop_media=False):
+async def render_quote_output(payload, assets, bubble_color=None, crop_media=False, sender_color=None):
     """Render normalized Q payloads into a static 512px WEBP sticker."""
     kind = payload["kind"]
     if kind in {"photo", "video"}:
@@ -497,6 +583,7 @@ async def render_quote_output(payload, assets, bubble_color=None, crop_media=Fal
         data = render_quote_card(
             payload["message_text"], payload["sender_name"], assets.get("avatar_bytes"),
             reply_preview=payload.get("reply_preview", ""), bubble_color=bubble_color,
+            sender_color=sender_color,
         )
     except Exception as exc:
         stage_name = _stage_from_render_error(exc)
@@ -510,7 +597,11 @@ async def _make_quote_sticker(context, replied, include_reply_preview=False, bub
     payload = extract_quote_payload(replied, include_reply_preview=include_reply_preview, anonymize=anonymize)
     log.info("Q stage=payload normalized kind=%s", payload["kind"])
     assets = await fetch_media_assets(context, payload)
-    data = await render_quote_output(payload, assets, bubble_color, crop_media=crop_media)
+    sender_color = await _quote_sender_color(context, payload.get("sender"), bubble_color)
+    data = await render_quote_output(
+        payload, assets, bubble_color, crop_media=crop_media,
+        sender_color=sender_color,
+    )
     return _scale_quote_webp(data, scale)
 
 
