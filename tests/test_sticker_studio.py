@@ -1735,3 +1735,15 @@ def test_quote_renderer_keeps_parent_preview_entities_visible():
         if blue > red + 30 and blue > 130
     )
     assert blue_pixels > 8
+
+
+def test_forward_origin_author_takes_precedence_over_forwarding_user():
+    original = SimpleNamespace(id=77, full_name="Original Author")
+    forwarder = SimpleNamespace(id=88, full_name="Forwarding Member")
+    message = SimpleNamespace(
+        from_user=forwarder,
+        forward_origin=SimpleNamespace(type="user", sender_user=original),
+    )
+    sender, name = sticker_studio._message_sender_details(message)
+    assert sender is original
+    assert name == "Original Author"
