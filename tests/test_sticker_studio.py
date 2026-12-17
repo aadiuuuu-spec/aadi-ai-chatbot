@@ -1165,3 +1165,83 @@ def test_reply_preview_pill_uses_explicit_quote_text_color():
         bubble_color=COLORS["pink"], text_color=custom,
     )
     assert text_fill == custom
+
+
+def test_static_sticker_quote_uses_sticker_webp_as_image_only():
+    target = SimpleNamespace(
+        from_user=SimpleNamespace(id=9, full_name="Sticker Sender"),
+        photo=None, animation=None, video=None, video_note=None,
+        sticker=SimpleNamespace(file_id="static-sticker", is_animated=False, is_video=False, thumbnail=None),
+        text=None, caption=None, reply_to_message=None,
+        voice=None, audio=None, document=None, location=None, venue=None,
+        contact=None, poll=None,
+    )
+    payload = sticker_studio.extract_quote_payload(target)
+    assert payload == {
+        "kind": "photo", "photo_file_id": "static-sticker", "image_only": True,
+    }
+
+
+def test_animated_sticker_quote_uses_telegram_thumbnail():
+    target = SimpleNamespace(
+        from_user=SimpleNamespace(id=9, full_name="Sticker Sender"),
+        photo=None, animation=None, video=None, video_note=None,
+        sticker=SimpleNamespace(
+            file_id="animated-sticker", is_animated=True, is_video=False,
+            thumbnail=SimpleNamespace(file_id="sticker-thumb"),
+        ),
+        text=None, caption=None, reply_to_message=None,
+        voice=None, audio=None, document=None, location=None, venue=None,
+        contact=None, poll=None,
+    )
+    payload = sticker_studio.extract_quote_payload(target)
+    assert payload == {
+        "kind": "photo", "photo_file_id": "sticker-thumb", "image_only": True,
+    }
+
+
+def test_image_document_quote_uses_document_as_image():
+    target = SimpleNamespace(
+        from_user=SimpleNamespace(id=9, full_name="Document Sender"),
+        photo=None, animation=None, video=None, video_note=None, sticker=None,
+        text=None, caption=None, reply_to_message=None,
+        voice=None, audio=None,
+        document=SimpleNamespace(file_id="image-document", mime_type="image/png",
+                                 file_name="quote.png", file_size=1024),
+        location=None, venue=None, contact=None, poll=None,
+    )
+    payload = sticker_studio.extract_quote_payload(target)
+    assert payload == {
+        "kind": "photo", "photo_file_id": "image-document", "image_only": True,
+    }
+
+
+def test_quote_avatar_cache_expires_after_five_minutes(monkeypatch):
+    now = [1000]
+    calls = []
+    monkeypatch.setattr(sticker_studio.time, "time", lambda: now[0])
+
+    async def get_photos(user_id, limit=1):
+        calls.append(user_id)
+        return SimpleNamespace(
+            total_count=1,
+            photos=[[SimpleNamespace(file_id=f"avatar-{len(calls)}")]],
+        )
+
+    async def fake_download(context, file_id, **kwargs):
+        return file_id.encode()
+
+    monkeypatch.setattr(sticker_studio, "_telegram_file_bytes", fake_download)
+    context = SimpleNamespace(bot=SimpleNamespace(get_user_profile_photos=get_photos), bot_data={})
+    sender = SimpleNamespace(id=77)
+
+    first = asyncio.run(sticker_studio._quote_avatar_bytes(context, sender))
+    now[0] += 240
+    cached = asyncio.run(sticker_studio._quote_avatar_bytes(context, sender))
+    now[0] += 61
+    refreshed = asyncio.run(sticker_studio._quote_avatar_bytes(context, sender))
+
+    assert first == b"avatar-1"
+    assert cached == b"avatar-1"
+    assert refreshed == b"avatar-2"
+    assert calls == [77, 77]
