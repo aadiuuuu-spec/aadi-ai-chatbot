@@ -1639,5 +1639,9 @@ def test_quote_renderer_accepts_separate_telegram_sender_name_color():
     )
     image = Image.open(BytesIO(data)).convert("RGBA")
     pixels = list(image.getdata())
-    assert any(r == color[0] and g == color[1] and b == color[2] and a > 0
-               for r, g, b, a in pixels)
+    # WEBP is lossy, so allow small channel drift while requiring a
+    # visible pixel close to the exact Telegram accent colour.
+    assert any(
+        max(abs(r - color[0]), abs(g - color[1]), abs(b - color[2])) <= 18 and a > 0
+        for r, g, b, a in pixels
+    )
