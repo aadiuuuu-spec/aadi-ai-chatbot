@@ -605,11 +605,27 @@ def _draw_rich_line(draw, xy, text, size, fill, cache, emoji_layer, *, bidi=True
                     (x - 2, y + 1, x + width + 2, y + size - 1),
                     radius=4, fill=(110, 125, 145, 70),
                 )
-            draw.text(
-                (x, y), value, font=active_font, fill=color,
-                stroke_width=1 if "bold" in active_styles else 0,
-                stroke_fill=color,
-            )
+            stroke = 1 if "bold" in active_styles else 0
+            if "italic" in active_styles:
+                shear = max(2, round(size * 0.22))
+                layer = Image.new("RGBA", (max(1, round(width + shear + 4)), max(size * 2, 32)), (0, 0, 0, 0))
+                layer_draw = ImageDraw.Draw(layer)
+                layer_draw.text(
+                    (0, 0), value, font=active_font, fill=color,
+                    stroke_width=stroke, stroke_fill=color,
+                )
+                slanted = layer.transform(
+                    layer.size, Image.Transform.AFFINE,
+                    (1, -0.22, shear, 0, 1, 0),
+                    resample=Image.Resampling.BICUBIC,
+                )
+                emoji_layer.alpha_composite(slanted, (int(x), int(y)))
+                width += shear
+            else:
+                draw.text(
+                    (x, y), value, font=active_font, fill=color,
+                    stroke_width=stroke, stroke_fill=color,
+                )
             if "underline" in active_styles or "text_link" in active_styles or "url" in active_styles:
                 draw.line((x, y + size + 1, x + width, y + size + 1), fill=color, width=1)
             if "strikethrough" in active_styles:
