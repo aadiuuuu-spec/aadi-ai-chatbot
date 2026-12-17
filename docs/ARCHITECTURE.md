@@ -6,7 +6,7 @@ Sam is a Telegram bot served through FastAPI on Vercel. The runtime uses Python 
 
 ## Current repository layout
 
-\x60\x60\x60text
+```text
 api/
   index.py                 authenticated Telegram webhook
   cron.py                  lightweight scheduled number-game delivery
@@ -34,7 +34,7 @@ tests/
 .github/workflows/
   tests.yml                compile + unit/regression test gate
   number-game.yml          scheduled group number event
-\x60\x60\x60
+```
 
 ## Current implementation
 
