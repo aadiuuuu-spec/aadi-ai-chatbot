@@ -350,6 +350,15 @@ async def remember_group_message(update, ctx):
         or "Unknown"
     )
     body = getattr(msg, "text", None) or getattr(msg, "caption", None) or ""
+    if not body:
+        media_labels = (
+            ("photo", "Photo"), ("video", "Video"), ("animation", "Animation"),
+            ("video_note", "Video message"), ("sticker", "Sticker"),
+            ("voice", "Voice message"), ("audio", "Audio"),
+            ("document", "File"), ("location", "Location"),
+            ("venue", "Venue"), ("contact", "Contact"), ("poll", "Poll"),
+        )
+        body = next((label for attr, label in media_labels if getattr(msg, attr, None)), "Message")
     now = time.time()
     try:
         with conn() as c:
