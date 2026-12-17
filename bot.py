@@ -638,7 +638,7 @@ async def resolve_cached_group_username(update, ctx, username):
         # makes @username moderation work for admins (including bot admins) even
         # when SAM has never received their messages.
         try:
-            administrators = await ctx.bot.get_chat_administrators(chat.id)
+            administrators = await ctx.bot.get_chat_administrators(chat.id, api_kwargs={"return_bots": True})
             for administrator in administrators:
                 admin_user = getattr(administrator, "user", None)
                 actual_username = (getattr(admin_user, "username", None) or "").lower()
