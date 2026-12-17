@@ -1,4 +1,4 @@
-import asyncio, base64, html, inspect, io, logging, os, random, re, sqlite3, time, unicodedata
+import asyncio, base64, html, inspect, io, json, logging, os, random, re, sqlite3, time, unicodedata
 from contextvars import ContextVar
 
 SMALL_CAPS_MAP = str.maketrans({
@@ -312,7 +312,7 @@ def get_group_message(chat_id, message_id):
     """Return one retained group message, expiring records older than seven days."""
     with conn() as c:
         row = c.execute(
-            "SELECT chat_id,msg_id,reply_to_id,user_id,name,text,created_at "
+            "SELECT chat_id,msg_id,reply_to_id,user_id,name,text,entities_json,created_at "
             "FROM group_messages WHERE chat_id=? AND msg_id=? AND created_at>=?",
             (int(chat_id), int(message_id), time.time() - 7 * 86400),
         ).fetchone()
@@ -350,6 +350,11 @@ async def remember_group_message(update, ctx):
         or "Unknown"
     )
     body = getattr(msg, "text", None) or getattr(msg, "caption", None) or ""
+    raw_entities = getattr(msg, "entities", None) if getattr(msg, "text", None) else getattr(msg, "caption_entities", None)
+    entities_json = json.dumps(
+        [entity.to_dict() if hasattr(entity, "to_dict") else entity for entity in (raw_entities or [])],
+        ensure_ascii=False,
+    )
     if not body:
         media_labels = (
             ("photo", "Photo"), ("video", "Video"), ("animation", "Animation"),
@@ -364,11 +369,12 @@ async def remember_group_message(update, ctx):
         with conn() as c:
             c.execute(
                 """INSERT INTO group_messages
-                   (chat_id,msg_id,reply_to_id,user_id,name,text,created_at)
-                   VALUES(?,?,?,?,?,?,?)
+                   (chat_id,msg_id,reply_to_id,user_id,name,text,entities_json,created_at)
+                   VALUES(?,?,?,?,?,?,?,?)
                    ON CONFLICT(chat_id,msg_id) DO UPDATE SET
                    reply_to_id=excluded.reply_to_id,user_id=excluded.user_id,
-                   name=excluded.name,text=excluded.text,created_at=excluded.created_at""",
+                   name=excluded.name,text=excluded.text,entities_json=excluded.entities_json,
+                   created_at=excluded.created_at""",
                 (int(chat.id), int(msg.message_id), reply_to_id,
                  int(sender.id) if sender else None, name, body, now),
             )
@@ -433,7 +439,13 @@ def init():
         c.execute("""CREATE TABLE IF NOT EXISTS group_messages(
             chat_id BIGINT NOT NULL,msg_id BIGINT NOT NULL,reply_to_id BIGINT,
             user_id BIGINT,name TEXT NOT NULL,text TEXT NOT NULL DEFAULT '',
-            created_at DOUBLE PRECISION NOT NULL,PRIMARY KEY(chat_id,msg_id))""")
+            entities_json TEXT,created_at DOUBLE PRECISION NOT NULL,PRIMARY KEY(chat_id,msg_id))""")
+        if DATABASE_URL:
+            c.execute("ALTER TABLE group_messages ADD COLUMN IF NOT EXISTS entities_json TEXT")
+        else:
+            group_columns = {row["name"] for row in c.execute("PRAGMA table_info(group_messages)").fetchall()}
+            if "entities_json" not in group_columns:
+                c.execute("ALTER TABLE group_messages ADD COLUMN entities_json TEXT")
         c.execute("CREATE INDEX IF NOT EXISTS idx_group_messages_created_at ON group_messages(created_at)")
         c.execute("CREATE TABLE IF NOT EXISTS custom_stickers(action_name TEXT,file_id TEXT UNIQUE,unique_id TEXT)")
         c.execute("CREATE TABLE IF NOT EXISTS nicks(user_id BIGINT PRIMARY KEY,nick TEXT)")
