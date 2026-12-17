@@ -50,7 +50,7 @@ def test_remember_group_message_persists_reply_context(monkeypatch):
     assert "INSERT INTO group_messages" in sql
     assert params == (
         -100123, 456, 123, 42, "Group Member",
-        "A retained group message", 2_000_000_000,
+        "A retained group message", "[]", 2_000_000_000,
     )
 
 
