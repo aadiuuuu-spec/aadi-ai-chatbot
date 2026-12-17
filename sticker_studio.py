@@ -198,23 +198,25 @@ async def _quote_avatar_bytes(context, sender):
 
 
 def _parse_q_options(args):
-    """Parse safe, explicit quote options without ambiguous positional arguments."""
+    """Parse safe quote options, including a bounded group message range."""
     if isinstance(args, str):
         tokens = args.strip().lower().split()
     else:
-        tokens = []
-        for value in (args or []):
-            tokens.extend(str(value).strip().lower().split())
+        tokens = [part for value in (args or []) for part in str(value).strip().lower().split()]
 
     flags = {"r", "p", "i", "c", "anon"}
-    scale_tokens = [token for token in tokens if re.fullmatch(r"s(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)", token)]
-    if any(tokens.count(flag) > 1 for flag in flags) or len(scale_tokens) > 1:
+    scale_tokens = [token for token in tokens if re.fullmatch(r"s(?:[0-9]+(?:\\.[0-9]+)?|\\.[0-9]+)", token)]
+    count_tokens = [token for token in tokens if re.fullmatch(r"[0-9]+", token)]
+    if any(tokens.count(flag) > 1 for flag in flags) or len(scale_tokens) > 1 or len(count_tokens) > 1:
         raise ValueError("Unsupported Q options")
     output_flags = [flag for flag in ("p", "i") if flag in tokens]
-    colors = [token for token in tokens if token not in flags and token not in scale_tokens]
+    colors = [token for token in tokens if token not in flags and token not in scale_tokens and token not in count_tokens]
     if len(output_flags) > 1 or len(colors) > 1:
         raise ValueError("Unsupported Q options")
 
+    count = int(count_tokens[0]) if count_tokens else 1
+    if not 1 <= count <= 10:
+        raise ValueError("Quote message count must be between 1 and 10.")
     scale = float(scale_tokens[0][1:]) if scale_tokens else 1.0
     if not 0.5 <= scale <= 2.0:
         raise ValueError("Quote scale must be between s0.5 and s2.")
@@ -234,8 +236,8 @@ def _parse_q_options(args):
         "crop_media": "c" in tokens,
         "anonymize": "anon" in tokens,
         "scale": scale,
+        "count": count,
     }
-
 
 
 def _parse_q_text_args(args):
@@ -626,6 +628,25 @@ def _lookup_group_message(chat_id, message_id):
         return None
 
 
+def _lookup_group_messages(chat_id, message_id, count):
+    try:
+        from bot import get_group_messages_before
+        return get_group_messages_before(chat_id, message_id, count)
+    except Exception:
+        log.exception("Q stage=multi_history lookup failed")
+        return []
+
+
+def _multi_message_quote_text(rows, anonymize=False):
+    """Build a bounded transcript from retained group messages."""
+    parts = []
+    for row in rows:
+        name = "Anonymous" if anonymize else (row.get("name") or "Unknown")
+        body = (row.get("text") or "").strip() or "[Media message]"
+        parts.append(f"{name}: {body}")
+    return "\\n\\n".join(parts)[:1000]
+
+
 async def q_command(update, context, *, _args=None):
     """Create a text sticker or quote a replied message; never auto-save.
 
@@ -686,6 +707,46 @@ async def q_command(update, context, *, _args=None):
         )
 
     include_reply_preview = options["include_reply_preview"]
+    if options.get("count", 1) > 1:
+        chat = getattr(msg, "chat", None)
+        if not chat or getattr(chat, "type", None) not in ("group", "supergroup"):
+            return await _send_q_message(
+                context, msg, "reply_text",
+                "Multi-message quotes are available in groups only. Reply to a group message and use /q 3."
+            )
+        rows = _lookup_group_messages(
+            getattr(chat, "id", None), getattr(replied, "message_id", None),
+            options["count"],
+        )
+        if len(rows) != options["count"]:
+            return await _send_q_message(
+                context, msg, "reply_text",
+                f"Could not find {options['count']} recent messages in retained group history. "
+                "SAM keeps quote history for up to 7 days; try a smaller number."
+            )
+        transcript = _multi_message_quote_text(rows, anonymize=options["anonymize"])
+        try:
+            data = render_quote_card(
+                transcript, "Anonymous" if options["anonymize"] else "Group conversation",
+                bubble_color=options["bubble_color"],
+            )
+            data = _scale_quote_webp(data, options["scale"])
+            if options["output"] == "sticker":
+                await _send_q_message(context, msg, "reply_sticker", data, emoji="💬")
+            else:
+                png = _quote_png_bytes(data)
+                if options["output"] == "photo":
+                    await _send_q_message(context, msg, "reply_photo", png)
+                else:
+                    await _send_q_message(context, msg, "reply_document", png, filename="quote.png")
+        except Exception:
+            log.exception("Q stage=multi_render failed")
+            await _send_q_message(
+                context, msg, "reply_text",
+                "Multi-message quote could not be rendered. Try fewer messages or shorter text."
+            )
+        return
+
     replied = _hydrate_quote_from_history(
         replied, getattr(getattr(msg, "chat", None), "id", None),
         _lookup_group_message, include_parent=include_reply_preview,
