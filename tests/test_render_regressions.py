@@ -3,7 +3,7 @@ import ui.render as renderer
 
 def test_variation_selector_fallback_filters_real_selector_codepoints(monkeypatch):
     monkeypatch.setattr(renderer, "_font_has_glyph", lambda _font, value: value == "A")
-    assert renderer._font_safe_cluster("A\\ufe0f", object()) == "A"
+    assert renderer._font_safe_cluster("A\ufe0f", object()) == "A"
 
 
 def test_wrapped_line_entity_mapping_tracks_repeated_words_and_collapsed_spaces():
@@ -17,7 +17,7 @@ def test_wrapped_line_entity_mapping_tracks_repeated_words_and_collapsed_spaces(
 
 
 def test_wrapped_line_entity_mapping_tracks_tabs_and_paragraph_breaks():
-    source = "first\\tword\\nsecond"
+    source = "first\tword\nsecond"
     mapped = renderer._line_source_offsets(source, ["first word", "second"])
 
     assert mapped[0][5] == (5, 6)
