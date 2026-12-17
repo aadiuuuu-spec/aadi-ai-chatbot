@@ -44,6 +44,7 @@ tests/
 - Webhook logs record update, chat, and message identifiers only; message text and private content are not logged.
 - A bounded semaphore limits concurrent update dispatch within each function instance.
 - The Sticker Studio is separated from the main command module and has dedicated rendering and command tests.
+- Group quote history retains message text, Telegram formatting entities, and available forward/sender attribution in `group_messages` for seven days; both PostgreSQL and local SQLite schemas are migrated additively.
 - The CI workflow compiles Python sources, runs Sticker Studio regression tests, runs the full pytest suite, and generates visual nested-reply previews from `scripts/render_nested_reply_previews.py`.
 - Preview images are generated under `artifacts/` for CI upload; they are generated outputs, not source files, and are ignored by Git.
 - The Telegram command menu is deduplicated and capped at Telegram's 100-command limit.
