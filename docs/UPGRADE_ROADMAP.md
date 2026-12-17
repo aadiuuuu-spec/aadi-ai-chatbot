@@ -12,7 +12,7 @@ Compatibility requirements:
 - Keep `/own` as an explicit user-triggered save. `/q` must not silently save stickers.
 - Do not change economy/game semantics without regression tests and migration notes.
 - Do not modify the separate music bot.
-- New games will be skill-based and non-wagering; no balance-loss betting mechanics.
+- New games will be skill-based and non-wagering; no balance-loss betting mechanics. This is a rule for future game additions, not authorization to silently change existing `/g`, economy, or game behavior.
 
 ## Repository findings
 
@@ -22,7 +22,7 @@ Compatibility requirements:
 - `sticker_studio.py` is a separate sticker feature module.
 - `command_utils.py` contains shared validation helpers.
 - `ui/render.py` and `ui/theme.py` own quote-sticker rendering.
-- Current tests cover selected command helpers, database initialization, and sticker rendering; feature-level coverage is uneven.
+- The current test tree is flat under `tests/` and includes command mentions/utilities, couples, cron, database initialization, group message history/utilities, moderation target resolution, render regressions, Sticker Studio history, and Sticker Studio behavior. The `tests/unit/`, `tests/handlers/`, and `tests/integration/` folders in the target tree are planned structure only; they do not describe the current repository.
 
 The command registry has direct command-to-handler registrations and a group-command dispatcher. Some aliases intentionally share implementations (`/xp` and `/level`, `/t` and `/tag`, `/admins` and `/admin`); they must not be deleted automatically. The repeated `filterlist` entry was redundant and is now normalized before handler registration.
 
