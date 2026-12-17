@@ -400,7 +400,7 @@ def _font_safe_cluster(cluster, font):
     output = []
     for char in cluster:
         category = unicodedata.category(char)
-        if category in {"Cc", "Cs", "Cf"} or char in ("\\ufe0e", "\\ufe0f"):
+        if category in {"Cc", "Cs", "Cf"} or char in ("\ufe0e", "\ufe0f"):
             # Keep format controls in the source name, never paint them as glyphs.
             continue
         if _font_has_glyph(font, char):
@@ -552,19 +552,50 @@ def _telegram_entity_ranges(text, entities):
 
 
 def _line_source_offsets(source, lines):
-    """Map wrapped lines back to their source offsets without changing source text."""
-    offsets, cursor = [], 0
+    """Map each rendered grapheme to its exact span in the original source."""
+    mapped_lines = []
+    cursor = 0
+    source = source or ""
+
+    def skip_separators():
+        nonlocal cursor
+        while cursor < len(source):
+            if source.startswith("\\n", cursor):
+                cursor += 2
+            elif source[cursor].isspace():
+                cursor += 1
+            else:
+                break
+
     for line in lines:
-        position = source.find(line, cursor) if line else cursor
-        if position < 0:
-            position = cursor
-        offsets.append(position)
-        cursor = position + len(line)
-    return offsets
+        positions = []
+        for cluster in _clusters(line):
+            if cluster.isspace():
+                start = cursor
+                while cursor < len(source) and source[cursor].isspace():
+                    cursor += 1
+                positions.append((start, cursor if cursor > start else min(len(source), start + 1)))
+                continue
+
+            skip_separators()
+            if source.startswith(cluster, cursor):
+                start = cursor
+                cursor += len(cluster)
+            else:
+                found = source.find(cluster, cursor)
+                if found >= 0:
+                    start = found
+                    cursor = found + len(cluster)
+                else:
+                    start = cursor
+                    cursor = min(len(source), cursor + len(cluster))
+            positions.append((start, cursor))
+        mapped_lines.append(positions)
+    return mapped_lines
 
 
 def _draw_rich_line(draw, xy, text, size, fill, cache, emoji_layer, *, bidi=True,
-                    entities=None, source_offset=0):
+                    entities=None, source_offset=0, source_positions=None):
     x, y = xy
     run, active_font, active_styles = [], None, frozenset()
     # Entity offsets are resolved against the original source text by the caller.
@@ -591,7 +622,7 @@ def _draw_rich_line(draw, xy, text, size, fill, cache, emoji_layer, *, bidi=True
         value = _shape_arabic_run("".join(run), reorder=bidi)
         value = "".join(
             ch for ch in value
-            if unicodedata.category(ch) != "Cf" and ch not in ("\\ufe0e", "\\ufe0f")
+            if unicodedata.category(ch) != "Cf" and ch not in ("\ufe0e", "\ufe0f")
         )
         if not _font_has_glyph(active_font, value):
             log.warning("Font fallback required for quote glyph run: %s",
@@ -633,8 +664,11 @@ def _draw_rich_line(draw, xy, text, size, fill, cache, emoji_layer, *, bidi=True
             x += width
         run, active_font, active_styles = [], None, frozenset()
 
-    for cluster in _clusters(text):
-        cluster_start, cluster_end = position, position + len(cluster)
+    for cluster_index, cluster in enumerate(_clusters(text)):
+        if source_positions is not None and cluster_index < len(source_positions):
+            cluster_start, cluster_end = source_positions[cluster_index]
+        else:
+            cluster_start, cluster_end = position, position + len(cluster)
         styles = style_at(cluster_start, cluster_end)
         if _is_emoji_cluster(cluster):
             flush()
@@ -776,7 +810,8 @@ def _quote_card_geometry(card_width, card_height, canvas_size=512,
 def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
                          photo_bytes=None, reply_preview=None, bubble_color=None,
                          gradient_colors=None, text_color=None, sender_color=None, entities=None,
-                         reply_entities=None, sender_subtitle=None, image_only=False, crop_media=False):
+                         reply_entities=None, sender_subtitle=None, image_only=False, crop_media=False,
+                         bubble_radius=32):
     """Render a compact, content-sized quote card or an image-only sticker."""
     if image_only:
         if not photo_bytes:
@@ -905,25 +940,30 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
         stops = [tuple(color[:3]) for color in gradient_colors] or [DARK_BUBBLE[:3]]
         if len(stops) == 1:
             stops *= 2
-        base = Image.new("RGBA", (512, 512), (0, 0, 0, 0))
-        px = base.load()
+        # Interpolate one horizontal scanline, then expand it in native Pillow
+        # code instead of assigning 262k pixels in nested Python loops.
+        strip = Image.new("RGBA", (512, 1), (0, 0, 0, 0))
+        strip_pixels = []
         for x in range(512):
-            p = x / 511 * (len(stops)-1)
-            idx = min(int(p), len(stops)-2)
-            t = p-idx
-            c = tuple(round(stops[idx][k]*(1-t)+stops[idx+1][k]*t)
-                      for k in range(3)) + (255,)
-            for y in range(512):
-                px[x,y] = c
+            p = x / 511 * (len(stops) - 1)
+            idx = min(int(p), len(stops) - 2)
+            t = p - idx
+            rgb = tuple(
+                round(stops[idx][channel] * (1 - t) + stops[idx + 1][channel] * t)
+                for channel in range(3)
+            )
+            strip_pixels.append(rgb + (255,))
+        strip.putdata(strip_pixels)
+        base = strip.resize((512, 512), Image.Resampling.NEAREST)
         mask = Image.new("L", (512,512), 0)
-        ImageDraw.Draw(mask).rounded_rectangle(box, radius=32, fill=255)
+        ImageDraw.Draw(mask).rounded_rectangle(box, radius=max(0, int(bubble_radius)), fill=255)
         base.putalpha(mask)
         canvas.alpha_composite(base)
     else:
-        draw.rounded_rectangle(box, radius=32, fill=bubble_color or DARK_BUBBLE)
+        draw.rounded_rectangle(box, radius=max(0, int(bubble_radius)), fill=bubble_color or DARK_BUBBLE)
 
     # Small lower-left speech tail, matching the quote bubble.
-    if not gradient_colors:
+    if not gradient_colors and bubble_radius > 0:
         draw.polygon(
             [(left+18, top+card_height-28),
              (left+42, top+card_height-28),
@@ -974,21 +1014,21 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
                                radius=13, fill=pill_fill)
         draw.rounded_rectangle((left+18, pill_top, left+22, pill_bottom),
                                radius=2, fill=(73, 211, 185, 255))
-        preview_offsets = _line_source_offsets(preview, preview_lines)
+        preview_positions = _line_source_offsets(preview, preview_lines)
         for idx,line in enumerate(preview_lines):
             _draw_rich_line(
                 draw, (left+34,y+6+idx*preview_line_height), line, 16,
                 preview_text_fill, cache, canvas,
-                entities=reply_entity_ranges, source_offset=preview_offsets[idx],
+                entities=reply_entity_ranges, source_positions=preview_positions[idx],
             )
         y += preview_height + 12
     y += body_top_padding
-    body_offsets = _line_source_offsets(body, body_lines)
+    body_positions = _line_source_offsets(body, body_lines)
     for index, line in enumerate(body_lines):
         x = left + 24
         _draw_rich_line(
             draw, (x,y), line, body_size, bubble_text_fill, cache, canvas,
-            entities=body_entity_ranges, source_offset=body_offsets[index],
+            entities=body_entity_ranges, source_positions=body_positions[index],
         )
         y += body_line_height
 
@@ -1017,4 +1057,5 @@ def render_text_sticker(text, colors=None, rounded=False, sender_name="Telegram 
         bubble_color = tuple(colors[0]) + ((255,) if len(colors[0]) == 3 else ())
     return render_quote_sticker(text, sender_name, avatar_bytes,
                                 bubble_color=bubble_color,
-                                gradient_colors=gradient_colors)
+                                gradient_colors=gradient_colors,
+                                bubble_radius=32 if rounded else 0)
