@@ -319,6 +319,19 @@ def get_group_message(chat_id, message_id):
         return dict(row) if row else None
 
 
+def get_group_messages_before(chat_id, message_id, count):
+    """Return up to count retained messages ending at message_id, oldest first."""
+    count = max(1, min(int(count), 10))
+    with conn() as c:
+        rows = c.execute(
+            "SELECT chat_id,msg_id,reply_to_id,user_id,name,text,created_at "
+            "FROM group_messages WHERE chat_id=? AND msg_id<=? AND created_at>=? "
+            "ORDER BY msg_id DESC LIMIT ?",
+            (int(chat_id), int(message_id), time.time() - 7 * 86400, count),
+        ).fetchall()
+        return [dict(row) for row in reversed(rows)]
+
+
 async def remember_group_message(update, ctx):
     """Persist minimal group-message context for seven-day nested quote previews."""
     msg = update.effective_message
