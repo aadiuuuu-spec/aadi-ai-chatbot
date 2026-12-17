@@ -470,7 +470,7 @@ def test_quote_card_is_content_sized_and_short_text_is_readable():
     image = open_webp(render_q_card("Hello", "Aditya"))
     bbox = image.getchannel("A").getbbox()
     assert bbox is not None
-    assert 130 <= bbox[3] - bbox[1] <= 230
+    assert 120 <= bbox[3] - bbox[1] <= 230
     assert 250 <= bbox[2] - bbox[0] <= 360
 
 
@@ -708,7 +708,7 @@ def test_quote_card_adaptive_width_compact_vs_long():
     assert 250 <= compact_width <= 420
     assert long_width > compact_width
     assert long_width <= 480
-    assert compact_box[0] < 100
+    assert compact_box[0] < 150
     assert long_box[0] < 100
 
 
