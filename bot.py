@@ -381,7 +381,7 @@ async def remember_group_message(update, ctx):
                 )
             # Cache the sender in the same transaction instead of opening a second
             # database connection for remember_group_user on every group update.
-            if sender and not getattr(sender, "is_bot", False):
+            if sender:
                 username = (getattr(sender, "username", None) or "").lower() or None
                 c.execute(
                     """INSERT INTO group_members(chat_id,user_id,display_name,username)
