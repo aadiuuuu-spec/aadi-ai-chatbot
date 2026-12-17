@@ -50,15 +50,14 @@ def test_ai_handlers_use_shared_groq_client_not_new_async_clients():
     for handler in (bot.voice_chat_reply, bot.vision_ask, bot.translate_command):
         tree = ast.parse(inspect.getsource(handler))
         calls = [
-            node.func
-            for node in ast.walk(tree)
+            node for node in ast.walk(tree)
             if isinstance(node, ast.Call)
         ]
         called_names = {
-            node.id if isinstance(node, ast.Name)
-            else node.attr if isinstance(node, ast.Attribute)
+            call.func.id if isinstance(call.func, ast.Name)
+            else call.func.attr if isinstance(call.func, ast.Attribute)
             else None
-            for node in calls
+            for call in calls
         }
         assert "get_groq_http_client" in called_names
         assert not any(
