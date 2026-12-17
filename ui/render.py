@@ -776,7 +776,7 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
 
     # 24px left/right body padding; preview and sender need slightly more.
     # Short messages now make compact cards; longer lines use the full safe width.
-    card_width = int(max(164, min(416, max(
+    card_width = int(max(190, min(416, max(
         sender_width + 48, preview_width + 48, body_width + 48,
     ))))
     body_inner_width = card_width - 48
@@ -795,7 +795,7 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
     )
     if len(sender_lines) > 2:
         sender_lines = sender_lines[:2]
-        sender_lines[-1] = _ellipsize_rich(sender_lines[-1], name_size, sender_inner_width, cache, bidi=not sender_ltr)
+        sender_lines[-1] = _ellipsize_rich(sender_lines[-1], name_size, sender_inner_width, cache)
 
     body_line_height = body_size + 4
     header_height = max(58, 22 + len(sender_lines) * (name_size + 3) + (14 if subtitle_text else 0))
