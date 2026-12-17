@@ -339,8 +339,6 @@ async def remember_group_message(update, ctx):
     sender = getattr(msg, "from_user", None) if msg else None
     if not msg or not chat or chat.type not in ("group", "supergroup"):
         return
-    if sender and getattr(sender, "is_bot", False):
-        return
     reply = getattr(msg, "reply_to_message", None)
     reply_to_id = getattr(reply, "message_id", None) or getattr(msg, "reply_to_message_id", None)
     name = (
@@ -367,17 +365,41 @@ async def remember_group_message(update, ctx):
     now = time.time()
     try:
         with conn() as c:
-            c.execute(
-                """INSERT INTO group_messages
-                   (chat_id,msg_id,reply_to_id,user_id,name,text,entities_json,created_at)
-                   VALUES(?,?,?,?,?,?,?,?)
-                   ON CONFLICT(chat_id,msg_id) DO UPDATE SET
-                   reply_to_id=excluded.reply_to_id,user_id=excluded.user_id,
-                   name=excluded.name,text=excluded.text,entities_json=excluded.entities_json,
-                   created_at=excluded.created_at""",
-                (int(chat.id), int(msg.message_id), reply_to_id,
-                 int(sender.id) if sender else None, name, body, entities_json, now),
-            )
+            # Bot accounts are not retained as quote-history senders, but cache their
+            # usernames when Telegram does deliver an update for them.
+            if not sender or not getattr(sender, "is_bot", False):
+                c.execute(
+                    """INSERT INTO group_messages
+                       (chat_id,msg_id,reply_to_id,user_id,name,text,entities_json,created_at)
+                       VALUES(?,?,?,?,?,?,?,?)
+                       ON CONFLICT(chat_id,msg_id) DO UPDATE SET
+                       reply_to_id=excluded.reply_to_id,user_id=excluded.user_id,
+                       name=excluded.name,text=excluded.text,entities_json=excluded.entities_json,
+                       created_at=excluded.created_at""",
+                    (int(chat.id), int(msg.message_id), reply_to_id,
+                     int(sender.id) if sender else None, name, body, entities_json, now),
+                )
+            # Cache the sender in the same transaction instead of opening a second
+            # database connection for remember_group_user on every group update.
+            if sender:
+                username = (getattr(sender, "username", None) or "").lower() or None
+                c.execute(
+                    """INSERT INTO group_members(chat_id,user_id,display_name,username)
+                       VALUES(?,?,?,?) ON CONFLICT(chat_id,user_id) DO UPDATE SET
+                       display_name=excluded.display_name,username=excluded.username""",
+                    (int(chat.id), int(sender.id), name, username),
+                )
+                c.execute(
+                    "DELETE FROM group_usernames WHERE chat_id=? AND user_id=?",
+                    (int(chat.id), int(sender.id)),
+                )
+                if username:
+                    c.execute(
+                        """INSERT INTO group_usernames(chat_id,username,user_id,display_name)
+                           VALUES(?,?,?,?) ON CONFLICT(chat_id,username) DO UPDATE SET
+                           user_id=excluded.user_id,display_name=excluded.display_name""",
+                        (int(chat.id), username, int(sender.id), name),
+                    )
             # Enforce physical seven-day retention on every stored group message.
             c.execute("DELETE FROM group_messages WHERE created_at < ?", (now - 7 * 86400,))
     except Exception:
@@ -472,6 +494,8 @@ def init():
         c.execute("CREATE TABLE IF NOT EXISTS group_warns(chat_id BIGINT NOT NULL,user_id BIGINT NOT NULL,warnings INTEGER DEFAULT 0,PRIMARY KEY(chat_id,user_id))")
         c.execute("CREATE TABLE IF NOT EXISTS group_usernames(chat_id BIGINT NOT NULL,username TEXT NOT NULL,user_id BIGINT NOT NULL,display_name TEXT,PRIMARY KEY(chat_id,username))")
         c.execute("CREATE TABLE IF NOT EXISTS group_members(chat_id BIGINT NOT NULL,user_id BIGINT NOT NULL,display_name TEXT,username TEXT,PRIMARY KEY(chat_id,user_id))")
+        # Username resolution is shared across groups; keep the lookup indexed.
+        c.execute("CREATE INDEX IF NOT EXISTS idx_group_usernames_username ON group_usernames(username)")
         c.execute("CREATE TABLE IF NOT EXISTS chat_history(chat_id BIGINT NOT NULL,user_id BIGINT NOT NULL,role TEXT NOT NULL,content TEXT NOT NULL,created_at DOUBLE PRECISION NOT NULL)")
         c.execute("CREATE TABLE IF NOT EXISTS afk_status(chat_id BIGINT NOT NULL,user_id BIGINT NOT NULL,reason TEXT DEFAULT '',started_at DOUBLE PRECISION NOT NULL,last_notice_at DOUBLE PRECISION DEFAULT 0,PRIMARY KEY(chat_id,user_id))")
 
@@ -592,8 +616,52 @@ def username_from_args(args):
     return value if kind == "username" and not error else None
 
 
+def cached_group_user_id(chat_id, username):
+    """Find a previously observed username, preferring the current group's cache."""
+    with conn() as c:
+        return c.execute(
+            "SELECT user_id FROM group_usernames WHERE username=? "
+            "ORDER BY CASE WHEN chat_id=? THEN 0 ELSE 1 END LIMIT 1",
+            (username.lower().lstrip("@"), chat_id),
+        ).fetchone()
+
+
+async def resolve_cached_group_username(update, ctx, username):
+    chat = update.effective_chat
+    if not chat or not is_group_chat(chat):
+        return None, "Username lookup is available only in groups. Reply to the member's message instead."
+
+    row = cached_group_user_id(chat.id, username)
+    if not row:
+        return None, (
+            f"@{username} has not been seen by SAM yet. Telegram does not let bots look up "
+            "arbitrary personal usernames. Ask that member to send a message in this group, "
+            "then retry, or reply to one of their messages."
+        )
+
+    try:
+        # get_chat_member returns a proper User object and verifies that the cached
+        # account is still present in this group. get_chat(username) is not a valid
+        # arbitrary-user lookup in the Telegram Bot API.
+        member = await ctx.bot.get_chat_member(chat.id, row["user_id"])
+        actual_username = (getattr(member.user, "username", None) or "").lower()
+        if actual_username != username.lower().lstrip("@"):
+            return None, "That cached username is outdated. Ask the member to send a message in this group, then retry."
+        command = (msg.text.split(maxsplit=1)[0].split("@", 1)[0].lstrip("/").lower()
+                   if (msg := update.effective_message) and msg.text else "")
+        if member.status in {"left", "kicked"} and command != "unban":
+            return None, "That account is no longer a member of this group. Reply to a current member's message or use a valid member ID."
+        return member.user, None
+    except Exception as exc:
+        log.warning(
+            "Could not verify cached group username @%s in chat %s: %s",
+            username, chat.id, type(exc).__name__,
+        )
+        return None, "That username is cached, but Telegram could not verify the member in this group. Reply to their message or use their Telegram user ID."
+
+
 async def resolve_moderation_target(update, ctx, args):
-    """Resolve a moderation target without treating a reason as an identifier."""
+    """Resolve reply, clickable mention, cached @username, or numeric ID consistently."""
     msg = update.effective_message
     replied = replied_user(update)
     if replied:
@@ -603,31 +671,15 @@ async def resolve_moderation_target(update, ctx, args):
     if mentioned:
         return mentioned, None
 
-    chat = update.effective_chat
     for entity in (msg.entities or [] if msg else []):
-        if entity.type != MessageEntity.MENTION:
-            continue
-        username = (msg.parse_entity(entity) or "").lstrip("@").lower()
-        if not username:
-            continue
-        if not chat or not is_group_chat(chat):
-            return None, "Usernames can only be resolved from a group message."
-        with conn() as c:
-            row = c.execute(
-                "SELECT user_id FROM group_usernames WHERE chat_id=? AND username=?",
-                (chat.id, username),
-            ).fetchone()
-        if not row:
-            return None, f"@{username} is not in the group's known-user list. Reply to that member's message instead."
-        try:
-            return await ctx.bot.get_chat(row["user_id"]), None
-        except Exception as exc:
-            log.warning("Could not resolve cached group username @%s: %s", username, type(exc).__name__)
-            return None, telegram_error_message(exc, "retrieve that member's Telegram profile")
+        if entity.type == MessageEntity.MENTION:
+            username = (msg.parse_entity(entity) or "").lstrip("@").lower()
+            if username:
+                return await resolve_cached_group_username(update, ctx, username)
 
     kind, value, error = parse_target_argument(args)
     if error == "missing":
-        return None, "Reply to a member, select a clickable mention, or provide a known @username or Telegram user ID."
+        return None, "Reply to a member, use a clickable mention, provide a previously seen @username, or enter a Telegram user ID."
     if error == "invalid":
         return None, "The target is invalid. Provide a valid @username or positive Telegram user ID."
 
@@ -639,20 +691,7 @@ async def resolve_moderation_target(update, ctx, args):
             return None, telegram_error_message(exc, "verify that Telegram user ID")
 
     if kind == "username":
-        if not chat or not is_group_chat(chat):
-            return None, "Username lookup is available only in groups. Reply to the member's message instead."
-        with conn() as c:
-            row = c.execute(
-                "SELECT user_id FROM group_usernames WHERE chat_id=? AND username=?",
-                (chat.id, value),
-            ).fetchone()
-        if not row:
-            return None, f"@{value} is not in the group's known-user list. Reply to that member's message instead."
-        try:
-            return await ctx.bot.get_chat(row["user_id"]), None
-        except Exception as exc:
-            log.warning("Could not resolve known username @%s: %s", value, type(exc).__name__)
-            return None, telegram_error_message(exc, "retrieve that member's Telegram profile")
+        return await resolve_cached_group_username(update, ctx, value)
 
     return None, "The target could not be resolved. Reply to the member's message or provide a valid target."
 
@@ -3162,9 +3201,8 @@ async def group_tools(update,ctx):
                 "⚠️ <b>TARGET REQUIRED</b>\n"
                 "Reply to the member's message, or provide their @username / Telegram user ID."),
                 parse_mode="HTML")
-        user_obj,error=await resolve_moderation_target(update,ctx,args)
-        if error:
-            return await msg.reply_text(small_caps_html("⚠️ <b>KICK NOT COMPLETED</b>\n"+html.escape(error)),parse_mode="HTML")
+        # The shared moderation resolver already ran above; reuse its result.
+        user_obj = target_user
         if not user_obj:
             return await msg.reply_text(small_caps_html("⚠️ <b>TARGET REQUIRED</b>\nReply to the member or provide a valid Telegram user ID/mention."),parse_mode="HTML")
         if is_protected_moderation_target(user_obj.id,ctx.bot.id):
@@ -3705,9 +3743,7 @@ def build_application():
         app.add_handler(CommandHandler(name, safe_group_tools))
     app.add_handler(MessageHandler(filters.ChatType.GROUPS & filters.TEXT & filters.Regex(re.compile(r"^\.d(?:@\w+)?$",re.I)),safe_delete_shortcut),group=-1)
     app.add_handler(MessageHandler(filters.ChatType.GROUPS,remember_group_message),group=-2)
-    # Track members from every group message type, not just ordinary text.
-    # This includes commands, photos, stickers, and other supported message updates.
-    app.add_handler(MessageHandler(filters.ChatType.GROUPS,remember_group_user),group=-1)
+    # Member username caching is folded into remember_group_message's transaction.
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND,group_text_tools),group=1)
     for name in ACTIONS:
         app.add_handler(CommandHandler(name,action))
