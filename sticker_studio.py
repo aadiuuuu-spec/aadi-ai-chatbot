@@ -299,8 +299,13 @@ def _parse_q_options(args):
     parsed_flags, scale_tokens, count_tokens, colors = set(), [], [], []
     for token in tokens:
         if token in aliases:
-            parsed_flags.add(aliases[token])
+            flag = aliases[token]
+            if flag in parsed_flags:
+                raise ValueError("Unsupported Q options")
+            parsed_flags.add(flag)
         elif len(token) > 1 and all(char in "rpic" for char in token):
+            if len(set(token)) != len(token) or any(char in parsed_flags for char in token):
+                raise ValueError("Unsupported Q options")
             parsed_flags.update(token)
         elif re.fullmatch(r"s(?:[0-9]+(?:\\.[0-9]+)?|\\.[0-9]+)", token):
             scale_tokens.append(token)
