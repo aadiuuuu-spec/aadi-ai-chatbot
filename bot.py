@@ -312,7 +312,7 @@ def get_group_message(chat_id, message_id):
     """Return one retained group message, expiring records older than seven days."""
     with conn() as c:
         row = c.execute(
-            "SELECT chat_id,msg_id,reply_to_id,user_id,name,text,entities_json,created_at "
+            "SELECT chat_id,msg_id,reply_to_id,user_id,name,text,entities_json,forward_metadata_json,created_at "
             "FROM group_messages WHERE chat_id=? AND msg_id=? AND created_at>=?",
             (int(chat_id), int(message_id), time.time() - 7 * 86400),
         ).fetchone()
@@ -324,7 +324,7 @@ def get_group_messages_before(chat_id, message_id, count):
     count = max(1, min(int(count), 10))
     with conn() as c:
         rows = c.execute(
-            "SELECT chat_id,msg_id,reply_to_id,user_id,name,text,entities_json,created_at "
+            "SELECT chat_id,msg_id,reply_to_id,user_id,name,text,entities_json,forward_metadata_json,created_at "
             "FROM group_messages WHERE chat_id=? AND msg_id<=? AND created_at>=? "
             "ORDER BY msg_id DESC LIMIT ?",
             (int(chat_id), int(message_id), time.time() - 7 * 86400, count),
@@ -353,6 +353,27 @@ async def remember_group_message(update, ctx):
         [entity.to_dict() if hasattr(entity, "to_dict") else entity for entity in (raw_entities or [])],
         ensure_ascii=False,
     )
+    forward_fields = (
+        "forward_origin", "forward_from", "forward_from_chat",
+        "forward_sender_name", "forward_date", "sender_chat",
+        "is_automatic_forward",
+    )
+    forward_metadata = {
+        field: getattr(msg, field, None)
+        for field in forward_fields
+        if getattr(msg, field, None) is not None
+    }
+
+    def json_default(value):
+        if hasattr(value, "to_dict"):
+            return value.to_dict()
+        if hasattr(value, "isoformat"):
+            return value.isoformat()
+        return str(value)
+
+    forward_metadata_json = json.dumps(
+        forward_metadata, ensure_ascii=False, default=json_default
+    ) if forward_metadata else None
     if not body:
         media_labels = (
             ("photo", "Photo"), ("video", "Video"), ("animation", "Animation"),
@@ -370,14 +391,16 @@ async def remember_group_message(update, ctx):
             if not sender or not getattr(sender, "is_bot", False):
                 c.execute(
                     """INSERT INTO group_messages
-                       (chat_id,msg_id,reply_to_id,user_id,name,text,entities_json,created_at)
-                       VALUES(?,?,?,?,?,?,?,?)
+                       (chat_id,msg_id,reply_to_id,user_id,name,text,entities_json,forward_metadata_json,created_at)
+                       VALUES(?,?,?,?,?,?,?,?,?)
                        ON CONFLICT(chat_id,msg_id) DO UPDATE SET
                        reply_to_id=excluded.reply_to_id,user_id=excluded.user_id,
                        name=excluded.name,text=excluded.text,entities_json=excluded.entities_json,
+                       forward_metadata_json=excluded.forward_metadata_json,
                        created_at=excluded.created_at""",
                     (int(chat.id), int(msg.message_id), reply_to_id,
-                     int(sender.id) if sender else None, name, body, entities_json, now),
+                     int(sender.id) if sender else None, name, body, entities_json,
+                     forward_metadata_json, now),
                 )
             # Cache the sender in the same transaction instead of opening a second
             # database connection for remember_group_user on every group update.
@@ -461,13 +484,17 @@ def init():
         c.execute("""CREATE TABLE IF NOT EXISTS group_messages(
             chat_id BIGINT NOT NULL,msg_id BIGINT NOT NULL,reply_to_id BIGINT,
             user_id BIGINT,name TEXT NOT NULL,text TEXT NOT NULL DEFAULT '',
-            entities_json TEXT,created_at DOUBLE PRECISION NOT NULL,PRIMARY KEY(chat_id,msg_id))""")
+            entities_json TEXT,forward_metadata_json TEXT,
+            created_at DOUBLE PRECISION NOT NULL,PRIMARY KEY(chat_id,msg_id))""")
         if DATABASE_URL:
             c.execute("ALTER TABLE group_messages ADD COLUMN IF NOT EXISTS entities_json TEXT")
+            c.execute("ALTER TABLE group_messages ADD COLUMN IF NOT EXISTS forward_metadata_json TEXT")
         else:
             group_columns = {row["name"] for row in c.execute("PRAGMA table_info(group_messages)").fetchall()}
             if "entities_json" not in group_columns:
                 c.execute("ALTER TABLE group_messages ADD COLUMN entities_json TEXT")
+            if "forward_metadata_json" not in group_columns:
+                c.execute("ALTER TABLE group_messages ADD COLUMN forward_metadata_json TEXT")
         c.execute("CREATE INDEX IF NOT EXISTS idx_group_messages_created_at ON group_messages(created_at)")
         c.execute("CREATE TABLE IF NOT EXISTS custom_stickers(action_name TEXT,file_id TEXT UNIQUE,unique_id TEXT)")
         c.execute("CREATE TABLE IF NOT EXISTS nicks(user_id BIGINT PRIMARY KEY,nick TEXT)")
