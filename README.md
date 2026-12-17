@@ -46,15 +46,17 @@ The webhook URL defaults to `https://aadi-ai-chatbot.vercel.app/api`. Set `WEBHO
 
 ## Sticker Studio
 
-- Reply to a user's message with `/q r` to create a quote sticker using that sender's avatar (or initials fallback), display name, and message.
-- `/q your text` creates a gradient text sticker.
-- `/q red your text`, `/q blue your text`, and other supported color names select a color gradient.
-- Reply to a photo with `/sticker` or `/q` to convert it to a static sticker.
-- Reply to any static sticker with `/own` to add it to your personal pack.
-- `/pack` returns the personal pack link.
-- `/stickerhelp` explains the commands in Telegram.
+- Reply to a message with `/q` to create a 512×512 WebP quote sticker; forwarded messages use the original forward attribution when Telegram provides it.
+- `/q r` or `/q reply` adds the parent-message preview. SAM uses Telegram's included reply object first, then its retained seven-day group history.
+- Quote bubbles accept named colours, six-digit HEX colours, or `random`; for example `/q pink`, `/q r #cbafff`, and `/q white rp`.
+- `p`/`png` sends a PNG photo, `i`/`img` sends a PNG document, `c`/`crop` crops replied media, and `s1.5` scales the visible quote.
+- Telegram bold, italic metadata, underline, strike-through, spoiler, code, and link entities are preserved in the quote payload; visible supported styles are drawn in the sticker.
+- Sender names use Telegram profile accent or unique-gift colour data when `getChat` exposes it. Otherwise the renderer uses a contrast-safe fallback. Telegram does not expose each viewer's exact app theme or all message-specific text colours to bots.
+- `/q your text` creates a gradient text sticker. `/q red your text` and `/q blue your text` select text-sticker colours.
+- Reply to a photo with `/sticker` or `/q` to create an image-only sticker.
+- Reply to any static sticker with `/own` to add it to your personal pack. `/pack` returns the personal pack link, and `/stickerhelp` explains the commands.
 
-The first time a user saves to a personal pack, they must open Sam privately and send `/start`. Personal-pack operations currently support static stickers; animated and video stickers are not handled by this implementation.
+The first time a user saves to a personal pack, they must open Sam privately and send `/start`. Personal-pack operations currently support static stickers; animated and video stickers are not handled by this workflow.
 
 ## Tests
 
