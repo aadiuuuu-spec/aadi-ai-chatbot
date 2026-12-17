@@ -1483,7 +1483,7 @@ def test_q_r_option_does_not_change_selected_message_count():
     assert nested["include_reply_preview"] is True
 
 
-def test_reference_baka_branding_purple_bubble_and_teal_reply_accent():
+def test_quote_sticker_uses_sender_name_without_fixed_baka_wordmark():
     from ui.render import render_quote_sticker
 
     def count_near(image, target, tolerance=28):
@@ -1496,9 +1496,10 @@ def test_reference_baka_branding_purple_bubble_and_teal_reply_accent():
         render_quote_sticker("hiiii 👋", "Aditya Kumar")
     )).convert("RGBA")
     assert normal.size == (512, 512)
-    # The supplied reference uses a dark purple card and a peach BAKA wordmark.
-    assert count_near(normal, (29, 20, 43), 18) > 5000
-    assert count_near(normal, (242, 153, 161), 42) > 20
+    # Sender text uses adaptive light contrast on the default dark bubble;
+    # the former fixed peach BAKA wordmark must not be present.
+    assert count_near(normal, (246, 247, 250), 12) > 20
+    assert count_near(normal, (242, 153, 161), 12) == 0
 
     nested = Image.open(BytesIO(
         render_quote_sticker(
@@ -1510,21 +1511,7 @@ def test_reference_baka_branding_purple_bubble_and_teal_reply_accent():
     assert count_near(nested, (73, 211, 185), 35) > 30
 
 
-
-def _peach_wordmark_bbox(image):
-    pixels = image.convert("RGB").load()
-    xs, ys = [], []
-    for y in range(image.height):
-        for x in range(image.width):
-            red, green, blue = pixels[x, y]
-            if red > 185 and 95 < green < 190 and 95 < blue < 205 and red > green * 1.15:
-                xs.append(x)
-                ys.append(y)
-    assert xs and ys, "BAKA peach wordmark was not rendered"
-    return max(xs) - min(xs) + 1, max(ys) - min(ys) + 1
-
-
-def test_q_and_q_r_keep_same_wordmark_and_card_width_with_long_parent():
+def test_q_and_q_r_keep_sender_name_layout_and_card_width_with_long_parent():
     from ui.render import render_quote_sticker
 
     normal = Image.open(BytesIO(
@@ -1538,10 +1525,6 @@ def test_q_and_q_r_keep_same_wordmark_and_card_width_with_long_parent():
         )
     )).convert("RGBA")
 
-    # Adding parent context may increase card height, but must not resize
-    # the wordmark or widen the selected-message bubble.
-    assert _peach_wordmark_bbox(normal) == _peach_wordmark_bbox(nested)
-
     def _bubble_bbox(image):
         pixels = image.convert("RGB").load()
         xs, ys = [], []
@@ -1554,7 +1537,6 @@ def test_q_and_q_r_keep_same_wordmark_and_card_width_with_long_parent():
         assert xs and ys, "quote bubble was not rendered"
         return max(xs) - min(xs) + 1, max(ys) - min(ys) + 1
 
-    # Compare the actual rendered bubble bounds, not just the fixed canvas.
     assert _bubble_bbox(normal)[0] == _bubble_bbox(nested)[0]
     assert normal.size == nested.size == (512, 512)
 
