@@ -102,7 +102,7 @@ def test_username_lookup_can_resolve_current_group_bot_admin_without_cache(monke
             ]
 
     target, error = asyncio.run(bot.resolve_moderation_target(
-        make_update(), SimpleNamespace(bot=FakeBot()), ["/demote", "@samxchatbot"]
+        make_update(), SimpleNamespace(bot=FakeBot()), ["@samxchatbot"]
     ))
 
     assert target is expected_user
@@ -120,7 +120,7 @@ def test_username_lookup_can_resolve_other_bot_admin_without_cache(monkeypatch):
             return [SimpleNamespace(user=expected_user)]
 
     target, error = asyncio.run(bot.resolve_moderation_target(
-        make_update(), SimpleNamespace(bot=FakeBot()), ["/demote", "@im_bakabot"]
+        make_update(), SimpleNamespace(bot=FakeBot()), ["@im_bakabot"]
     ))
 
     assert target is expected_user
