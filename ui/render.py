@@ -687,7 +687,7 @@ def _quote_card_geometry(card_width, card_height, canvas_size=512,
 
 def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
                          photo_bytes=None, reply_preview=None, bubble_color=None,
-                         gradient_colors=None, text_color=None,
+                         gradient_colors=None, text_color=None, sender_color=None,
                          sender_subtitle=None, image_only=False, crop_media=False):
     """Render a compact, content-sized quote card or an image-only sticker."""
     if image_only:
@@ -867,7 +867,7 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
     draw = ImageDraw.Draw(canvas)
     name_y = top + 18
     # Sender identity comes from the quoted Telegram message, not a fixed label.
-    sender_text_fill = bubble_text_fill
+    sender_text_fill = sender_color or bubble_text_fill
     _draw_rich_line(
         draw, (left + 24, name_y), sender_display, name_size,
         sender_text_fill, cache, canvas,
