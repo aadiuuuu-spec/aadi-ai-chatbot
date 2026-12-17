@@ -14,8 +14,9 @@ class FakeCursor:
 
 
 class FakeConnection:
-    def __init__(self, row):
+    def __init__(self, row, username="im_bakabot"):
         self.row = row
+        self.username = username
 
     def __enter__(self):
         return self
