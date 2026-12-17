@@ -734,63 +734,85 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
     _log_cluster_font_diagnostics(sender_name, 25, cache)
     preview = _normalize_preview_text(reply_preview or "")[:180]
 
-    body_size = max(
-        MIN_QUOTE_FONT_SIZE,
-        min(MAX_QUOTE_FONT_SIZE, 32 if len(body) <= 18 else 28 if len(body) <= 55 else 24),
-    )
-    body_lines = _wrap_rich(body, body_size, 390, cache)
-    while body_size > MIN_QUOTE_FONT_SIZE and len(body_lines) > MAX_QUOTE_LINES:
-        body_size -= 1
-        body_lines = _wrap_rich(body, body_size, 390, cache)
-    if len(body_lines) > MAX_QUOTE_LINES:
-        body_lines = body_lines[:MAX_QUOTE_LINES]
-        body_lines[-1] = _ellipsize_rich(body_lines[-1], body_size, 390, cache)
-
-    preview_lines = _wrap_rich(preview, 16, 390, cache)[:2] if preview else []
-    preview_line_height, preview_height = _preview_dimensions(preview_lines, 16, cache)
-    subtitle_text = normalize_and_shape_text(sender_subtitle or "")[:40]
-    # Reduce the sender font until the complete name fits in two lines.
-    name_size = 25
+    # Pick the bubble width from measured content, not a fixed minimum card.
+    # Telegram still receives a 512x512 sticker canvas, but the visible card
+    # grows/shrinks around its text while preserving room for the avatar.
+    max_inner_width = 368
     sender_ltr = _display_name_uses_ltr(sender_name)
+    name_size = 25
     sender_lines = _wrap_rich(
-        sender_name, name_size, 350, cache, bidi=not sender_ltr,
-    )[:3]
+        sender_name, name_size, max_inner_width, cache, bidi=not sender_ltr,
+    )
     while (len(sender_lines) > 2 or any(
-        _line_width(_clusters(line), name_size, cache, bidi=not sender_ltr) > 322
+        _line_width(_clusters(line), name_size, cache, bidi=not sender_ltr) > max_inner_width
         for line in sender_lines
     )) and name_size > 15:
         name_size -= 1
         sender_lines = _wrap_rich(
-            sender_name, name_size, 350, cache, bidi=not sender_ltr,
-        )[:3]
-    sender_width = max((_line_width(_clusters(line), name_size, cache, bidi=not sender_ltr) for line in sender_lines), default=0)
-    preview_width = max((_line_width(_clusters(line), 16, cache) for line in preview_lines), default=0)
-    body_width = max((_line_width(_clusters(line), body_size, cache) for line in body_lines), default=0)
-    # Reserve 54px for the avatar, an 8px gap, and 16px outer margins.
-    # The bubble is capped at 418px so the full composition stays <=480px.
-    card_width = int(max(256, min(416, max(
-        sender_width + 50, preview_width + 52, body_width + 48,
-    ))))
+            sender_name, name_size, max_inner_width, cache, bidi=not sender_ltr,
+        )
+    if len(sender_lines) > 2:
+        sender_lines = sender_lines[:2]
+        sender_lines[-1] = _ellipsize_rich(sender_lines[-1], name_size, max_inner_width, cache)
+    sender_width = max((
+        _line_width(_clusters(line), name_size, cache, bidi=not sender_ltr)
+        for line in sender_lines
+    ), default=0)
 
+    preview_size = 16
+    preview_lines = _wrap_rich(preview, preview_size, max_inner_width, cache)[:2] if preview else []
+    preview_width = max((
+        _line_width(_clusters(line), preview_size, cache) for line in preview_lines
+    ), default=0)
+
+    body_size = MAX_QUOTE_FONT_SIZE
+    body_lines = _wrap_rich(body, body_size, max_inner_width, cache)
+    while body_size > MIN_QUOTE_FONT_SIZE and len(body_lines) > MAX_QUOTE_LINES:
+        body_size -= 1
+        body_lines = _wrap_rich(body, body_size, max_inner_width, cache)
+    body_width = max((
+        _line_width(_clusters(line), body_size, cache) for line in body_lines
+    ), default=0)
+
+    # 24px left/right body padding; preview and sender need slightly more.
+    # Short messages now make compact cards; longer lines use the full safe width.
+    card_width = int(max(164, min(416, max(
+        sender_width + 48, preview_width + 48, body_width + 48,
+    ))))
     body_inner_width = card_width - 48
+    preview_inner_width = card_width - 52
+    sender_inner_width = card_width - 48
+
+    # Reflow at the final measured width and reduce type size only when needed.
     body_lines = _wrap_rich(body, body_size, body_inner_width, cache)
-    preview_lines = _wrap_rich(preview, 16, card_width - 52, cache)[:2] if preview else []
-    preview_line_height, preview_height = _preview_dimensions(preview_lines, 16, cache)
+    while body_size > MIN_QUOTE_FONT_SIZE and len(body_lines) > MAX_QUOTE_LINES:
+        body_size -= 1
+        body_lines = _wrap_rich(body, body_size, body_inner_width, cache)
+    preview_lines = _wrap_rich(preview, preview_size, preview_inner_width, cache)[:2] if preview else []
+    preview_line_height, preview_height = _preview_dimensions(preview_lines, preview_size, cache)
     sender_lines = _wrap_rich(
-        sender_name, name_size, card_width - 48, cache, bidi=not sender_ltr,
-    )[:3]
+        sender_name, name_size, sender_inner_width, cache, bidi=not sender_ltr,
+    )
+    if len(sender_lines) > 2:
+        sender_lines = sender_lines[:2]
+        sender_lines[-1] = _ellipsize_rich(sender_lines[-1], name_size, sender_inner_width, cache, bidi=not sender_ltr)
 
     body_line_height = body_size + 4
-    header_height = max(62, 24 + len(sender_lines) * (name_size + 3) + (14 if subtitle_text else 0))
-    gap = 14 if preview_lines else 0
-    max_body_height = max(body_line_height, 448 - header_height - gap - preview_height - 18 - 20)
-    max_body_lines = max(1, max_body_height // body_line_height)
+    header_height = max(58, 22 + len(sender_lines) * (name_size + 3) + (14 if subtitle_text else 0))
+    gap = 12 if preview_lines else 0
+    body_top_padding = 14
+    bottom_padding = 18
+    max_card_height = 448
+    available_body_height = max_card_height - header_height - gap - preview_height - body_top_padding - bottom_padding
+    max_body_lines = max(1, available_body_height // body_line_height)
     if len(body_lines) > max_body_lines:
         body_lines = body_lines[:max_body_lines]
-        body_lines[-1] = _ellipsize_rich(body_lines[-1], body_size, body_inner_width, cache)
+        body_lines[-1] = _ellipsize_rich(
+            body_lines[-1], body_size, body_inner_width, cache,
+        )
     body_height = len(body_lines) * body_line_height
-    content_height = header_height + gap + preview_height + 18 + body_height + 20
-    card_height = max(142, min(448, content_height))
+    content_height = header_height + gap + preview_height + body_top_padding + body_height + bottom_padding
+    card_height = max(112, min(max_card_height, content_height))
     avatar_size = 54
     box, avatar_box = _quote_card_geometry(card_width, card_height, avatar_size=avatar_size)
     left, top = box[:2]
@@ -887,8 +909,8 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
         for idx,line in enumerate(preview_lines):
             _draw_rich_line(draw, (left+34,y+6+idx*preview_line_height), line, 16,
                             preview_text_fill, cache, canvas)
-        y += preview_height + 14
-    y += 18
+        y += preview_height + 12
+    y += body_top_padding
     for line in body_lines:
         x = left + 24
         _draw_rich_line(draw, (x,y), line, body_size,
