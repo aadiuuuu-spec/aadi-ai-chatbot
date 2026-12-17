@@ -6,29 +6,35 @@ Sam is a Telegram bot served through FastAPI on Vercel. The runtime uses Python 
 
 ## Current repository layout
 
-```text
+\x60\x60\x60text
 api/
   index.py                 authenticated Telegram webhook
-  cron.py                  scheduled number-game delivery
+  cron.py                  lightweight scheduled number-game delivery
 bot.py                     current command/application core (large legacy module)
 command_utils.py           shared parsing and Telegram error helpers
-sticker_studio.py           /q, /sticker, /own, /pack and related handlers
+sticker_studio.py          /q, /sticker, /own, /pack and related handlers
 ui/
   render.py                reusable sticker/quote rendering
   theme.py                 renderer theme constants
-assets/
-  fonts/                   bundled fonts
-  emoji/                   renderer emoji assets
+scripts/
+  render_nested_reply_previews.py  deterministic nested-reply PNG previews
 tests/
+  test_bot_regressions.py
+  test_command_mentions.py
   test_command_utils.py
-  test_database_init.py
-  test_group_utilities.py
-  test_sticker_studio.py
+  test_couples.py
   test_cron_api.py
+  test_database_init.py
+  test_group_message_history.py
+  test_group_utilities.py
+  test_moderation_target_resolution.py
+  test_render_regressions.py
+  test_sticker_history_regressions.py
+  test_sticker_studio.py
 .github/workflows/
   tests.yml                compile + unit/regression test gate
   number-game.yml          scheduled group number event
-```
+\x60\x60\x60
 
 ## Current implementation
 
@@ -38,7 +44,8 @@ tests/
 - Webhook logs record update, chat, and message identifiers only; message text and private content are not logged.
 - A bounded semaphore limits concurrent update dispatch within each function instance.
 - The Sticker Studio is separated from the main command module and has dedicated rendering and command tests.
-- The CI workflow compiles Python sources, runs Sticker Studio regression tests, and runs the full pytest suite.
+- The CI workflow compiles Python sources, runs Sticker Studio regression tests, runs the full pytest suite, and generates visual nested-reply previews from `scripts/render_nested_reply_previews.py`.
+- Preview images are generated under `artifacts/` for CI upload; they are generated outputs, not source files, and are ignored by Git.
 - The Telegram command menu is deduplicated and capped at Telegram's 100-command limit.
 - The production runtime fails fast if DATABASE_URL is missing rather than silently using instance-local SQLite.
 
