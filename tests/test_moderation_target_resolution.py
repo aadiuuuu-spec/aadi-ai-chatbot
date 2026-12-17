@@ -5,16 +5,18 @@ import bot
 
 
 class FakeCursor:
-    def __init__(self, row):
+    def __init__(self, row, username="im_bakabot"):
         self.row = row
+        self.username = username
 
     def fetchone(self):
         return self.row
 
 
 class FakeConnection:
-    def __init__(self, row):
+    def __init__(self, row, username="im_bakabot"):
         self.row = row
+        self.username = username
 
     def __enter__(self):
         return self
@@ -25,7 +27,7 @@ class FakeConnection:
     def execute(self, sql, params):
         assert "FROM group_usernames WHERE username=?" in sql
         assert "ORDER BY CASE WHEN chat_id=? THEN 0 ELSE 1 END" in sql
-        assert params == ("im_bakabot", -100123)
+        assert params == (self.username, -100123)
         return FakeCursor(self.row)
 
 
@@ -86,3 +88,42 @@ def test_username_resolution_rejects_private_chat(monkeypatch):
 
     assert target is None
     assert "only in groups" in error
+
+
+def test_username_lookup_can_resolve_current_group_bot_admin_without_cache(monkeypatch):
+    monkeypatch.setattr(bot, "conn", lambda: FakeConnection(None, "samxchatbot"))
+    expected_user = SimpleNamespace(id=777001, username="samxchatbot", is_bot=True)
+
+    class FakeBot:
+        async def get_chat_administrators(self, chat_id, *, api_kwargs=None):
+            assert chat_id == -100123
+            assert api_kwargs == {"return_bots": True}
+            return [
+                SimpleNamespace(user=SimpleNamespace(id=111, username="other_admin")),
+                SimpleNamespace(user=expected_user),
+            ]
+
+    target, error = asyncio.run(bot.resolve_moderation_target(
+        make_update(), SimpleNamespace(bot=FakeBot()), ["@samxchatbot"]
+    ))
+
+    assert target is expected_user
+    assert error is None
+
+
+def test_username_lookup_can_resolve_other_bot_admin_without_cache(monkeypatch):
+    monkeypatch.setattr(bot, "conn", lambda: FakeConnection(None))
+    expected_user = SimpleNamespace(id=777002, username="im_bakabot", is_bot=True)
+
+    class FakeBot:
+        async def get_chat_administrators(self, chat_id, *, api_kwargs=None):
+            assert chat_id == -100123
+            assert api_kwargs == {"return_bots": True}
+            return [SimpleNamespace(user=expected_user)]
+
+    target, error = asyncio.run(bot.resolve_moderation_target(
+        make_update(), SimpleNamespace(bot=FakeBot()), ["@im_bakabot"]
+    ))
+
+    assert target is expected_user
+    assert error is None
