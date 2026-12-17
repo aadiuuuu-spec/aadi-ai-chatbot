@@ -760,8 +760,8 @@ def _quote_card_geometry(card_width, card_height, canvas_size=512,
 
 def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
                          photo_bytes=None, reply_preview=None, bubble_color=None,
-                         gradient_colors=None, text_color=None, sender_color=None,
-                         sender_subtitle=None, image_only=False, crop_media=False):
+                         gradient_colors=None, text_color=None, sender_color=None, entities=None,
+                         reply_entities=None, sender_subtitle=None, image_only=False, crop_media=False):
     """Render a compact, content-sized quote card or an image-only sticker."""
     if image_only:
         if not photo_bytes:
@@ -800,6 +800,8 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
     sender_name = normalize_and_shape_text(sender_name or "Telegram User") or "Telegram User"
     _log_cluster_font_diagnostics(sender_name, 25, cache)
     preview = _normalize_preview_text(reply_preview or "")[:180]
+    body_entity_ranges = _telegram_entity_ranges(body, entities)
+    reply_entity_ranges = _telegram_entity_ranges(preview, reply_entities)
     subtitle_text = normalize_and_shape_text(sender_subtitle or "")[:40]
 
     # Pick the bubble width from measured content, not a fixed minimum card.
@@ -957,15 +959,22 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
                                radius=13, fill=pill_fill)
         draw.rounded_rectangle((left+18, pill_top, left+22, pill_bottom),
                                radius=2, fill=(73, 211, 185, 255))
+        preview_offsets = _line_source_offsets(preview, preview_lines)
         for idx,line in enumerate(preview_lines):
-            _draw_rich_line(draw, (left+34,y+6+idx*preview_line_height), line, 16,
-                            preview_text_fill, cache, canvas)
+            _draw_rich_line(
+                draw, (left+34,y+6+idx*preview_line_height), line, 16,
+                preview_text_fill, cache, canvas,
+                entities=reply_entity_ranges, source_offset=preview_offsets[idx],
+            )
         y += preview_height + 12
     y += body_top_padding
-    for line in body_lines:
+    body_offsets = _line_source_offsets(body, body_lines)
+    for index, line in enumerate(body_lines):
         x = left + 24
-        _draw_rich_line(draw, (x,y), line, body_size,
-                        bubble_text_fill, cache, canvas)
+        _draw_rich_line(
+            draw, (x,y), line, body_size, bubble_text_fill, cache, canvas,
+            entities=body_entity_ranges, source_offset=body_offsets[index],
+        )
         y += body_line_height
 
     output = io.BytesIO()
