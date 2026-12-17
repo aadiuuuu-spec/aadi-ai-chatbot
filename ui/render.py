@@ -733,6 +733,7 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
     sender_name = normalize_and_shape_text(sender_name or "Telegram User") or "Telegram User"
     _log_cluster_font_diagnostics(sender_name, 25, cache)
     preview = _normalize_preview_text(reply_preview or "")[:180]
+    subtitle_text = normalize_and_shape_text(sender_subtitle or "")[:40]
 
     # Pick the bubble width from measured content, not a fixed minimum card.
     # Telegram still receives a 512x512 sticker canvas, but the visible card
