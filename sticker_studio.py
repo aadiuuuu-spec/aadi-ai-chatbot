@@ -896,8 +896,8 @@ async def q_command(update, context, *, _args=None):
     except ValueError:
         return await _send_q_message(
             context, msg, "reply_text",
-            "Use /q [count 2–10] [r] [colour|#RRGGBB] [p|i] [c] [anon] [s0.5–s2].\n"
-            "Examples: /q pink, /q r pink, /q p, /q i, /q c, /q anon, /q s1.5.\n"
+            "Use /q [count 2–10] [r|reply] [colour|#RRGGBB|random] [p|png|i|img] [c|crop] [anon] [s0.5–s2].\n"
+            "Examples: /q pink, /q r pink, /q white rp, /q random, /q #cbafff, /q p, /q i, /q c, /q s1.5.\n"
             "Colours: " + ", ".join(sorted(set(COLORS))) + "."
         )
 
@@ -1178,9 +1178,10 @@ async def sticker_help(update, context):
         "/q r Hello creates a rounded text sticker.\n\n"
         "<b>Quote stickers</b>\n"
         "Reply to a message and send /q to create a quote sticker. "
-        "/q r adds the parent-message preview; /q pink changes the bubble colour. "
-        "/q p sends a PNG image, /q i sends a PNG file, /q c crops replied media, "
-        "and /q anon hides the sender identity. /q s1.5 scales the visible quote. Options can be combined, for example /q r pink anon or /q #3366ff.\n\n"
+        "/q r or /q reply adds the parent-message preview; /q pink changes the bubble colour. "
+        "/q p or /q png sends a PNG image, /q i or /q img sends a PNG file, /q c or /q crop crops replied media, "
+        "and /q anon hides the sender identity. /q random selects a random bubble colour; /q s1.5 scales the visible quote. "
+        "Options can be combined in any order, for example /q white rp or /q r #cbafff.\n\n"
         "<b>Photo stickers</b>\n"
         "Reply to a photo and send /q to create a photo-based quote sticker. "
         "/sticker creates and sends a static sticker from a replied photo without saving it.\n\n"
