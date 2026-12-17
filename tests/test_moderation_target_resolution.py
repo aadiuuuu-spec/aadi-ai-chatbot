@@ -30,7 +30,7 @@ class FakeConnection:
 
 
 def make_update(args=None):
-    message = SimpleNamespace(entities=[], reply_to_message=None, parse_entity=lambda entity: "")
+    message = SimpleNamespace(entities=[], reply_to_message=None, text="/promote @im_bakabot", parse_entity=lambda entity: "")
     return SimpleNamespace(
         effective_message=message,
         effective_chat=SimpleNamespace(id=-100123, type="supergroup"),
