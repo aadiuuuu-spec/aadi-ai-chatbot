@@ -644,7 +644,10 @@ def _multi_message_quote_text(rows, anonymize=False):
         name = "Anonymous" if anonymize else (row.get("name") or "Unknown")
         body = (row.get("text") or "").strip() or "[Media message]"
         parts.append(f"{name}: {body}")
-    return "\\n\\n".join(parts)[:1000]
+    # Use actual line breaks so each speaker is laid out as a separate paragraph.
+    # Truncate by grapheme cluster to avoid cutting combining sequences or emoji.
+    joined = "\n\n".join(parts)
+    return "".join(_clusters(joined)[:1000])
 
 
 async def q_command(update, context, *, _args=None):
@@ -701,7 +704,7 @@ async def q_command(update, context, *, _args=None):
     except ValueError:
         return await _send_q_message(
             context, msg, "reply_text",
-            "Use /q [r] [colour|#RRGGBB] [p|i] [c] [anon] [s0.5–s2].\n"
+            "Use /q [count 2–10] [r] [colour|#RRGGBB] [p|i] [c] [anon] [s0.5–s2].\n"
             "Examples: /q pink, /q r pink, /q p, /q i, /q c, /q anon, /q s1.5.\n"
             "Colours: " + ", ".join(sorted(set(COLORS))) + "."
         )
@@ -718,11 +721,16 @@ async def q_command(update, context, *, _args=None):
             getattr(chat, "id", None), getattr(replied, "message_id", None),
             options["count"],
         )
-        if len(rows) != options["count"]:
+        target_message_id = getattr(replied, "message_id", None)
+        if (
+            len(rows) != options["count"]
+            or not rows
+            or int(rows[-1].get("msg_id", -1)) != int(target_message_id or -2)
+        ):
             return await _send_q_message(
                 context, msg, "reply_text",
-                f"Could not find {options['count']} recent messages in retained group history. "
-                "SAM keeps quote history for up to 7 days; try a smaller number."
+                f"Could not find the replied message and {options['count'] - 1} earlier messages "
+                "in SAM's retained seven-day group history. Try a smaller number or a newer message."
             )
         transcript = _multi_message_quote_text(rows, anonymize=options["anonymize"])
         preview = ""
