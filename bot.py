@@ -633,10 +633,28 @@ async def resolve_cached_group_username(update, ctx, username):
 
     row = cached_group_user_id(chat.id, username)
     if not row:
+        # Telegram cannot resolve an arbitrary personal @username, but the Bot API
+        # can return the current administrator list with real User objects. This
+        # makes @username moderation work for admins (including bot admins) even
+        # when SAM has never received their messages.
+        try:
+            administrators = await ctx.bot.get_chat_administrators(chat.id)
+            for administrator in administrators:
+                admin_user = getattr(administrator, "user", None)
+                actual_username = (getattr(admin_user, "username", None) or "").lower()
+                if admin_user and actual_username == username.lower().lstrip("@"):
+                    return admin_user, None
+        except Exception as exc:
+            log.debug(
+                "Could not resolve @%s from group administrators in chat %s: %s",
+                username, chat.id, type(exc).__name__,
+            )
+
         return None, (
-            f"@{username} has not been seen by SAM yet. Telegram does not let bots look up "
-            "arbitrary personal usernames. Ask that member to send a message in this group, "
-            "then retry, or reply to one of their messages."
+            f"@{username} is not in SAM's cache or the group's administrator list. "
+            "Telegram does not let bots look up arbitrary personal usernames. "
+            "For a regular member, ask them to send a message in this group, then retry, "
+            "or reply to one of their messages / provide their numeric Telegram user ID."
         )
 
     try:
