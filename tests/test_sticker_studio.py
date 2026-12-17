@@ -1245,3 +1245,30 @@ def test_quote_avatar_cache_expires_after_five_minutes(monkeypatch):
     assert cached == b"avatar-1"
     assert refreshed == b"avatar-2"
     assert calls == [77, 77]
+
+
+def test_sticker_command_creates_without_saving_to_personal_pack(monkeypatch):
+    async def fake_photo_to_webp(context, source):
+        return b"generated-webp"
+
+    async def forbidden_save(*args, **kwargs):
+        raise AssertionError("/sticker must not save to a personal pack")
+
+    monkeypatch.setattr(sticker_studio, "_photo_to_webp", fake_photo_to_webp)
+    monkeypatch.setattr(sticker_studio, "_save_to_personal_pack", forbidden_save)
+
+    class Message:
+        reply_to_message = SimpleNamespace(photo=[SimpleNamespace(file_id="photo-id")])
+        async def reply_sticker(self, data, **kwargs):
+            self.sent = data
+        async def reply_text(self, text, **kwargs):
+            self.error = text
+
+    msg = Message()
+    update = SimpleNamespace(
+        effective_message=msg,
+        effective_user=SimpleNamespace(id=123, first_name="Test"),
+    )
+    asyncio.run(sticker_studio.sticker_command(update, SimpleNamespace()))
+    assert msg.sent == b"generated-webp"
+    assert not hasattr(msg, "error")
