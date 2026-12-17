@@ -725,10 +725,17 @@ async def q_command(update, context, *, _args=None):
                 "SAM keeps quote history for up to 7 days; try a smaller number."
             )
         transcript = _multi_message_quote_text(rows, anonymize=options["anonymize"])
+        preview = ""
+        if include_reply_preview and rows[0].get("reply_to_id"):
+            parent_row = _lookup_group_message(chat.id, rows[0]["reply_to_id"])
+            if parent_row:
+                parent_name = "Anonymous" if options["anonymize"] else (parent_row.get("name") or "Unknown")
+                parent_text = (parent_row.get("text") or "").strip() or "[Media message]"
+                preview = f"{parent_name}: {parent_text}"
         try:
             data = render_quote_card(
                 transcript, "Anonymous" if options["anonymize"] else "Group conversation",
-                bubble_color=options["bubble_color"],
+                reply_preview=preview, bubble_color=options["bubble_color"],
             )
             data = _scale_quote_webp(data, options["scale"])
             if options["output"] == "sticker":
