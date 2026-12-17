@@ -10,8 +10,13 @@ def test_cron_rejects_missing_or_invalid_secret(monkeypatch):
     monkeypatch.delenv("CRON_SECRET", raising=False)
     monkeypatch.setattr(
         cron,
-        "build_application",
-        lambda: (_ for _ in ()).throw(AssertionError("application must not initialize")),
+        "init",
+        lambda: (_ for _ in ()).throw(AssertionError("database must not initialize")),
+    )
+    monkeypatch.setattr(
+        cron,
+        "Bot",
+        lambda **_kwargs: (_ for _ in ()).throw(AssertionError("Telegram Bot must not initialize")),
     )
 
     with pytest.raises(HTTPException) as error:
@@ -20,28 +25,39 @@ def test_cron_rejects_missing_or_invalid_secret(monkeypatch):
     assert error.value.status_code == 401
 
 
-def test_cron_passes_force_and_returns_delivery_metrics(monkeypatch):
+def test_cron_initializes_database_and_bot_then_delivers_games(monkeypatch):
     monkeypatch.setenv("CRON_SECRET", "test-secret")
-    bot = object()
-    lifecycle = {"initialized": 0, "shutdown": 0}
-    class FakeApplication:
-        def __init__(self):
-            self.bot = bot
+    monkeypatch.setattr(cron, "TOKEN", "test-token")
+    lifecycle = {"database": 0, "initialized": 0, "shutdown": 0}
+    fake_bot = object()
+
+    class FakeTelegramBot:
+        def __new__(cls, token):
+            assert token == "test-token"
+            return fake_bot
+
+    # asyncio.to_thread invokes the synchronous initializer in a worker thread.
+    def init_database():
+        lifecycle["database"] += 1
+
+    class FakeBotClient:
+        def __init__(self, token):
+            assert token == "test-token"
 
         async def initialize(self):
-            _increment(lifecycle, "initialized")
+            lifecycle["initialized"] += 1
 
         async def shutdown(self):
-            _increment(lifecycle, "shutdown")
+            lifecycle["shutdown"] += 1
 
-    app = FakeApplication()
+    monkeypatch.setattr(cron, "init", init_database)
+    monkeypatch.setattr(cron, "Bot", FakeBotClient)
 
     async def send_games(received_bot, force=False):
-        assert received_bot is bot
+        assert isinstance(received_bot, FakeBotClient)
         assert force is True
         return {"registered_groups": 3, "delivered": 2, "skipped": 1, "failed": 0}
 
-    monkeypatch.setattr(cron, "build_application", lambda: app)
     monkeypatch.setattr(cron, "send_auto_number_games", send_games)
 
     result = asyncio.run(cron.cron_number_games("Bearer test-secret", force=True))
@@ -53,8 +69,30 @@ def test_cron_passes_force_and_returns_delivery_metrics(monkeypatch):
         "skipped": 1,
         "failed": 0,
     }
+    assert lifecycle == {"database": 1, "initialized": 1, "shutdown": 1}
+
+
+def test_cron_shuts_down_bot_when_delivery_fails(monkeypatch):
+    monkeypatch.setenv("CRON_SECRET", "test-secret")
+    monkeypatch.setattr(cron, "TOKEN", "test-token")
+    lifecycle = {"initialized": 0, "shutdown": 0}
+
+    class FakeBotClient:
+        async def initialize(self):
+            lifecycle["initialized"] += 1
+
+        async def shutdown(self):
+            lifecycle["shutdown"] += 1
+
+    monkeypatch.setattr(cron, "init", lambda: None)
+    monkeypatch.setattr(cron, "Bot", lambda token: FakeBotClient())
+
+    async def fail_delivery(_bot, force=False):
+        raise RuntimeError("delivery failed")
+
+    monkeypatch.setattr(cron, "send_auto_number_games", fail_delivery)
+
+    with pytest.raises(RuntimeError, match="delivery failed"):
+        asyncio.run(cron.cron_number_games("Bearer test-secret", force=True))
+
     assert lifecycle == {"initialized": 1, "shutdown": 1}
-
-
-def _increment(state, key):
-    state[key] += 1
