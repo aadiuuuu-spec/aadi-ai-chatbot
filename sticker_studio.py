@@ -645,9 +645,8 @@ def _multi_message_quote_text(rows, anonymize=False):
         body = (row.get("text") or "").strip() or "[Media message]"
         parts.append(f"{name}: {body}")
     # Use actual line breaks so each speaker is laid out as a separate paragraph.
-    # Truncate by grapheme cluster to avoid cutting combining sequences or emoji.
     joined = "\n\n".join(parts)
-    return "".join(_clusters(joined)[:1000])
+    return joined[:1000]
 
 
 async def q_command(update, context, *, _args=None):
