@@ -1411,3 +1411,73 @@ def test_quote_card_content_sizing_stays_inside_telegram_canvas(body, sender, pr
     assert bbox is not None
     assert 0 <= bbox[0] < bbox[2] <= 512
     assert 0 <= bbox[1] < bbox[3] <= 512
+
+
+def test_q_without_r_quotes_only_selected_message():
+    parent = SimpleNamespace(
+        text="Original parent message",
+        caption=None,
+        photo=None,
+        from_user=SimpleNamespace(full_name="Parent"),
+    )
+    target = SimpleNamespace(
+        text="Selected message",
+        caption=None,
+        photo=None,
+        animation=None,
+        video=None,
+        video_note=None,
+        sticker=None,
+        document=None,
+        voice=None,
+        audio=None,
+        location=None,
+        venue=None,
+        contact=None,
+        poll=None,
+        from_user=SimpleNamespace(full_name="Target"),
+        reply_to_message=parent,
+    )
+    payload = sticker_studio.extract_quote_payload(target, include_reply_preview=False)
+    assert payload["message_text"] == "Selected message"
+    assert payload["sender_name"] == "Target"
+    assert payload["reply_preview"] == ""
+
+
+def test_q_r_quotes_selected_message_with_parent_preview():
+    parent = SimpleNamespace(
+        text="Original parent message",
+        caption=None,
+        photo=None,
+        from_user=SimpleNamespace(full_name="Parent"),
+    )
+    target = SimpleNamespace(
+        text="Selected reply message",
+        caption=None,
+        photo=None,
+        animation=None,
+        video=None,
+        video_note=None,
+        sticker=None,
+        document=None,
+        voice=None,
+        audio=None,
+        location=None,
+        venue=None,
+        contact=None,
+        poll=None,
+        from_user=SimpleNamespace(full_name="Target"),
+        reply_to_message=parent,
+    )
+    payload = sticker_studio.extract_quote_payload(target, include_reply_preview=True)
+    assert payload["message_text"] == "Selected reply message"
+    assert payload["sender_name"] == "Target"
+    assert payload["reply_preview"] == "Parent: Original parent message"
+
+
+def test_q_r_option_does_not_change_selected_message_count():
+    normal = sticker_studio._parse_q_options([])
+    nested = sticker_studio._parse_q_options(["r"])
+    assert normal["count"] == nested["count"] == 1
+    assert normal["include_reply_preview"] is False
+    assert nested["include_reply_preview"] is True
