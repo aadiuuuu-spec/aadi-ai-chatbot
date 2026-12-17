@@ -79,6 +79,37 @@ def test_theme_pink_matches_sticker_studio_pink():
     assert SOLID_COLORS["pink"] == (*COLORS["pink"], 255)
 
 
+def test_combining_mark_font_selection_requires_real_glyph_coverage():
+    # These marks live in different script blocks. The renderer must search
+    # every bundled font instead of accepting Latin merely because the cluster
+    # contains only a combining mark.
+    cache = {}
+    for mark in ("\\u20ea", "\\u135d", "\\u059f", "\\u20d6", "\\uabed"):
+        font = renderer._script_font(mark, 24, cache)
+        assert renderer._font_has_glyph(font, mark), f"no bundled font for U+{ord(mark):04X}"
+
+
+def test_unknown_emoji_does_not_render_a_fake_box_placeholder():
+    renderer._EMOJI_CACHE.pop("1f9ed", None)
+    tile = renderer._emoji_png("🧭")
+    assert tile.size == (64, 64)
+    assert tile.getchannel("A").getbbox() is None
+
+
+def test_decorative_sender_name_keeps_mixed_script_marks_without_tofu_fallback():
+    sender = "⎯꯭‌𝐀⃪ᴅ‌𝛊፝֟ʈʏ⃖ʌ‌ا‌ا🍁ᚚᚖᚗ"
+    data = render_quote_sticker("Quote rendering check", sender)
+    image = Image.open(BytesIO(data)).convert("RGBA")
+    assert image.size == (512, 512)
+    assert image.getchannel("A").getbbox() is not None
+    # Each combining mark used by this real sender sequence must resolve to
+    # an actual bundled font; a default-font tofu square is not acceptable.
+    cache = {}
+    for mark in ("꯭", "⃪", "፝", "֟", "⃖"):
+        font = renderer._script_font(mark, 25, cache)
+        assert renderer._font_has_glyph(font, mark), f"missing U+{ord(mark):04X}"
+
+
 def test_quote_sticker_uses_initials_fallback_without_avatar():
     image = open_webp(render_quote_sticker("Hello from a group member", "Sam"))
     assert image.mode == "RGBA"
