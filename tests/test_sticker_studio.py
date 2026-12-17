@@ -1508,3 +1508,77 @@ def test_reference_baka_branding_purple_bubble_and_teal_reply_accent():
     )).convert("RGBA")
     assert count_near(nested, (38, 51, 68), 32) > 500
     assert count_near(nested, (73, 211, 185), 35) > 30
+
+
+
+def _peach_wordmark_bbox(image):
+    pixels = image.convert("RGB").load()
+    xs, ys = [], []
+    for y in range(image.height):
+        for x in range(image.width):
+            red, green, blue = pixels[x, y]
+            if red > 185 and 95 < green < 190 and 95 < blue < 205 and red > green * 1.15:
+                xs.append(x)
+                ys.append(y)
+    assert xs and ys, "BAKA peach wordmark was not rendered"
+    return max(xs) - min(xs) + 1, max(ys) - min(ys) + 1
+
+
+def test_q_and_q_r_keep_same_wordmark_and_card_width_with_long_parent():
+    from ui.render import render_quote_sticker
+
+    normal = Image.open(BytesIO(
+        render_quote_sticker("Same selected message", "Aditya Kumar")
+    )).convert("RGBA")
+    nested = Image.open(BytesIO(
+        render_quote_sticker(
+            "Same selected message",
+            "Aditya Kumar",
+            reply_preview="Parent: " + ("This is a much longer parent preview " * 4),
+        )
+    )).convert("RGBA")
+
+    # Adding parent context may increase card height, but must not resize
+    # the wordmark or widen the selected-message bubble.
+    assert _peach_wordmark_bbox(normal) == _peach_wordmark_bbox(nested)
+    assert normal.size == nested.size == (512, 512)
+
+
+@pytest.mark.parametrize(
+    "bubble,expected_text",
+    [
+        ((255, 192, 203, 255), (24, 27, 35, 255)),
+        ((245, 247, 250, 255), (24, 27, 35, 255)),
+        ((255, 205, 65, 255), (24, 27, 35, 255)),
+        ((29, 20, 43, 255), (246, 247, 250, 255)),
+        ((24, 27, 35, 255), (246, 247, 250, 255)),
+        ((52, 120, 246, 255), (246, 247, 250, 255)),
+    ],
+)
+def test_quote_body_and_reply_preview_use_readable_adaptive_text(bubble, expected_text):
+    from ui.render import _quote_preview_palette, render_quote_sticker
+
+    _, text_fill = _quote_preview_palette(bubble_color=bubble)
+    assert text_fill == expected_text
+
+    image = Image.open(BytesIO(
+        render_quote_sticker(
+            "Readable selected message",
+            "Aditya Kumar",
+            reply_preview="Parent: readable context",
+            bubble_color=bubble,
+        )
+    )).convert("RGB")
+    pixels = image.load()
+    if expected_text == (24, 27, 35, 255):
+        # Dark foreground pixels must be present on light bubbles.
+        assert sum(
+            1 for y in range(512) for x in range(512)
+            if max(pixels[x, y]) < 90
+        ) > 40
+    else:
+        # Light foreground pixels must be present on dark bubbles.
+        assert sum(
+            1 for y in range(512) for x in range(512)
+            if min(pixels[x, y]) > 210
+        ) > 40
