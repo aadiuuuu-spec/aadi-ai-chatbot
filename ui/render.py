@@ -741,12 +741,13 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
     max_inner_width = 348
     # Show the actual Telegram sender name; never inject a fixed bot/brand label.
     name_size = 27
-    sender_display = _ellipsize_rich(
-        _clusters(sender_name), name_size, max_inner_width, cache,
-    )
-    sender_width = min(
-        _line_width(sender_display, name_size, cache), max_inner_width,
-    )
+    sender_display = sender_name
+    sender_width = _line_width(_clusters(sender_name), name_size, cache)
+    if sender_width > max_inner_width:
+        sender_display = _ellipsize_rich(
+            sender_name, name_size, max_inner_width, cache,
+        )
+        sender_width = _line_width(_clusters(sender_display), name_size, cache)
 
     preview_size = 16
     preview_lines = _wrap_rich(preview, preview_size, max_inner_width, cache)[:2] if preview else []
@@ -873,9 +874,10 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
     name_y = top + 18
     # Sender identity comes from the quoted Telegram message, not a fixed label.
     sender_text_fill = bubble_text_fill
-    sender_font = _script_font("A", name_size, cache)
-    draw.text((left + 24, name_y), sender_display, font=sender_font,
-              fill=sender_text_fill)
+    _draw_rich_line(
+        draw, (left + 24, name_y), sender_display, name_size,
+        sender_text_fill, cache, canvas,
+    )
     if subtitle_text:
         subtitle_y = top + header_height - 19
         draw.text((left+25, subtitle_y), subtitle_text, fill=TEXT_MUTED,
