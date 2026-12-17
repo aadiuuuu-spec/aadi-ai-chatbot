@@ -6,3 +6,4 @@ data/
 *.sqlite3
 *.db
 .pytest_cache/
+artifacts/

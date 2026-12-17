@@ -312,7 +312,7 @@ def get_group_message(chat_id, message_id):
     """Return one retained group message, expiring records older than seven days."""
     with conn() as c:
         row = c.execute(
-            "SELECT chat_id,msg_id,reply_to_id,user_id,name,text,entities_json,created_at "
+            "SELECT chat_id,msg_id,reply_to_id,user_id,name,text,entities_json,forward_metadata_json,created_at "
             "FROM group_messages WHERE chat_id=? AND msg_id=? AND created_at>=?",
             (int(chat_id), int(message_id), time.time() - 7 * 86400),
         ).fetchone()
@@ -324,7 +324,7 @@ def get_group_messages_before(chat_id, message_id, count):
     count = max(1, min(int(count), 10))
     with conn() as c:
         rows = c.execute(
-            "SELECT chat_id,msg_id,reply_to_id,user_id,name,text,entities_json,created_at "
+            "SELECT chat_id,msg_id,reply_to_id,user_id,name,text,entities_json,forward_metadata_json,created_at "
             "FROM group_messages WHERE chat_id=? AND msg_id<=? AND created_at>=? "
             "ORDER BY msg_id DESC LIMIT ?",
             (int(chat_id), int(message_id), time.time() - 7 * 86400, count),
@@ -353,6 +353,27 @@ async def remember_group_message(update, ctx):
         [entity.to_dict() if hasattr(entity, "to_dict") else entity for entity in (raw_entities or [])],
         ensure_ascii=False,
     )
+    forward_fields = (
+        "forward_origin", "forward_from", "forward_from_chat",
+        "forward_sender_name", "forward_date", "sender_chat",
+        "is_automatic_forward",
+    )
+    forward_metadata = {
+        field: getattr(msg, field, None)
+        for field in forward_fields
+        if getattr(msg, field, None) is not None
+    }
+
+    def json_default(value):
+        if hasattr(value, "to_dict"):
+            return value.to_dict()
+        if hasattr(value, "isoformat"):
+            return value.isoformat()
+        return str(value)
+
+    forward_metadata_json = json.dumps(
+        forward_metadata, ensure_ascii=False, default=json_default
+    ) if forward_metadata else None
     if not body:
         media_labels = (
             ("photo", "Photo"), ("video", "Video"), ("animation", "Animation"),
@@ -370,14 +391,16 @@ async def remember_group_message(update, ctx):
             if not sender or not getattr(sender, "is_bot", False):
                 c.execute(
                     """INSERT INTO group_messages
-                       (chat_id,msg_id,reply_to_id,user_id,name,text,entities_json,created_at)
-                       VALUES(?,?,?,?,?,?,?,?)
+                       (chat_id,msg_id,reply_to_id,user_id,name,text,entities_json,forward_metadata_json,created_at)
+                       VALUES(?,?,?,?,?,?,?,?,?)
                        ON CONFLICT(chat_id,msg_id) DO UPDATE SET
                        reply_to_id=excluded.reply_to_id,user_id=excluded.user_id,
                        name=excluded.name,text=excluded.text,entities_json=excluded.entities_json,
+                       forward_metadata_json=excluded.forward_metadata_json,
                        created_at=excluded.created_at""",
                     (int(chat.id), int(msg.message_id), reply_to_id,
-                     int(sender.id) if sender else None, name, body, entities_json, now),
+                     int(sender.id) if sender else None, name, body, entities_json,
+                     forward_metadata_json, now),
                 )
             # Cache the sender in the same transaction instead of opening a second
             # database connection for remember_group_user on every group update.
@@ -461,13 +484,17 @@ def init():
         c.execute("""CREATE TABLE IF NOT EXISTS group_messages(
             chat_id BIGINT NOT NULL,msg_id BIGINT NOT NULL,reply_to_id BIGINT,
             user_id BIGINT,name TEXT NOT NULL,text TEXT NOT NULL DEFAULT '',
-            entities_json TEXT,created_at DOUBLE PRECISION NOT NULL,PRIMARY KEY(chat_id,msg_id))""")
+            entities_json TEXT,forward_metadata_json TEXT,
+            created_at DOUBLE PRECISION NOT NULL,PRIMARY KEY(chat_id,msg_id))""")
         if DATABASE_URL:
             c.execute("ALTER TABLE group_messages ADD COLUMN IF NOT EXISTS entities_json TEXT")
+            c.execute("ALTER TABLE group_messages ADD COLUMN IF NOT EXISTS forward_metadata_json TEXT")
         else:
             group_columns = {row["name"] for row in c.execute("PRAGMA table_info(group_messages)").fetchall()}
             if "entities_json" not in group_columns:
                 c.execute("ALTER TABLE group_messages ADD COLUMN entities_json TEXT")
+            if "forward_metadata_json" not in group_columns:
+                c.execute("ALTER TABLE group_messages ADD COLUMN forward_metadata_json TEXT")
         c.execute("CREATE INDEX IF NOT EXISTS idx_group_messages_created_at ON group_messages(created_at)")
         c.execute("CREATE TABLE IF NOT EXISTS custom_stickers(action_name TEXT,file_id TEXT UNIQUE,unique_id TEXT)")
         c.execute("CREATE TABLE IF NOT EXISTS nicks(user_id BIGINT PRIMARY KEY,nick TEXT)")
@@ -743,7 +770,11 @@ async def remember_group_user(update, ctx):
         log.exception("Could not cache group username")
 
 def action_mentions(update,ctx):
-    me=mention(update.effective_user); msg=update.message
+    user=update.effective_user
+    msg=update.effective_message
+    if not user or not msg:
+        return None,None,None
+    me=mention(user)
     if msg.reply_to_message and msg.reply_to_message.from_user:
         return me,mention(msg.reply_to_message.from_user),msg.reply_to_message.message_id
     if msg.entities:
@@ -753,7 +784,7 @@ def action_mentions(update,ctx):
     if ctx.args: return me,f"<b>{html.escape(' '.join(ctx.args))}</b>",msg.message_id
     return me,None,msg.message_id
 
-REACTION_EMOJI = {
+PACK_REACTION_EMOJIS = {
     "love":["💛","❤️","🥰"],"hug":["🫂","🤗","🫶"],"kiss":["💛","❤️","🥰"],
     "miss":["🥺","😢"],"care":["🤗","🫶","🥺"],"crush":["😳","🥰"],
     "blush":["😊","☺️","😳"],"shy":["🙈","😊"],"laugh":["😂","🤣","😹"],
@@ -772,7 +803,7 @@ async def pack_sticker(bot,kind,cid,reply_id=None):
             pack=await bot.get_sticker_set(REACTION_PACK_NAME)
             REACTION_PACK=list(pack.stickers)
         if not REACTION_PACK: return False
-        wanted=REACTION_EMOJI.get(kind,[])
+        wanted=PACK_REACTION_EMOJIS.get(kind,[])
         matches=[st for st in REACTION_PACK if getattr(st,"emoji",None) in wanted]
         chosen=random.choice(matches or REACTION_PACK)
         await bot.send_sticker(cid,chosen.file_id,reply_to_message_id=reply_id)
@@ -807,13 +838,13 @@ def detect_mood(text):
         if re.search(pattern,t,re.I): return kind
     return None
 
-REACTION_EMOJI = {
+AUTO_REACTION_EMOJI = {
     "laugh":"😂", "wow":"🤯", "sad":"😔", "care":"🫶",
     "excited":"🔥", "happy":"❤️"
 }
 
 async def auto_reaction(bot,kind,cid,reply_id):
-    emoji=REACTION_EMOJI.get(kind)
+    emoji=AUTO_REACTION_EMOJI.get(kind)
     if not emoji: return
     now=time.time()
     if now-LAST_AUTO_REACTION.get(cid,0)<4: return
@@ -1411,16 +1442,24 @@ async def number_guess(update, ctx):
     return await msg.reply_text(small_caps_html(report), parse_mode=ParseMode.HTML)
 
 def render_number_game_thumbnail():
-    from PIL import Image, ImageDraw, ImageFont
+    from PIL import Image, ImageDraw, ImageFont, ImageOps
     W, H = 1280, 720
-    im = Image.new("RGB", (W, H))
-    px = im.load()
-    # Subtle navy gradient with a soft blue glow on the right.
-    for y in range(H):
-        for x in range(W):
-            t = x / W
-            glow = max(0, 1 - (((x-980)/900)**2 + ((y-90)/700)**2) ** 0.5)
-            px[x, y] = (int(9 + 9*t + 8*glow), int(15 + 10*t + 12*glow), int(29 + 19*t + 30*glow))
+
+    # Build the horizontal navy base in one scanline, then let Pillow's C-level
+    # resize/compositing handle the full canvas instead of 921,600 Python writes.
+    row = Image.new("RGB", (W, 1))
+    row.putdata([
+        (int(9 + 9 * (x / W)), int(15 + 10 * (x / W)), int(29 + 19 * (x / W)))
+        for x in range(W)
+    ])
+    im = row.resize((W, H))
+
+    # A soft elliptical blue glow centred near the upper-right.
+    radial = Image.radial_gradient("L").resize((1800, 1400), Image.Resampling.LANCZOS)
+    glow_mask = ImageOps.invert(radial).crop((-80, 610, 1200, 1330))
+    glow_layer = Image.new("RGBA", (W, H), (80, 130, 205, 0))
+    glow_layer.putalpha(glow_mask.point(lambda value: int(value * 0.14)))
+    im = Image.alpha_composite(im.convert("RGBA"), glow_layer).convert("RGB")
 
     d = ImageDraw.Draw(im)
     font_dir = "/usr/share/fonts/truetype/dejavu"
@@ -1708,10 +1747,21 @@ async def ttt_move(update,ctx):
     await q.edit_message_text(small_caps_html(head+f"Turn: {mention(st['p'][st['turn']])}"),parse_mode="HTML",reply_markup=ttt_kb(st["b"]))
 
 async def action(update,ctx):
-    touch(update.effective_user); cmd=update.message.text.split()[0].lstrip("/").split("@")[0].lower()
-    me,them,rid=action_mentions(update,ctx); text=ACTION_TARGET[cmd].format(me=me,them=them) if them else ACTIONS[cmd]
-    await ctx.bot.send_message(chat_id=update.effective_chat.id,text=small_caps_html(text),parse_mode="HTML",reply_to_message_id=rid)
-    await sticker(ctx.bot,cmd,update.effective_chat.id,rid)
+    msg=update.effective_message
+    chat=update.effective_chat
+    user=update.effective_user
+    if not msg or not msg.text or not chat or not user:
+        return
+    touch(user)
+    cmd=msg.text.split()[0].lstrip("/").split("@")[0].lower()
+    if cmd not in ACTIONS:
+        return
+    me,them,rid=action_mentions(update,ctx)
+    if not me:
+        return
+    text=ACTION_TARGET[cmd].format(me=me,them=them) if them else ACTIONS[cmd]
+    await ctx.bot.send_message(chat_id=chat.id,text=small_caps_html(text),parse_mode="HTML",reply_to_message_id=rid)
+    await sticker(ctx.bot,cmd,chat.id,rid)
 
 async def broadcast(update,ctx):
     if update.effective_user.id not in OWNER_IDS: return await update.message.reply_text(small_caps_html("⛔ Owner only."))
@@ -2052,10 +2102,7 @@ async def chat_reply(update,ctx):
             ctx.user_data.pop("puzzle_answer",None)
             with conn() as c: c.execute("UPDATE users SET coins=coins+50 WHERE id=?",(update.effective_user.id,))
             return await msg.reply_text("🎉 Correct answer! **+50 coins** added to your balance.",parse_mode="Markdown")
-        if msg.text.strip().lower().startswith("/"):
-            pass
-        else:
-            return await msg.reply_text("That is not correct. Try again, or use /puzzle for a new question.",parse_mode=None)
+        return await msg.reply_text("That is not correct. Try again, or use /puzzle for a new question.",parse_mode=None)
     # Font/name formatting is a local utility and should work in groups
     # without requiring a Sam mention or reply.
     is_style_request = bool(re.search(
@@ -2252,15 +2299,16 @@ async def voice_chat_reply(update,ctx):
     try:
         tg_file=await ctx.bot.get_file(voice.file_id)
         audio_bytes=bytes(await tg_file.download_as_bytearray())
-        async with httpx.AsyncClient(timeout=60) as client:
-            response=await client.post(
-                "https://api.groq.com/openai/v1/audio/transcriptions",
-                headers={"Authorization":f"Bearer {KEY}"},
-                data={"model":"whisper-large-v3-turbo","response_format":"json"},
-                files={"file":("voice.ogg",audio_bytes,"audio/ogg")}
-            )
-            response.raise_for_status()
-            transcript=(response.json().get("text") or "").strip()
+        client=await get_groq_http_client()
+        response=await client.post(
+            "https://api.groq.com/openai/v1/audio/transcriptions",
+            headers={"Authorization":f"Bearer {KEY}"},
+            data={"model":"whisper-large-v3-turbo","response_format":"json"},
+            files={"file":("voice.ogg",audio_bytes,"audio/ogg")},
+            timeout=60,
+        )
+        response.raise_for_status()
+        transcript=(response.json().get("text") or "").strip()
         if not transcript:
             return await msg.reply_text("The voice message could not be transcribed clearly. Please try sending it again.")
     except Exception:
@@ -2479,14 +2527,18 @@ def pick_image(m):
 
 async def vision_ask(raw,mime):
     if not KEY: raise RuntimeError("GROQ_API_KEY missing")
-    async with httpx.AsyncClient(timeout=60) as client:
-        r=await client.post("https://api.groq.com/openai/v1/chat/completions",
-            headers={"Authorization":f"Bearer {KEY}"},
-            json={"model":VISION_MODEL,"max_tokens":100,"temperature":.2,"messages":[{"role":"user","content":[
-                {"type":"text","text":"Identify the fictional character in this image. Recognize characters from anime, manga, games and other published franchises even when shown in fanart, 3D renders, AI art, alternate outfits, unusual poses or stylized edits. Do not assume an image is an original character merely because its art style is 3D or contains garbled text/logos. Use character-specific visual clues and franchise knowledge. Example reference: Sunday is a character from Honkai: Star Rail; identify him as Sunday — Honkai: Star Rail when the visual evidence matches. Output ONLY two lines in this exact format: NAME: [character name]\nANIME: [anime, manga, or game title]. Keep it brief. If you cannot confidently identify the character or series, output exactly: UNKNOWN. Do not include explanations, visual analysis, art-style commentary, comparisons, or guesses presented as facts. If the image shows a real person, output UNKNOWN; do not identify real people."},
-                {"type":"image_url","image_url":{"url":f"data:{mime};base64,{base64.b64encode(raw).decode()}"}}
-            ]}]})
-        r.raise_for_status(); return r.json()["choices"][0]["message"].get("content","").strip()
+    client=await get_groq_http_client()
+    response=await client.post(
+        "https://api.groq.com/openai/v1/chat/completions",
+        headers={"Authorization":f"Bearer {KEY}"},
+        json={"model":VISION_MODEL,"max_tokens":100,"temperature":.2,"messages":[{"role":"user","content":[
+            {"type":"text","text":"Identify the fictional character in this image. Recognize characters from anime, manga, games and other published franchises even when shown in fanart, 3D renders, AI art, alternate outfits, unusual poses or stylized edits. Do not assume an image is an original character merely because its art style is 3D or contains garbled text/logos. Use character-specific visual clues and franchise knowledge. Example reference: Sunday is a character from Honkai: Star Rail; identify him as Sunday — Honkai: Star Rail when the visual evidence matches. Output ONLY two lines in this exact format: NAME: [character name]\\nANIME: [anime, manga, or game title]. Keep it brief. If you cannot confidently identify the character or series, output exactly: UNKNOWN. Do not include explanations, visual analysis, art-style commentary, comparisons, or guesses presented as facts. If the image shows a real person, output UNKNOWN; do not identify real people."},
+            {"type":"image_url","image_url":{"url":f"data:{mime};base64,{base64.b64encode(raw).decode()}"}}
+        ]}]},
+        timeout=60,
+    )
+    response.raise_for_status()
+    return response.json()["choices"][0]["message"].get("content","").strip()
 
 async def waifu(update,ctx):
     touch(update.effective_user); msg=update.message
@@ -3538,15 +3590,16 @@ async def translate_command(update, ctx):
     )
     try:
         timeout = httpx.Timeout(30.0, connect=6.0)
-        async with httpx.AsyncClient(timeout=timeout) as client:
-            response = await client.post(
-                "https://api.groq.com/openai/v1/chat/completions",
-                headers={"Authorization": f"Bearer {KEY}"},
-                json={"model": MODEL, "temperature": 0.1, "max_tokens": 1800,
-                      "messages": [{"role": "user", "content": prompt}]},
-            )
-            response.raise_for_status()
-            translated = (response.json().get("choices", [{}])[0].get("message", {}).get("content") or "").strip()
+        client = await get_groq_http_client()
+        response = await client.post(
+            "https://api.groq.com/openai/v1/chat/completions",
+            headers={"Authorization": f"Bearer {KEY}"},
+            json={"model": MODEL, "temperature": 0.1, "max_tokens": 1800,
+                  "messages": [{"role": "user", "content": prompt}]},
+            timeout=timeout,
+        )
+        response.raise_for_status()
+        translated = (response.json().get("choices", [{}])[0].get("message", {}).get("content") or "").strip()
         if not translated:
             raise ValueError("Empty translation response")
         return await safe_reply_text(

@@ -308,18 +308,25 @@ def test_cron_endpoint_forwards_force_and_returns_delivery_metrics(monkeypatch):
     import api.cron as cron
 
     calls = []
-    class FakeApplication:
-        bot = object()
+    lifecycle = {"database": 0, "initialized": 0, "shutdown": 0}
+
+    class FakeBot:
         async def initialize(self):
-            return None
+            lifecycle["initialized"] += 1
+
         async def shutdown(self):
-            return None
+            lifecycle["shutdown"] += 1
 
     monkeypatch.setenv("CRON_SECRET", "test-secret")
-    monkeypatch.setattr(cron, "build_application", FakeApplication)
+    monkeypatch.setattr(cron, "TOKEN", "test-token")
+    monkeypatch.setattr(cron, "init", lambda: lifecycle.__setitem__("database", 1))
+    monkeypatch.setattr(cron, "Bot", lambda token: FakeBot())
+
     async def fake_send(bot_instance, force=False):
+        assert isinstance(bot_instance, FakeBot)
         calls.append(force)
         return {"registered_groups": 2, "delivered": 2, "skipped": 0, "failed": 0}
+
     monkeypatch.setattr(cron, "send_auto_number_games", fake_send)
 
     result = asyncio.run(cron.cron_number_games("Bearer test-secret", force=True))
@@ -327,6 +334,7 @@ def test_cron_endpoint_forwards_force_and_returns_delivery_metrics(monkeypatch):
     assert calls == [True]
     assert result["delivered"] == 2
     assert result["failed"] == 0
+    assert lifecycle == {"database": 1, "initialized": 1, "shutdown": 1}
 
 
 def test_number_guess_wrong_attempt_updates_range_and_reports_remaining(monkeypatch):

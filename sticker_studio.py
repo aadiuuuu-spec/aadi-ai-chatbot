@@ -18,17 +18,11 @@ from telegram.ext import CommandHandler
 from telegram.error import BadRequest, NetworkError, RetryAfter, TimedOut
 from command_utils import telegram_error_message
 from ui.render import render_quote_sticker as render_quote_card, render_quote_sticker
+from ui.theme import SOLID_COLORS
 
 log = logging.getLogger("sam.stickers")
 
-COLORS = {
-    "red": (231, 76, 60), "blue": (91, 145, 205), "green": (46, 180, 110),
-    "pink": (255, 192, 203), "purple": (142, 91, 210), "black": (24, 27, 35),
-    "white": (245, 247, 250), "yellow": (255, 205, 65), "orange": (245, 145, 55),
-    "cyan": (60, 190, 210), "teal": (35, 155, 145), "indigo": (85, 95, 205),
-    "magenta": (205, 65, 155), "lime": (135, 185, 55), "brown": (145, 95, 65),
-    "grey": (110, 120, 135), "gray": (110, 120, 135),
-}
+COLORS = {name: color[:3] for name, color in SOLID_COLORS.items()}
 DEFAULT_COLORS = [(94, 82, 220), (236, 92, 150)]
 QUOTE_AVATAR_CACHE_TTL_SECONDS = 300
 QUOTE_SENDER_COLOR_CACHE_TTL_SECONDS = 1800
@@ -789,9 +783,38 @@ def _hydrate_quote_from_history(replied, chat_id, lookup, *, include_parent=Fals
             retained_entities = json.loads(row.get("entities_json") or "[]")
         except (TypeError, ValueError):
             retained_entities = []
+        try:
+            forward_metadata = json.loads(row.get("forward_metadata_json") or "{}")
+        except (TypeError, ValueError):
+            forward_metadata = {}
+
+        def as_namespace(value):
+            if isinstance(value, dict):
+                return SimpleNamespace(**{
+                    key: as_namespace(item) for key, item in value.items()
+                })
+            if isinstance(value, list):
+                return [as_namespace(item) for item in value]
+            return value
+
+        def forward_value(field):
+            live_value = getattr(message, field, None)
+            if live_value is not None:
+                return live_value
+            return as_namespace(forward_metadata.get(field))
+
         values = {
             "message_id": row.get("msg_id") or getattr(message, "message_id", None),
             "from_user": sender,
+            # Prefer Telegram's live objects, otherwise rebuild the stored
+            # forward attribution so history-only quote previews retain it.
+            "forward_origin": forward_value("forward_origin"),
+            "forward_from": forward_value("forward_from"),
+            "forward_from_chat": forward_value("forward_from_chat"),
+            "forward_sender_name": forward_value("forward_sender_name"),
+            "forward_date": forward_value("forward_date"),
+            "sender_chat": forward_value("sender_chat"),
+            "is_automatic_forward": forward_value("is_automatic_forward"),
             "text": row.get("text") or getattr(message, "text", None) or "",
             "entities": retained_entities or getattr(message, "entities", None),
             "caption_entities": retained_entities or getattr(message, "caption_entities", None),

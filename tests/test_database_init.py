@@ -20,6 +20,11 @@ def test_sqlite_schema_initializes_and_migrates_idempotently(monkeypatch, tmp_pa
         assert "message_id" in columns
         tables = {row["name"] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
         assert "processed_telegram_updates" in tables
+        group_columns = {
+            row["name"]
+            for row in db.execute("PRAGMA table_info(group_messages)").fetchall()
+        }
+        assert "forward_metadata_json" in group_columns
 
     # The connection context manager must release the SQLite file handle.
     try:
