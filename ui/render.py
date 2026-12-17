@@ -524,31 +524,103 @@ def _wrap_rich(text, size, max_width, cache, *, bidi=True):
     return lines or [""]
 
 
-def _draw_rich_line(draw, xy, text, size, fill, cache, emoji_layer, *, bidi=True):
+def _utf16_offset_to_index(text, offset):
+    """Translate Telegram UTF-16 code-unit offsets into Python codepoint offsets."""
+    units = 0
+    for index, char in enumerate(text):
+        if units >= offset:
+            return index
+        units += 2 if ord(char) > 0xFFFF else 1
+    return len(text)
+
+
+def _telegram_entity_ranges(text, entities):
+    ranges = []
+    for entity in entities or ():
+        if not isinstance(entity, dict):
+            continue
+        try:
+            start = _utf16_offset_to_index(text, max(0, int(entity["offset"])))
+            end = _utf16_offset_to_index(
+                text, max(0, int(entity["offset"]) + int(entity["length"]))
+            )
+        except (KeyError, TypeError, ValueError):
+            continue
+        if end > start:
+            ranges.append((start, end, str(entity.get("type") or "")))
+    return ranges
+
+
+def _line_source_offsets(source, lines):
+    """Map wrapped lines back to their source offsets without changing source text."""
+    offsets, cursor = [], 0
+    for line in lines:
+        position = source.find(line, cursor) if line else cursor
+        if position < 0:
+            position = cursor
+        offsets.append(position)
+        cursor = position + len(line)
+    return offsets
+
+
+def _draw_rich_line(draw, xy, text, size, fill, cache, emoji_layer, *, bidi=True,
+                    entities=None, source_offset=0):
     x, y = xy
-    run, active_font = [], None
+    run, active_font, active_styles = [], None, frozenset()
+    ranges = _telegram_entity_ranges(entities and entities.get("_source", "") or "", entities) if False else []
+    # Entity offsets are resolved against the original source text by the caller.
+    # Here they are supplied as already-normalized codepoint spans.
+    ranges = entities or []
+    position = source_offset
+
+    def style_at(start, end):
+        return frozenset(
+            kind for left, right, kind in ranges if left < end and right > start
+        )
+
+    def style_fill(styles):
+        if "spoiler" in styles:
+            return (145, 151, 164, 255)
+        if styles.intersection({"text_link", "text_mention", "url", "email", "mention"}):
+            return (93, 174, 238, 255)
+        return fill
 
     def flush():
-        nonlocal x, run, active_font
+        nonlocal x, run, active_font, active_styles
         if not run:
             return
         value = _shape_arabic_run("".join(run), reorder=bidi)
-        # ZWNJ/ZWJ influence shaping above but are not drawable glyphs. Pillow
-        # may paint a tofu box for them if passed through to draw.text().
         value = "".join(
             ch for ch in value
-            if unicodedata.category(ch) != "Cf" and ch not in ("\ufe0e", "\ufe0f")
+            if unicodedata.category(ch) != "Cf" and ch not in ("\\ufe0e", "\\ufe0f")
         )
         if not _font_has_glyph(active_font, value):
             log.warning("Font fallback required for quote glyph run: %s",
                         " ".join(f"U+{ord(ch):04X}" for ch in value))
             value = "".join(_font_safe_cluster(cluster, active_font) for cluster in _clusters(value))
         if value:
-            draw.text((x, y), value, font=active_font, fill=fill)
-            x += float(active_font.getlength(value))
-        run, active_font = [], None
+            width = float(active_font.getlength(value))
+            color = style_fill(active_styles)
+            if "code" in active_styles or "pre" in active_styles:
+                draw.rounded_rectangle(
+                    (x - 2, y + 1, x + width + 2, y + size - 1),
+                    radius=4, fill=(110, 125, 145, 70),
+                )
+            draw.text(
+                (x, y), value, font=active_font, fill=color,
+                stroke_width=1 if "bold" in active_styles else 0,
+                stroke_fill=color,
+            )
+            if "underline" in active_styles or "text_link" in active_styles or "url" in active_styles:
+                draw.line((x, y + size + 1, x + width, y + size + 1), fill=color, width=1)
+            if "strikethrough" in active_styles:
+                draw.line((x, y + size * 0.52, x + width, y + size * 0.52), fill=color, width=1)
+            x += width
+        run, active_font, active_styles = [], None, frozenset()
 
     for cluster in _clusters(text):
+        cluster_start, cluster_end = position, position + len(cluster)
+        styles = style_at(cluster_start, cluster_end)
         if _is_emoji_cluster(cluster):
             flush()
             tile = _emoji_png(cluster)
@@ -565,19 +637,20 @@ def _draw_rich_line(draw, xy, text, size, fill, cache, emoji_layer, *, bidi=True
             if has_marks and not _font_has_glyph(candidate_font, cluster):
                 flush()
                 mixed_width = _draw_mixed_mark_cluster(
-                    draw, (x, y), cluster, size, fill, cache,
+                    draw, (x, y), cluster, size, style_fill(styles), cache,
                 )
                 if mixed_width is not None:
                     x += mixed_width
+                    position = cluster_end
                     continue
-            font = candidate_font
-            if run and font is not active_font:
+            if run and (candidate_font is not active_font or styles != active_styles):
                 flush()
-            active_font = font
-            run.append(_font_safe_cluster(cluster, font))
+            active_font = candidate_font
+            active_styles = styles
+            run.append(_font_safe_cluster(cluster, candidate_font))
+        position = cluster_end
     flush()
     return x
-
 
 def normalize_and_shape_text(value):
     """Preserve the user's exact Unicode spelling; sanitize controls only."""
