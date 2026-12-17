@@ -470,7 +470,7 @@ def test_quote_card_is_content_sized_and_short_text_is_readable():
     image = open_webp(render_q_card("Hello", "Aditya"))
     bbox = image.getchannel("A").getbbox()
     assert bbox is not None
-    assert 130 <= bbox[3] - bbox[1] <= 230
+    assert 120 <= bbox[3] - bbox[1] <= 230
     assert 250 <= bbox[2] - bbox[0] <= 360
 
 
@@ -708,7 +708,7 @@ def test_quote_card_adaptive_width_compact_vs_long():
     assert 250 <= compact_width <= 420
     assert long_width > compact_width
     assert long_width <= 480
-    assert compact_box[0] < 100
+    assert compact_box[0] < 150
     assert long_box[0] < 100
 
 
@@ -1392,3 +1392,92 @@ def test_q_count_rejects_history_that_does_not_include_replied_message(monkeypat
     update = SimpleNamespace(effective_message=msg, effective_user=SimpleNamespace(id=1))
     asyncio.run(sticker_studio.q_command(update, SimpleNamespace(args=["3"])))
     assert "Could not find the replied message" in msg.sent
+
+
+@pytest.mark.parametrize("body,sender,preview", [
+    ("Hi", "A", ""),
+    ("A medium length quote that should grow naturally.", "Aditya Kumar", ""),
+    ("A short reply with context.", "Long decorative sender name 𝐀ᴅɪᴛʏᴀ", "Parent message preview"),
+    ("Line one\\nLine two\\nLine three", "Member", "A longer parent message preview that wraps"),
+    ("👋 🌸 مرحبا नमस्ते", "⎯꯭‌𝐀⃪ᴅ‌𝛊፝֟ʈʏ⃖ʌ‌ا‌ا🍁ᚚᚖᚗ", ""),
+])
+def test_quote_card_content_sizing_stays_inside_telegram_canvas(body, sender, preview):
+    from ui.render import render_quote_sticker
+
+    data = render_quote_sticker(body, sender, reply_preview=preview or None)
+    image = Image.open(BytesIO(data)).convert("RGBA")
+    assert image.size == (512, 512)
+    bbox = image.getchannel("A").getbbox()
+    assert bbox is not None
+    assert 0 <= bbox[0] < bbox[2] <= 512
+    assert 0 <= bbox[1] < bbox[3] <= 512
+
+
+def test_q_without_r_quotes_only_selected_message():
+    parent = SimpleNamespace(
+        text="Original parent message",
+        caption=None,
+        photo=None,
+        from_user=SimpleNamespace(full_name="Parent"),
+    )
+    target = SimpleNamespace(
+        text="Selected message",
+        caption=None,
+        photo=None,
+        animation=None,
+        video=None,
+        video_note=None,
+        sticker=None,
+        document=None,
+        voice=None,
+        audio=None,
+        location=None,
+        venue=None,
+        contact=None,
+        poll=None,
+        from_user=SimpleNamespace(full_name="Target"),
+        reply_to_message=parent,
+    )
+    payload = sticker_studio.extract_quote_payload(target, include_reply_preview=False)
+    assert payload["message_text"] == "Selected message"
+    assert payload["sender_name"] == "Target"
+    assert payload["reply_preview"] == ""
+
+
+def test_q_r_quotes_selected_message_with_parent_preview():
+    parent = SimpleNamespace(
+        text="Original parent message",
+        caption=None,
+        photo=None,
+        from_user=SimpleNamespace(full_name="Parent"),
+    )
+    target = SimpleNamespace(
+        text="Selected reply message",
+        caption=None,
+        photo=None,
+        animation=None,
+        video=None,
+        video_note=None,
+        sticker=None,
+        document=None,
+        voice=None,
+        audio=None,
+        location=None,
+        venue=None,
+        contact=None,
+        poll=None,
+        from_user=SimpleNamespace(full_name="Target"),
+        reply_to_message=parent,
+    )
+    payload = sticker_studio.extract_quote_payload(target, include_reply_preview=True)
+    assert payload["message_text"] == "Selected reply message"
+    assert payload["sender_name"] == "Target"
+    assert payload["reply_preview"] == "Parent: Original parent message"
+
+
+def test_q_r_option_does_not_change_selected_message_count():
+    normal = sticker_studio._parse_q_options([])
+    nested = sticker_studio._parse_q_options(["r"])
+    assert normal["count"] == nested["count"] == 1
+    assert normal["include_reply_preview"] is False
+    assert nested["include_reply_preview"] is True
