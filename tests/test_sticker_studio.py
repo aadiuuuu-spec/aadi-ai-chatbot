@@ -1328,3 +1328,39 @@ def test_q_count_reports_missing_history_instead_of_silently_quoting_one(monkeyp
     update = SimpleNamespace(effective_message=msg, effective_user=SimpleNamespace(id=1))
     asyncio.run(sticker_studio.q_command(update, SimpleNamespace(args=["3"])))
     assert "Could not find 3 recent messages" in msg.sent
+
+
+
+def test_q_multi_message_success_renders_transcript_and_sends_sticker(monkeypatch):
+    rows = [
+        {"name": "Alice", "text": "First line", "reply_to_id": 5},
+        {"name": "Bob", "text": "Second line", "reply_to_id": None},
+        {"name": "Cara", "text": "Third line", "reply_to_id": None},
+    ]
+    monkeypatch.setattr(sticker_studio, "_lookup_group_messages", lambda *args: rows)
+    monkeypatch.setattr(
+        sticker_studio, "_lookup_group_message",
+        lambda chat_id, message_id: {"name": "Parent", "text": "Context"},
+    )
+    captured = {}
+    def fake_render(text, sender_name, **kwargs):
+        captured.update(text=text, sender_name=sender_name, **kwargs)
+        return b"multi-quote-webp"
+    monkeypatch.setattr(sticker_studio, "render_quote_card", fake_render)
+
+    class Message:
+        reply_to_message = SimpleNamespace(message_id=30, text="Third line")
+        chat = SimpleNamespace(id=-100, type="supergroup")
+        async def reply_text(self, text, **kwargs):
+            self.error = text
+        async def reply_sticker(self, data, **kwargs):
+            self.sticker = data
+    msg = Message()
+    update = SimpleNamespace(effective_message=msg, effective_user=SimpleNamespace(id=1))
+    asyncio.run(sticker_studio.q_command(update, SimpleNamespace(args=["3", "r", "pink"])))
+
+    assert captured["text"] == "Alice: First line\\n\\nBob: Second line\\n\\nCara: Third line"
+    assert captured["reply_preview"] == "Parent: Context"
+    assert captured["sender_name"] == "Group conversation"
+    assert msg.sticker == b"multi-quote-webp"
+    assert not hasattr(msg, "error")
