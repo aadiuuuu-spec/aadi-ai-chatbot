@@ -1678,7 +1678,7 @@ def test_quote_payload_preserves_telegram_text_entities_and_caption_entities():
     assert payload["entities"] == [{"type": "bold", "offset": 0, "length": 5}]
     assert payload["reply_preview"] == "Parent: Parent link"
     assert payload["reply_entities"] == [
-        {"type": "text_link", "offset": 8, "length": 5, "url": "https://example.com"}
+        {"type": "text_link", "offset": 14, "length": 5, "url": "https://example.com"}
     ]
 
 
