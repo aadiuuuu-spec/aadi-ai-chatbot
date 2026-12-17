@@ -1645,3 +1645,93 @@ def test_quote_renderer_accepts_separate_telegram_sender_name_color():
         max(abs(r - color[0]), abs(g - color[1]), abs(b - color[2])) <= 18 and a > 0
         for r, g, b, a in pixels
     )
+
+
+@pytest.mark.parametrize(
+    "args,expected",
+    [
+        (["white", "rp"], (True, "photo")),
+        (["reply", "png", "#cbafff"], (True, "photo")),
+        (["img", "crop", "pink"], (False, "document")),
+        (["r", "random"], (True, "sticker")),
+    ],
+)
+def test_q_parser_supports_quotly_aliases_combined_flags_and_random_color(args, expected):
+    options = sticker_studio._parse_q_options(args)
+    assert (options["include_reply_preview"], options["output"]) == expected
+    assert options["bubble_color"] is not None
+
+
+def test_quote_payload_preserves_telegram_text_entities_and_caption_entities():
+    bold = SimpleNamespace(type="bold", offset=0, length=5)
+    link = SimpleNamespace(type="text_link", offset=6, length=5, url="https://example.com")
+    sender = SimpleNamespace(id=9, full_name="Alice")
+    parent = SimpleNamespace(
+        text="Parent link", caption=None, entities=[link], caption_entities=None,
+        photo=None, from_user=SimpleNamespace(id=8, full_name="Parent"),
+    )
+    target = SimpleNamespace(
+        text="Hello world", caption=None, entities=[bold], caption_entities=None,
+        from_user=sender, reply_to_message=parent,
+    )
+    payload = sticker_studio.extract_quote_payload(target, include_reply_preview=True)
+    assert payload["entities"] == [{"type": "bold", "offset": 0, "length": 5}]
+    assert payload["reply_preview"] == "Parent: Parent link"
+    assert payload["reply_entities"] == [
+        {"type": "text_link", "offset": 8, "length": 5, "url": "https://example.com"}
+    ]
+
+
+def test_quote_payload_resolves_hidden_forward_sender_name():
+    forwarded = SimpleNamespace(
+        from_user=None, sender_chat=None, forward_from=None,
+        forward_sender_name=None,
+        forward_origin=SimpleNamespace(type="hidden_user", sender_user_name="Original Author"),
+        text="Forwarded text", caption=None, entities=None, caption_entities=None,
+        reply_to_message=None, photo=None, animation=None, video=None,
+        video_note=None, sticker=None, document=None, voice=None, audio=None,
+        location=None, venue=None, contact=None, poll=None,
+    )
+    payload = sticker_studio.extract_quote_payload(forwarded)
+    assert payload["sender_name"] == "Original Author"
+    assert payload["message_text"] == "Forwarded text"
+
+
+def test_telegram_utf16_entity_offsets_handle_non_bmp_emoji():
+    text = "A😀B"
+    ranges = renderer._telegram_entity_ranges(
+        text, [{"type": "bold", "offset": 3, "length": 1}],
+    )
+    assert ranges == [(2, 3, "bold")]
+
+
+def test_quote_renderer_visibly_styles_link_and_bold_entities():
+    data = renderer.render_quote_sticker(
+        "Hello world",
+        "Alice",
+        entities=[
+            {"type": "bold", "offset": 0, "length": 5},
+            {"type": "text_link", "offset": 6, "length": 5, "url": "https://example.com"},
+        ],
+    )
+    image = Image.open(BytesIO(data)).convert("RGB")
+    blue_pixels = sum(
+        1 for red, green, blue in image.getdata()
+        if blue > red + 35 and blue > green - 10 and blue > 130
+    )
+    assert blue_pixels > 8
+
+
+def test_quote_renderer_keeps_parent_preview_entities_visible():
+    data = renderer.render_quote_sticker(
+        "Selected reply",
+        "Reply Sender",
+        reply_preview="Parent: original link",
+        reply_entities=[{"type": "text_link", "offset": 8, "length": 13, "url": "https://example.com"}],
+    )
+    image = Image.open(BytesIO(data)).convert("RGB")
+    blue_pixels = sum(
+        1 for red, green, blue in image.getdata()
+        if blue > red + 30 and blue > 130
+    )
+    assert blue_pixels > 8
