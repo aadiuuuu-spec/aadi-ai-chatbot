@@ -1541,6 +1541,21 @@ def test_q_and_q_r_keep_same_wordmark_and_card_width_with_long_parent():
     # Adding parent context may increase card height, but must not resize
     # the wordmark or widen the selected-message bubble.
     assert _peach_wordmark_bbox(normal) == _peach_wordmark_bbox(nested)
+
+    def _bubble_bbox(image):
+        pixels = image.convert("RGB").load()
+        xs, ys = [], []
+        for y in range(image.height):
+            for x in range(image.width):
+                red, green, blue = pixels[x, y]
+                if abs(red - 29) <= 5 and abs(green - 20) <= 5 and abs(blue - 43) <= 5:
+                    xs.append(x)
+                    ys.append(y)
+        assert xs and ys, "quote bubble was not rendered"
+        return max(xs) - min(xs) + 1, max(ys) - min(ys) + 1
+
+    # Compare the actual rendered bubble bounds, not just the fixed canvas.
+    assert _bubble_bbox(normal)[0] == _bubble_bbox(nested)[0]
     assert normal.size == nested.size == (512, 512)
 
 
