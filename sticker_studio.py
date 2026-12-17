@@ -307,7 +307,11 @@ def _parse_q_options(args):
             if len(set(token)) != len(token) or any(char in parsed_flags for char in token):
                 raise ValueError("Unsupported Q options")
             parsed_flags.update(token)
-        elif re.fullmatch(r"s(?:[0-9]+(?:\\.[0-9]+)?|\\.[0-9]+)", token):
+        elif token.startswith("s") and len(token) > 1:
+            try:
+                float(token[1:])
+            except ValueError:
+                raise ValueError("Unsupported Q options")
             scale_tokens.append(token)
         elif re.fullmatch(r"[0-9]+", token):
             count_tokens.append(token)
