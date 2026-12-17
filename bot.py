@@ -803,7 +803,7 @@ def menu():
          InlineKeyboardButton("🛡️ ɢʀᴏᴜᴘ ᴀᴅᴍɪɴ",callback_data="menu_admin",style="success")],
         [InlineKeyboardButton("📚 ᴀʟʟ ᴄᴏᴍᴍᴀɴᴅs",callback_data="menu_all",style="primary"),
          InlineKeyboardButton("❔ ǫᴜɪᴄᴋ ɢᴜɪᴅᴇ",callback_data="menu_how",style="success")],
-        [InlineKeyboardButton("sᴜᴘᴘᴏʀᴛ",url="https://t.me/+xbOwGbcZA-AwZDkx",style="primary"),
+        [InlineKeyboardButton("sᴜᴘᴘᴏʀᴛ",url="https://t.me/Aadixbots",style="primary"),
          InlineKeyboardButton("ᴅᴇᴠᴇʟᴏᴘᴇʀ",url="https://t.me/Chocopie_paglu",style="success")]
     ])
 
