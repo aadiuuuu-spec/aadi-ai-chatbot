@@ -50,7 +50,7 @@ def test_remember_group_message_persists_reply_context(monkeypatch):
     assert "INSERT INTO group_messages" in sql
     assert params == (
         -100123, 456, 123, 42, "Group Member",
-        "A retained group message", "[]", 2_000_000_000,
+        "A retained group message", "[]", None, 2_000_000_000,
     )
 
 
@@ -92,3 +92,42 @@ def test_remember_group_message_caches_bot_username_without_retaining_bot_messag
     sql_statements = [sql for sql, _ in db.calls]
     assert not any("INSERT INTO group_messages" in sql for sql in sql_statements)
     assert any("INSERT INTO group_usernames" in sql for sql in sql_statements)
+
+
+def test_remember_group_message_persists_forward_attribution(monkeypatch):
+    import json
+
+    db = FakeConnection()
+    monkeypatch.setattr(bot, "conn", lambda: db)
+    monkeypatch.setattr(bot.time, "time", lambda: 2_000_000_000)
+
+    class TelegramObject:
+        def __init__(self, **values):
+            self.values = values
+
+        def to_dict(self):
+            return self.values
+
+    sender = SimpleNamespace(id=42, full_name="Forwarder", is_bot=False)
+    original_user = TelegramObject(id=900, first_name="Original")
+    origin = TelegramObject(type="user", sender_user=original_user)
+    message = SimpleNamespace(
+        message_id=789, from_user=sender, reply_to_message=None,
+        reply_to_message_id=None, text="Forwarded content", caption=None,
+        forward_origin=origin, forward_from=None, forward_from_chat=None,
+        forward_sender_name=None, forward_date=None, sender_chat=None,
+        is_automatic_forward=False,
+    )
+    update = SimpleNamespace(
+        effective_message=message,
+        effective_chat=SimpleNamespace(id=-100123, type="supergroup"),
+    )
+
+    asyncio.run(bot.remember_group_message(update, None))
+
+    sql, params = db.calls[0]
+    assert "forward_metadata_json" in sql
+    metadata = json.loads(params[7])
+    assert metadata["forward_origin"]["type"] == "user"
+    assert metadata["forward_origin"]["sender_user"]["id"] == 900
+    assert metadata["is_automatic_forward"] is False
