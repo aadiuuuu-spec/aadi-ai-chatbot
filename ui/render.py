@@ -739,10 +739,14 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
     # Telegram still receives a 512x512 sticker canvas, but the visible card
     # grows/shrinks around its text while preserving room for the avatar.
     max_inner_width = 348
-    # Match the supplied reference: the card carries a fixed BAKA wordmark;
-    # the quoted sender remains represented by the external Telegram avatar.
+    # Show the actual Telegram sender name; never inject a fixed bot/brand label.
     name_size = 27
-    sender_width = _line_width(_clusters("BAKA"), name_size, cache)
+    sender_display = _ellipsize_rich(
+        _clusters(sender_name), name_size, max_inner_width, cache,
+    )
+    sender_width = min(
+        _line_width(sender_display, name_size, cache), max_inner_width,
+    )
 
     preview_size = 16
     preview_lines = _wrap_rich(preview, preview_size, max_inner_width, cache)[:2] if preview else []
@@ -756,8 +760,7 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
     ), default=0)
 
     # The main quote determines the card width. Reply context is inset into
-    # that same card and wraps inside it; it must not resize the BAKA heading
-    # or change the selected message's typography between /q and /q r.
+    # that same card and wraps inside it without changing selected-message typography.
     card_width = int(max(190, min(396, max(
         sender_width + 94, body_width + 48,
     ))))
@@ -868,18 +871,11 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
 
     draw = ImageDraw.Draw(canvas)
     name_y = top + 18
-    # The BAKA brand mark is a visual wordmark, not the sender label.
-    # Draw it independently so sender/body/reply text retain adaptive contrast.
-    sender_text_fill = (242, 153, 161, 255)
-    brand_font = _script_font("BAKA", name_size, cache)
-    draw.text((left + 24, name_y), "BAKA", font=brand_font, fill=sender_text_fill)
-    # Four toe pads and one main pad form the small paw mark in the reference.
-    paw_x, paw_y = left + 24 + sender_width + 12, name_y + 3
-    paw_color = (116, 111, 132, 210)
-    for dx, dy, radius in ((0, 7, 4), (11, 0, 4), (23, 0, 4), (34, 7, 4)):
-        draw.ellipse((paw_x+dx-radius, paw_y+dy-radius,
-                      paw_x+dx+radius, paw_y+dy+radius), fill=paw_color)
-    draw.ellipse((paw_x+8, paw_y+13, paw_x+29, paw_y+29), fill=paw_color)
+    # Sender identity comes from the quoted Telegram message, not a fixed label.
+    sender_text_fill = bubble_text_fill
+    sender_font = _script_font("A", name_size, cache)
+    draw.text((left + 24, name_y), sender_display, font=sender_font,
+              fill=sender_text_fill)
     if subtitle_text:
         subtitle_y = top + header_height - 19
         draw.text((left+25, subtitle_y), subtitle_text, fill=TEXT_MUTED,
