@@ -1293,10 +1293,17 @@ def test_multi_message_quote_text_keeps_order_and_can_anonymize():
         {"name": "First", "text": "Hello"},
         {"name": "Second", "text": "Reply"},
     ]
-    assert sticker_studio._multi_message_quote_text(rows) == "First: Hello\\n\\nSecond: Reply"
+    assert sticker_studio._multi_message_quote_text(rows) == "First: Hello\n\nSecond: Reply"
     assert sticker_studio._multi_message_quote_text(rows, anonymize=True) == (
-        "Anonymous: Hello\\n\\nAnonymous: Reply"
+        "Anonymous: Hello\n\nAnonymous: Reply"
     )
+
+
+def test_multi_message_quote_text_uses_real_newlines():
+    rows = [{"name": "A", "text": "one"}, {"name": "B", "text": "two"}]
+    result = sticker_studio._multi_message_quote_text(rows)
+    assert result == "A: one\n\nB: two"
+    assert "\\n" not in result
 
 
 def test_q_count_requires_group_and_does_not_fall_back_to_single_quote(monkeypatch):
@@ -1364,3 +1371,24 @@ def test_q_multi_message_success_renders_transcript_and_sends_sticker(monkeypatc
     assert captured["sender_name"] == "Group conversation"
     assert msg.sticker == b"multi-quote-webp"
     assert not hasattr(msg, "error")
+
+
+
+def test_q_count_rejects_history_that_does_not_include_replied_message(monkeypatch):
+    monkeypatch.setattr(
+        sticker_studio, "_lookup_group_messages",
+        lambda *args: [
+            {"msg_id": 38, "name": "A", "text": "older"},
+            {"msg_id": 39, "name": "B", "text": "also older"},
+            {"msg_id": 40, "name": "C", "text": "not target"},
+        ],
+    )
+    class Message:
+        reply_to_message = SimpleNamespace(message_id=41, text="target not retained")
+        chat = SimpleNamespace(id=-100, type="supergroup")
+        async def reply_text(self, text, **kwargs):
+            self.sent = text
+    msg = Message()
+    update = SimpleNamespace(effective_message=msg, effective_user=SimpleNamespace(id=1))
+    asyncio.run(sticker_studio.q_command(update, SimpleNamespace(args=["3"])))
+    assert "Could not find the replied message" in msg.sent
