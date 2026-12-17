@@ -50,6 +50,7 @@ The webhook URL defaults to `https://aadi-ai-chatbot.vercel.app/api`. Set `WEBHO
 - `/q r` or `/q reply` adds the parent-message preview. SAM uses Telegram's included reply object first, then its retained seven-day group history.
 - Quote bubbles accept named colours, six-digit HEX colours, or `random`; for example `/q pink`, `/q r #cbafff`, and `/q white rp`.
 - `p`/`png` sends a PNG photo, `i`/`img` sends a PNG document, `c`/`crop` crops replied media, and `s1.5` scales the visible quote.
+- `anon`/`hidden` hides sender names in multi-message quote output; use it with the message-count option when a group transcript should not expose names.
 - Telegram bold, italic metadata, underline, strike-through, spoiler, code, and link entities are preserved in the quote payload; visible supported styles are drawn in the sticker.
 - Sender names use Telegram profile accent or unique-gift colour data when `getChat` exposes it. Otherwise the renderer uses a contrast-safe fallback. Telegram does not expose each viewer's exact app theme or all message-specific text colours to bots.
 - `/q your text` creates a gradient text sticker. `/q red your text` and `/q blue your text` select text-sticker colours.
