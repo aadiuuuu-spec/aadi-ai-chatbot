@@ -1366,7 +1366,7 @@ def test_q_multi_message_success_renders_transcript_and_sends_sticker(monkeypatc
     update = SimpleNamespace(effective_message=msg, effective_user=SimpleNamespace(id=1))
     asyncio.run(sticker_studio.q_command(update, SimpleNamespace(args=["3", "r", "pink"])))
 
-    assert captured["text"] == "Alice: First line\\n\\nBob: Second line\\n\\nCara: Third line"
+    assert captured["text"] == "Alice: First line\n\nBob: Second line\n\nCara: Third line"
     assert captured["reply_preview"] == "Parent: Context"
     assert captured["sender_name"] == "Group conversation"
     assert msg.sticker == b"multi-quote-webp"
