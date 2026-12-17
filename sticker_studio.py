@@ -763,21 +763,16 @@ async def _photo_to_webp(context, source, rounded=False):
 
 
 async def sticker_command(update, context):
+    """Create and send a sticker from a replied photo without saving it to a pack."""
     msg = update.effective_message
     source = await _source_sticker(msg)
-    if not source: return await msg.reply_text("Reply to a photo, then use /sticker.")
+    if not source:
+        return await msg.reply_text("Reply to a photo, then use /sticker.")
     try:
         data = await _photo_to_webp(context, source)
-        sent = await msg.reply_sticker(data, emoji="✨")
-        saved = await _save_to_personal_pack(context, update.effective_user, sent.sticker)
-        if saved and saved.get("needs_start"):
-            await msg.reply_text("Your sticker was created. To enable personal-pack saving, open Sam in a private chat, send /start, then retry /own.")
-        elif saved:
-            await msg.reply_text(_pack_success_text(saved), disable_web_page_preview=True)
-        else:
-            await msg.reply_text("Your sticker was created, but it could not be saved to your pack. Open Sam in a private chat, send /start, and retry /own.")
+        await msg.reply_sticker(data, emoji="✨")
     except Exception:
-        log.exception("Photo-to-sticker conversion failed")
+        log.exception("Photo-to-sticker conversion or delivery failed")
         await msg.reply_text("This media could not be converted into a sticker. Please try a standard photo.")
 
 
@@ -920,7 +915,7 @@ async def sticker_help(update, context):
         "and /q anon hides the sender identity. /q s1.5 scales the visible quote. Options can be combined, for example /q r pink anon or /q #3366ff.\n\n"
         "<b>Photo stickers</b>\n"
         "Reply to a photo and send /q to create a photo-based quote sticker. "
-        "/sticker creates a static sticker from a replied photo and attempts to save it to your personal pack automatically.\n\n"
+        "/sticker creates and sends a static sticker from a replied photo without saving it.\n\n"
         "<b>Your personal pack</b>\n"
         "/own — Manually save a replied static sticker to your personal pack.\n"
         "/q creates and sends a quote sticker only; it does not save the sticker to your pack.\n"
@@ -978,7 +973,7 @@ async def install_sticker_studio(application):
     additions = [
         BotCommand("q", "Create a text sticker or quote a replied message"),
         BotCommand("qr", "Quote a replied message as a sticker"),
-        BotCommand("sticker", "Create a sticker from a replied photo"),
+        BotCommand("sticker", "Create a sticker from a replied photo; does not save"),
         BotCommand("own", "Save a replied static sticker to your pack"),
         BotCommand("pack", "View your personal sticker pack"),
         BotCommand("delsticker", "Remove a sticker from your personal pack"),
