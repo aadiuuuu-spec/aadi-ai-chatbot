@@ -763,9 +763,14 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
 
     # 24px left/right body padding; preview and sender need slightly more.
     # Short messages now make compact cards; longer lines use the full safe width.
+    # Size the BAKA wordmark from the measured content width. A wider quote
+    # gets a larger heading, while compact quotes keep the heading restrained.
     card_width = int(max(190, min(396, max(
-        sender_width + 48, preview_width + 48, body_width + 48,
+        sender_width + 94, preview_width + 48, body_width + 48,
     ))))
+    name_size = max(22, min(38, round(card_width * 0.09)))
+    sender_width = _line_width(_clusters("BAKA"), name_size, cache)
+    card_width = int(max(card_width, min(396, sender_width + 94)))
     body_inner_width = card_width - 48
     preview_inner_width = card_width - 52
     sender_inner_width = card_width - 48
@@ -811,8 +816,8 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
     else:
         preview_base = bubble_color or DARK_BUBBLE
     preview_text_fill = (
-        (30, 43, 57, 255) if _color_luminance(preview_base) > 160
-        else (225, 232, 241, 255)
+        bubble_text_fill if _color_luminance(preview_base) > 160
+        else (190, 198, 211, 255)
     )
     canvas = Image.new("RGBA", (512, 512), (0, 0, 0, 0))
     draw = ImageDraw.Draw(canvas)
@@ -871,12 +876,13 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
 
     draw = ImageDraw.Draw(canvas)
     name_y = top + 18
+    # The BAKA brand mark is a visual wordmark, not the sender label.
+    # Draw it independently so sender/body/reply text retain adaptive contrast.
     sender_text_fill = (242, 153, 161, 255)
-    for idx, line in enumerate(sender_lines):
-        _draw_rich_line(draw, (left+24, name_y + idx*(name_size+3)), line, name_size,
-                        sender_text_fill, cache, canvas, bidi=True)
+    brand_font = _script_font("BAKA", name_size, cache)
+    draw.text((left + 24, name_y), "BAKA", font=brand_font, fill=sender_text_fill)
     # Four toe pads and one main pad form the small paw mark in the reference.
-    paw_x, paw_y = left + 112, name_y + 3
+    paw_x, paw_y = left + 24 + sender_width + 12, name_y + 3
     paw_color = (116, 111, 132, 210)
     for dx, dy, radius in ((0, 7, 4), (11, 0, 4), (23, 0, 4), (34, 7, 4)):
         draw.ellipse((paw_x+dx-radius, paw_y+dy-radius,
