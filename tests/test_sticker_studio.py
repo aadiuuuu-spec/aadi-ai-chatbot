@@ -1481,3 +1481,30 @@ def test_q_r_option_does_not_change_selected_message_count():
     assert normal["count"] == nested["count"] == 1
     assert normal["include_reply_preview"] is False
     assert nested["include_reply_preview"] is True
+
+
+def test_reference_baka_branding_purple_bubble_and_teal_reply_accent():
+    from ui.render import render_quote_sticker
+
+    def count_near(image, target, tolerance=28):
+        return sum(
+            1 for pixel in image.convert("RGB").getdata()
+            if all(abs(pixel[index] - target[index]) <= tolerance for index in range(3))
+        )
+
+    normal = Image.open(BytesIO(
+        render_quote_sticker("hiiii 👋", "Aditya Kumar")
+    )).convert("RGBA")
+    assert normal.size == (512, 512)
+    # The supplied reference uses a dark purple card and a peach BAKA wordmark.
+    assert count_near(normal, (29, 20, 43), 18) > 5000
+    assert count_near(normal, (242, 153, 161), 42) > 20
+
+    nested = Image.open(BytesIO(
+        render_quote_sticker(
+            "hiiii 👋", "Aditya Kumar",
+            reply_preview="Parent: Hii",
+        )
+    )).convert("RGBA")
+    assert count_near(nested, (38, 51, 68), 32) > 500
+    assert count_near(nested, (73, 211, 185), 35) > 30

@@ -738,27 +738,11 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
     # Pick the bubble width from measured content, not a fixed minimum card.
     # Telegram still receives a 512x512 sticker canvas, but the visible card
     # grows/shrinks around its text while preserving room for the avatar.
-    max_inner_width = 368
-    sender_ltr = _display_name_uses_ltr(sender_name)
-    name_size = 25
-    sender_lines = _wrap_rich(
-        sender_name, name_size, max_inner_width, cache, bidi=not sender_ltr,
-    )
-    while (len(sender_lines) > 2 or any(
-        _line_width(_clusters(line), name_size, cache, bidi=not sender_ltr) > max_inner_width
-        for line in sender_lines
-    )) and name_size > 15:
-        name_size -= 1
-        sender_lines = _wrap_rich(
-            sender_name, name_size, max_inner_width, cache, bidi=not sender_ltr,
-        )
-    if len(sender_lines) > 2:
-        sender_lines = sender_lines[:2]
-        sender_lines[-1] = _ellipsize_rich(sender_lines[-1], name_size, max_inner_width, cache)
-    sender_width = max((
-        _line_width(_clusters(line), name_size, cache, bidi=not sender_ltr)
-        for line in sender_lines
-    ), default=0)
+    max_inner_width = 348
+    # Match the supplied reference: the card carries a fixed BAKA wordmark;
+    # the quoted sender remains represented by the external Telegram avatar.
+    name_size = 27
+    sender_width = _line_width(_clusters("BAKA"), name_size, cache)
 
     preview_size = 16
     preview_lines = _wrap_rich(preview, preview_size, max_inner_width, cache)[:2] if preview else []
@@ -777,12 +761,16 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
 
     # 24px left/right body padding; preview and sender need slightly more.
     # Short messages now make compact cards; longer lines use the full safe width.
-    card_width = int(max(190, min(416, max(
-        sender_width + 48, preview_width + 48, body_width + 48,
+    # Size the BAKA wordmark from the measured content width. A wider quote
+    # gets a larger heading, while compact quotes keep the heading restrained.
+    card_width = int(max(190, min(396, max(
+        sender_width + 94, preview_width + 48, body_width + 48,
     ))))
+    name_size = max(22, min(38, round(card_width * 0.09)))
+    sender_width = _line_width(_clusters("BAKA"), name_size, cache)
+    card_width = int(max(card_width, min(396, sender_width + 94)))
     body_inner_width = card_width - 48
     preview_inner_width = card_width - 52
-    sender_inner_width = card_width - 48
 
     # Reflow at the final measured width and reduce type size only when needed.
     body_lines = _wrap_rich(body, body_size, body_inner_width, cache)
@@ -791,15 +779,8 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
         body_lines = _wrap_rich(body, body_size, body_inner_width, cache)
     preview_lines = _wrap_rich(preview, preview_size, preview_inner_width, cache)[:2] if preview else []
     preview_line_height, preview_height = _preview_dimensions(preview_lines, preview_size, cache)
-    sender_lines = _wrap_rich(
-        sender_name, name_size, sender_inner_width, cache, bidi=not sender_ltr,
-    )
-    if len(sender_lines) > 2:
-        sender_lines = sender_lines[:2]
-        sender_lines[-1] = _ellipsize_rich(sender_lines[-1], name_size, sender_inner_width, cache)
-
     body_line_height = body_size + 4
-    header_height = max(58, 22 + len(sender_lines) * (name_size + 3) + (14 if subtitle_text else 0))
+    header_height = max(58, 22 + name_size + 3 + (14 if subtitle_text else 0))
     gap = 12 if preview_lines else 0
     body_top_padding = 14
     bottom_padding = 18
@@ -814,7 +795,7 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
     body_height = len(body_lines) * body_line_height
     content_height = header_height + gap + preview_height + body_top_padding + body_height + bottom_padding
     card_height = max(112, min(max_card_height, content_height))
-    avatar_size = 54
+    avatar_size = 76
     box, avatar_box = _quote_card_geometry(card_width, card_height, avatar_size=avatar_size)
     left, top = box[:2]
 
@@ -830,7 +811,8 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
     else:
         preview_base = bubble_color or DARK_BUBBLE
     preview_text_fill = (
-        bubble_text_fill if _color_luminance(preview_base) > 160 else (190, 198, 211, 255)
+        bubble_text_fill if _color_luminance(preview_base) > 160
+        else (190, 198, 211, 255)
     )
     canvas = Image.new("RGBA", (512, 512), (0, 0, 0, 0))
     draw = ImageDraw.Draw(canvas)
@@ -889,12 +871,18 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
 
     draw = ImageDraw.Draw(canvas)
     name_y = top + 18
-    sender_text_fill = _quote_sender_text_color(
-        bubble_color=bubble_color, gradient_colors=gradient_colors,
-    )
-    for idx, line in enumerate(sender_lines):
-        _draw_rich_line(draw, (left+24, name_y + idx*(name_size+3)), line, name_size,
-                        sender_text_fill, cache, canvas, bidi=not sender_ltr)
+    # The BAKA brand mark is a visual wordmark, not the sender label.
+    # Draw it independently so sender/body/reply text retain adaptive contrast.
+    sender_text_fill = (242, 153, 161, 255)
+    brand_font = _script_font("BAKA", name_size, cache)
+    draw.text((left + 24, name_y), "BAKA", font=brand_font, fill=sender_text_fill)
+    # Four toe pads and one main pad form the small paw mark in the reference.
+    paw_x, paw_y = left + 24 + sender_width + 12, name_y + 3
+    paw_color = (116, 111, 132, 210)
+    for dx, dy, radius in ((0, 7, 4), (11, 0, 4), (23, 0, 4), (34, 7, 4)):
+        draw.ellipse((paw_x+dx-radius, paw_y+dy-radius,
+                      paw_x+dx+radius, paw_y+dy+radius), fill=paw_color)
+    draw.ellipse((paw_x+8, paw_y+13, paw_x+29, paw_y+29), fill=paw_color)
     if subtitle_text:
         subtitle_y = top + header_height - 19
         draw.text((left+25, subtitle_y), subtitle_text, fill=TEXT_MUTED,
@@ -906,7 +894,7 @@ def render_quote_sticker(text, sender_name="Telegram User", avatar_bytes=None,
         draw.rounded_rectangle((left+18, pill_top, left+card_width-18, pill_bottom),
                                radius=13, fill=pill_fill)
         draw.rounded_rectangle((left+18, pill_top, left+22, pill_bottom),
-                               radius=2, fill=(129,145,170,255))
+                               radius=2, fill=(73, 211, 185, 255))
         for idx,line in enumerate(preview_lines):
             _draw_rich_line(draw, (left+34,y+6+idx*preview_line_height), line, 16,
                             preview_text_fill, cache, canvas)
