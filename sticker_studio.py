@@ -18,17 +18,11 @@ from telegram.ext import CommandHandler
 from telegram.error import BadRequest, NetworkError, RetryAfter, TimedOut
 from command_utils import telegram_error_message
 from ui.render import render_quote_sticker as render_quote_card, render_quote_sticker
+from ui.theme import SOLID_COLORS
 
 log = logging.getLogger("sam.stickers")
 
-COLORS = {
-    "red": (231, 76, 60), "blue": (91, 145, 205), "green": (46, 180, 110),
-    "pink": (255, 192, 203), "purple": (142, 91, 210), "black": (24, 27, 35),
-    "white": (245, 247, 250), "yellow": (255, 205, 65), "orange": (245, 145, 55),
-    "cyan": (60, 190, 210), "teal": (35, 155, 145), "indigo": (85, 95, 205),
-    "magenta": (205, 65, 155), "lime": (135, 185, 55), "brown": (145, 95, 65),
-    "grey": (110, 120, 135), "gray": (110, 120, 135),
-}
+COLORS = {name: color[:3] for name, color in SOLID_COLORS.items()}
 DEFAULT_COLORS = [(94, 82, 220), (236, 92, 150)]
 QUOTE_AVATAR_CACHE_TTL_SECONDS = 300
 QUOTE_SENDER_COLOR_CACHE_TTL_SECONDS = 1800
@@ -792,6 +786,15 @@ def _hydrate_quote_from_history(replied, chat_id, lookup, *, include_parent=Fals
         values = {
             "message_id": row.get("msg_id") or getattr(message, "message_id", None),
             "from_user": sender,
+            # Keep Telegram's original forward/sender attribution when the live
+            # replied-to Message object is available during history hydration.
+            "forward_origin": getattr(message, "forward_origin", None),
+            "forward_from": getattr(message, "forward_from", None),
+            "forward_from_chat": getattr(message, "forward_from_chat", None),
+            "forward_sender_name": getattr(message, "forward_sender_name", None),
+            "forward_date": getattr(message, "forward_date", None),
+            "sender_chat": getattr(message, "sender_chat", None),
+            "is_automatic_forward": getattr(message, "is_automatic_forward", None),
             "text": row.get("text") or getattr(message, "text", None) or "",
             "entities": retained_entities or getattr(message, "entities", None),
             "caption_entities": retained_entities or getattr(message, "caption_entities", None),
