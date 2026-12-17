@@ -1610,3 +1610,34 @@ def test_quote_body_and_reply_preview_use_readable_adaptive_text(bubble, expecte
             1 for y in range(512) for x in range(512)
             if min(pixels[x, y]) > 210
         ) > 40
+
+
+def test_telegram_unique_gift_name_color_is_used_for_quote_sender(monkeypatch):
+    from types import SimpleNamespace
+    from sticker_studio import _quote_sender_color
+
+    gift = SimpleNamespace(dark_theme_main_color=0x12ABEF, light_theme_main_color=0x345678)
+    info = SimpleNamespace(unique_gift_colors=gift, accent_color_id=5)
+
+    class FakeBot:
+        async def get_chat(self, *, chat_id):
+            assert chat_id == 42
+            return info
+
+    context = SimpleNamespace(bot=FakeBot(), bot_data={})
+    sender = SimpleNamespace(id=42)
+    dark = asyncio.run(_quote_sender_color(context, sender, (25, 28, 36, 255)))
+    light = asyncio.run(_quote_sender_color(context, sender, (255, 192, 203, 255)))
+    assert dark == (18, 171, 239, 255)
+    assert light == (52, 86, 120, 255)
+
+
+def test_quote_renderer_accepts_separate_telegram_sender_name_color():
+    color = (18, 171, 239, 255)
+    data = renderer.render_quote_sticker(
+        "A quote with Telegram accent", "Accent Sender", sender_color=color,
+    )
+    image = Image.open(BytesIO(data)).convert("RGBA")
+    pixels = list(image.getdata())
+    assert any(r == color[0] and g == color[1] and b == color[2] and a > 0
+               for r, g, b, a in pixels)
