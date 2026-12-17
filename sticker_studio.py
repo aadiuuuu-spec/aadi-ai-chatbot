@@ -2,6 +2,8 @@
 import asyncio
 import io
 import inspect
+import json
+import random
 import re
 import logging
 import time
@@ -23,10 +25,13 @@ COLORS = {
     "red": (231, 76, 60), "blue": (91, 145, 205), "green": (46, 180, 110),
     "pink": (255, 192, 203), "purple": (142, 91, 210), "black": (24, 27, 35),
     "white": (245, 247, 250), "yellow": (255, 205, 65), "orange": (245, 145, 55),
-    "cyan": (60, 190, 210), "grey": (110, 120, 135), "gray": (110, 120, 135),
+    "cyan": (60, 190, 210), "teal": (35, 155, 145), "indigo": (85, 95, 205),
+    "magenta": (205, 65, 155), "lime": (135, 185, 55), "brown": (145, 95, 65),
+    "grey": (110, 120, 135), "gray": (110, 120, 135),
 }
 DEFAULT_COLORS = [(94, 82, 220), (236, 92, 150)]
 QUOTE_AVATAR_CACHE_TTL_SECONDS = 300
+QUOTE_SENDER_COLOR_CACHE_TTL_SECONDS = 1800
 
 
 def _font(size):
@@ -197,6 +202,88 @@ async def _quote_avatar_bytes(context, sender):
         return None
 
 
+# Telegram accent colours are available on ChatFullInfo (getChat), not on the
+# ordinary User object delivered with a group message. A lookup is best-effort:
+# users who have never opened a private chat with the bot may not be resolvable.
+_TELEGRAM_ACCENT_FALLBACKS = {
+    # (dark-theme foreground, light-theme foreground) for Telegram's basic
+    # theme-customisable accent IDs. Explicit server palette data wins below.
+    0: ((239, 103, 111), (190, 45, 54)),
+    1: ((244, 165, 83), (184, 91, 28)),
+    2: ((192, 139, 244), (119, 61, 176)),
+    3: ((95, 205, 145), (36, 133, 79)),
+    4: ((91, 211, 225), (20, 130, 150)),
+    5: ((113, 174, 246), (43, 101, 176)),
+    6: ((242, 139, 183), (178, 58, 112)),
+}
+
+
+def _telegram_rgb(value):
+    """Convert Telegram's packed 0xRRGGBB integer to an RGBA tuple."""
+    try:
+        packed = int(value)
+    except (TypeError, ValueError):
+        return None
+    if not 0 <= packed <= 0xFFFFFF:
+        return None
+    return ((packed >> 16) & 255, (packed >> 8) & 255, packed & 255, 255)
+
+
+def _accent_color_from_id(color_id, *, light_bubble=False):
+    """Resolve Telegram profile accent IDs using light/dark contrast palettes."""
+    light = {0:(204,80,73),1:(214,119,34),2:(149,92,219),3:(64,169,32),4:(48,158,186),5:(54,138,209),6:(199,80,139),7:(225,80,82),8:(224,128,43),9:(160,95,243),10:(39,169,16),11:(39,172,206),12:(51,145,212),13:(221,67,113),14:(36,123,237),15:(214,119,34),16:(23,158,66),17:(40,148,175),18:(12,154,179),19:(119,87,214),20:(21,133,207)}
+    dark = {0:(255,142,134),1:(255,163,87),2:(177,143,255),3:(77,214,191),4:(69,232,209),5:(122,201,255),6:(255,127,213),7:(255,147,128),8:(236,176,78),9:(198,151,255),10:(167,235,110),11:(64,216,208),12:(82,191,255),13:(255,134,166),14:(63,162,254),15:(255,144,94),16:(102,211,100),17:(34,188,226),18:(34,188,226),19:(151,145,255),20:(61,166,235)}
+    color = (light if light_bubble else dark).get(color_id)
+    return (*color, 255) if color else None
+
+
+async def _quote_sender_color(context, sender, bubble_color=None):
+    """Fetch Telegram's sender-name accent colour when Bot API exposes it."""
+    sender_id = getattr(sender, "id", None) if sender else None
+    if not sender_id:
+        return None
+    is_light_bubble = False
+    if bubble_color:
+        is_light_bubble = (
+            0.299 * bubble_color[0] + 0.587 * bubble_color[1] + 0.114 * bubble_color[2]
+        ) > 160
+
+    # Newer Telegram gift palettes are the most precise name/reply colour data.
+    info = None
+    cache = getattr(context, "bot_data", None)
+    if cache is None:
+        cache = {}
+        context.bot_data = cache
+    color_cache = cache.setdefault("quote_sender_color_cache", {})
+    cached = color_cache.get(int(sender_id))
+    if cached and time.time() - cached[0] < QUOTE_AVATAR_CACHE_TTL_SECONDS:
+        info = cached[1]
+    else:
+        try:
+            info = await asyncio.wait_for(
+                context.bot.get_chat(chat_id=sender_id), timeout=4,
+            )
+            if len(color_cache) >= 256:
+                color_cache.pop(next(iter(color_cache)))
+            color_cache[int(sender_id)] = (time.time(), info)
+        except Exception as exc:
+            log.debug("Q stage=sender_color unavailable user_id=%s: %s", sender_id, exc)
+            return None
+
+    gift = getattr(info, "unique_gift_colors", None)
+    if gift:
+        field = "light_theme_main_color" if is_light_bubble else "dark_theme_main_color"
+        color = _telegram_rgb(getattr(gift, field, None))
+        if color:
+            return color
+    accent_id = getattr(info, "accent_color_id", None)
+    if accent_id is None:
+        accent_id = getattr(sender, "accent_color_id", None)
+    if accent_id is not None:
+        return _accent_color_from_id(int(accent_id), light_bubble=is_light_bubble)
+    return None
+
+
 def _parse_q_options(args):
     """Parse safe quote options, including a bounded group message range."""
     if isinstance(args, str):
@@ -204,15 +291,38 @@ def _parse_q_options(args):
     else:
         tokens = [part for value in (args or []) for part in str(value).strip().lower().split()]
 
-    flags = {"r", "p", "i", "c", "anon"}
-    scale_tokens = [token for token in tokens if re.fullmatch(r"s(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)", token)]
-    count_tokens = [token for token in tokens if re.fullmatch(r"[0-9]+", token)]
-    if any(tokens.count(flag) > 1 for flag in flags) or len(scale_tokens) > 1 or len(count_tokens) > 1:
+    aliases = {
+        "r": "r", "reply": "r", "p": "p", "png": "p",
+        "i": "i", "img": "i", "c": "c", "crop": "c",
+        "anon": "anon", "hidden": "anon",
+    }
+    parsed_flags, scale_tokens, count_tokens, colors = set(), [], [], []
+    for token in tokens:
+        if token in aliases:
+            flag = aliases[token]
+            if flag in parsed_flags:
+                raise ValueError("Unsupported Q options")
+            parsed_flags.add(flag)
+        elif len(token) > 1 and all(char in "rpic" for char in token):
+            if len(set(token)) != len(token) or any(char in parsed_flags for char in token):
+                raise ValueError("Unsupported Q options")
+            parsed_flags.update(token)
+        elif token.startswith("s") and len(token) > 1:
+            try:
+                float(token[1:])
+            except ValueError:
+                raise ValueError("Unsupported Q options")
+            scale_tokens.append(token)
+        elif re.fullmatch(r"[0-9]+", token):
+            count_tokens.append(token)
+        elif token == "random" or token in COLORS or re.fullmatch(r"#[0-9a-f]{6}", token):
+            colors.append(token)
+        else:
+            raise ValueError("Unsupported Q options")
+    if len(scale_tokens) > 1 or len(count_tokens) > 1 or len(colors) > 1:
         raise ValueError("Unsupported Q options")
-    output_flags = [flag for flag in ("p", "i") if flag in tokens]
-    colors = [token for token in tokens if token not in flags and token not in scale_tokens and token not in count_tokens]
-    if len(output_flags) > 1 or len(colors) > 1:
-        raise ValueError("Unsupported Q options")
+    if "p" in parsed_flags and "i" in parsed_flags:
+        raise ValueError("Choose either PNG photo (p) or PNG document (i), not both.")
 
     count = int(count_tokens[0]) if count_tokens else 1
     if not 1 <= count <= 10:
@@ -223,18 +333,18 @@ def _parse_q_options(args):
     bubble_color = None
     if colors:
         color = colors[0]
-        if color in COLORS:
+        if color == "random":
+            bubble_color = tuple(random.choice(list(COLORS.values()))) + (255,)
+        elif color in COLORS:
             bubble_color = tuple(COLORS[color]) + (255,)
-        elif re.fullmatch(r"#[0-9a-f]{6}", color):
-            bubble_color = tuple(int(color[index:index + 2], 16) for index in (1, 3, 5)) + (255,)
         else:
-            raise ValueError("Unsupported Q options")
+            bubble_color = tuple(int(color[index:index + 2], 16) for index in (1, 3, 5)) + (255,)
     return {
-        "include_reply_preview": "r" in tokens,
+        "include_reply_preview": "r" in parsed_flags,
         "bubble_color": bubble_color,
-        "output": "photo" if "p" in tokens else "document" if "i" in tokens else "sticker",
-        "crop_media": "c" in tokens,
-        "anonymize": "anon" in tokens,
+        "output": "photo" if "p" in parsed_flags else "document" if "i" in parsed_flags else "sticker",
+        "crop_media": "c" in parsed_flags,
+        "anonymize": "anon" in parsed_flags,
         "scale": scale,
         "count": count,
     }
@@ -360,6 +470,72 @@ async def _extract_video_frame(raw):
     return stdout
 
 
+def _message_sender_details(message):
+    """Resolve original author first, including modern and legacy forwards."""
+    origin = getattr(message, "forward_origin", None)
+    origin_type = getattr(origin, "type", None)
+    if origin_type == "user":
+        forwarded = getattr(origin, "sender_user", None)
+        if forwarded:
+            return forwarded, getattr(forwarded, "full_name", None) or getattr(forwarded, "first_name", None) or "Forwarded user"
+    if origin_type == "hidden_user":
+        return None, getattr(origin, "sender_user_name", None) or "Hidden sender"
+    if origin_type == "chat":
+        forwarded = getattr(origin, "sender_chat", None)
+        if forwarded:
+            return None, getattr(forwarded, "title", None) or "Forwarded chat"
+    if origin_type == "channel":
+        forwarded = getattr(origin, "chat", None)
+        if forwarded:
+            return None, getattr(forwarded, "title", None) or "Forwarded channel"
+    forwarded = getattr(message, "forward_from", None)
+    if forwarded:
+        return forwarded, getattr(forwarded, "full_name", None) or "Forwarded user"
+    hidden_forward = getattr(message, "forward_sender_name", None)
+    if hidden_forward:
+        return None, hidden_forward
+
+    sender = getattr(message, "from_user", None)
+    if sender:
+        return sender, getattr(sender, "full_name", None) or getattr(sender, "first_name", None) or "Telegram User"
+    sender_chat = getattr(message, "sender_chat", None)
+    if sender_chat:
+        return None, getattr(sender_chat, "title", None) or getattr(sender_chat, "username", None) or "Telegram Channel"
+    return None, "Telegram User"
+
+
+def _serialize_message_entities(entities):
+    """Keep Telegram formatting metadata in a small renderer-safe shape."""
+    output = []
+    for entity in entities or ():
+        if isinstance(entity, dict):
+            data = entity
+        else:
+            try:
+                data = entity.to_dict()
+            except Exception:
+                data = {key: getattr(entity, key, None) for key in (
+                    "type", "offset", "length", "url", "language", "custom_emoji_id"
+                )}
+        if not isinstance(data, dict):
+            continue
+        kind, offset, length = data.get("type"), data.get("offset"), data.get("length")
+        if not isinstance(kind, str) or not isinstance(offset, int) or not isinstance(length, int):
+            continue
+        item = {"type": kind, "offset": offset, "length": length}
+        for key in ("url", "language", "custom_emoji_id"):
+            if isinstance(data.get(key), str):
+                item[key] = data[key]
+        output.append(item)
+    return output
+
+
+def _shift_entity_offsets(entities, prefix):
+    """Shift Telegram UTF-16 entity offsets after a sender label is prepended."""
+    shift = len((prefix or "").encode("utf-16-le")) // 2
+    return [dict(entity, offset=entity["offset"] + shift) for entity in entities or ()]
+
+
 def extract_quote_payload(replied, include_reply_preview=False, anonymize=False):
     """Convert a Telegram message into a small, renderer-independent payload."""
     photo = getattr(replied, "photo", None)
@@ -405,8 +581,13 @@ def extract_quote_payload(replied, include_reply_preview=False, anonymize=False)
             if not file_size or file_size <= 20 * 1024 * 1024:
                 return {"kind": "photo", "photo_file_id": document.file_id, "image_only": True}
 
-    sender = getattr(replied, "from_user", None)
+    sender, resolved_sender_name = _message_sender_details(replied)
+    is_caption = not bool(getattr(replied, "text", None))
     message_text = getattr(replied, "text", None) or getattr(replied, "caption", None) or ""
+    entities = _serialize_message_entities(
+        getattr(replied, "entities", None) if not is_caption
+        else getattr(replied, "caption_entities", None)
+    )
     if not message_text:
         if getattr(replied, "sticker", None):
             message_text = "Sent a sticker"
@@ -426,19 +607,32 @@ def extract_quote_payload(replied, include_reply_preview=False, anonymize=False)
             message_text = "Shared a message"
 
     preview = ""
+    reply_entities = []
     parent = getattr(replied, "reply_to_message", None)
     if include_reply_preview and parent:
+        parent_is_caption = not bool(getattr(parent, "text", None))
         parent_text = getattr(parent, "text", None) or getattr(parent, "caption", None)
-        preview = parent_text or ("Photo" if getattr(parent, "photo", None) else "Media message")
-        parent_sender = getattr(getattr(parent, "from_user", None), "full_name", None)
-        if parent_sender and not anonymize:
-            preview = f"{parent_sender}: {preview}"
+        preview_body = parent_text or ("Photo" if getattr(parent, "photo", None) else "Media message")
+        parent_entities = _serialize_message_entities(
+            getattr(parent, "entities", None) if not parent_is_caption
+            else getattr(parent, "caption_entities", None)
+        )
+        _, parent_sender_name = _message_sender_details(parent)
+        if parent_sender_name and not anonymize:
+            prefix = f"{parent_sender_name}: "
+            preview = prefix + preview_body
+            reply_entities = _shift_entity_offsets(parent_entities, prefix)
+        else:
+            preview = preview_body
+            reply_entities = parent_entities
     return {
         "kind": "text",
         "sender": None if anonymize else sender,
-        "sender_name": "Anonymous" if anonymize else (getattr(sender, "full_name", None) or "Telegram User"),
+        "sender_name": "Anonymous" if anonymize else resolved_sender_name,
         "message_text": message_text,
+        "entities": [] if anonymize else entities,
         "reply_preview": preview,
+        "reply_entities": [] if anonymize else reply_entities,
     }
 
 
@@ -470,7 +664,7 @@ def _stage_from_render_error(exc, default="render"):
     return default
 
 
-async def render_quote_output(payload, assets, bubble_color=None, crop_media=False):
+async def render_quote_output(payload, assets, bubble_color=None, crop_media=False, sender_color=None):
     """Render normalized Q payloads into a static 512px WEBP sticker."""
     kind = payload["kind"]
     if kind in {"photo", "video"}:
@@ -497,6 +691,8 @@ async def render_quote_output(payload, assets, bubble_color=None, crop_media=Fal
         data = render_quote_card(
             payload["message_text"], payload["sender_name"], assets.get("avatar_bytes"),
             reply_preview=payload.get("reply_preview", ""), bubble_color=bubble_color,
+            sender_color=sender_color, entities=payload.get("entities"),
+            reply_entities=payload.get("reply_entities"),
         )
     except Exception as exc:
         stage_name = _stage_from_render_error(exc)
@@ -510,7 +706,11 @@ async def _make_quote_sticker(context, replied, include_reply_preview=False, bub
     payload = extract_quote_payload(replied, include_reply_preview=include_reply_preview, anonymize=anonymize)
     log.info("Q stage=payload normalized kind=%s", payload["kind"])
     assets = await fetch_media_assets(context, payload)
-    data = await render_quote_output(payload, assets, bubble_color, crop_media=crop_media)
+    sender_color = await _quote_sender_color(context, payload.get("sender"), bubble_color)
+    data = await render_quote_output(
+        payload, assets, bubble_color, crop_media=crop_media,
+        sender_color=sender_color,
+    )
     return _scale_quote_webp(data, scale)
 
 
@@ -585,10 +785,16 @@ def _hydrate_quote_from_history(replied, chat_id, lookup, *, include_parent=Fals
             id=sender_id, full_name=sender_name, first_name=sender_name,
             is_bot=False, username=getattr(existing_sender, "username", None),
         )
+        try:
+            retained_entities = json.loads(row.get("entities_json") or "[]")
+        except (TypeError, ValueError):
+            retained_entities = []
         values = {
             "message_id": row.get("msg_id") or getattr(message, "message_id", None),
             "from_user": sender,
             "text": row.get("text") or getattr(message, "text", None) or "",
+            "entities": retained_entities or getattr(message, "entities", None),
+            "caption_entities": retained_entities or getattr(message, "caption_entities", None),
             "caption": getattr(message, "caption", None),
             "photo": getattr(message, "photo", None),
             "animation": getattr(message, "animation", None),
@@ -703,8 +909,8 @@ async def q_command(update, context, *, _args=None):
     except ValueError:
         return await _send_q_message(
             context, msg, "reply_text",
-            "Use /q [count 2–10] [r] [colour|#RRGGBB] [p|i] [c] [anon] [s0.5–s2].\n"
-            "Examples: /q pink, /q r pink, /q p, /q i, /q c, /q anon, /q s1.5.\n"
+            "Use /q [count 2–10] [r|reply] [colour|#RRGGBB|random] [p|png|i|img] [c|crop] [anon] [s0.5–s2].\n"
+            "Examples: /q pink, /q r pink, /q white rp, /q random, /q #cbafff, /q p, /q i, /q c, /q s1.5.\n"
             "Colours: " + ", ".join(sorted(set(COLORS))) + "."
         )
 
@@ -985,9 +1191,10 @@ async def sticker_help(update, context):
         "/q r Hello creates a rounded text sticker.\n\n"
         "<b>Quote stickers</b>\n"
         "Reply to a message and send /q to create a quote sticker. "
-        "/q r adds the parent-message preview; /q pink changes the bubble colour. "
-        "/q p sends a PNG image, /q i sends a PNG file, /q c crops replied media, "
-        "and /q anon hides the sender identity. /q s1.5 scales the visible quote. Options can be combined, for example /q r pink anon or /q #3366ff.\n\n"
+        "/q r or /q reply adds the parent-message preview; /q pink changes the bubble colour. "
+        "/q p or /q png sends a PNG image, /q i or /q img sends a PNG file, /q c or /q crop crops replied media, "
+        "and /q anon hides the sender identity. /q random selects a random bubble colour; /q s1.5 scales the visible quote. "
+        "Options can be combined in any order, for example /q white rp or /q r #cbafff.\n\n"
         "<b>Photo stickers</b>\n"
         "Reply to a photo and send /q to create a photo-based quote sticker. "
         "/sticker creates and sends a static sticker from a replied photo without saving it.\n\n"
