@@ -84,7 +84,7 @@ def test_combining_mark_font_selection_requires_real_glyph_coverage():
     # every bundled font instead of accepting Latin merely because the cluster
     # contains only a combining mark.
     cache = {}
-    for mark in ("\\u20ea", "\\u135d", "\\u059f", "\\u20d6", "\\uabed"):
+    for mark in ("\u20ea", "\u135d", "\u059f", "\u20d6", "\uabed"):
         font = renderer._script_font(mark, 24, cache)
         assert renderer._font_has_glyph(font, mark), f"no bundled font for U+{ord(mark):04X}"
 
