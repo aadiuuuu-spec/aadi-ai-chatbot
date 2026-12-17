@@ -62,9 +62,9 @@ def test_ai_handlers_use_shared_groq_client_not_new_async_clients():
         }
         assert "get_groq_http_client" in called_names
         assert not any(
-            isinstance(node, ast.Attribute)
-            and node.attr == "AsyncClient"
-            for node in called_names if isinstance(node, ast.Attribute)
+            isinstance(call.func, ast.Attribute)
+            and call.func.attr == "AsyncClient"
+            for call in calls
         )
 
 
