@@ -1165,3 +1165,230 @@ def test_reply_preview_pill_uses_explicit_quote_text_color():
         bubble_color=COLORS["pink"], text_color=custom,
     )
     assert text_fill == custom
+
+
+def test_static_sticker_quote_uses_sticker_webp_as_image_only():
+    target = SimpleNamespace(
+        from_user=SimpleNamespace(id=9, full_name="Sticker Sender"),
+        photo=None, animation=None, video=None, video_note=None,
+        sticker=SimpleNamespace(file_id="static-sticker", is_animated=False, is_video=False, thumbnail=None),
+        text=None, caption=None, reply_to_message=None,
+        voice=None, audio=None, document=None, location=None, venue=None,
+        contact=None, poll=None,
+    )
+    payload = sticker_studio.extract_quote_payload(target)
+    assert payload == {
+        "kind": "photo", "photo_file_id": "static-sticker", "image_only": True,
+    }
+
+
+def test_animated_sticker_quote_uses_telegram_thumbnail():
+    target = SimpleNamespace(
+        from_user=SimpleNamespace(id=9, full_name="Sticker Sender"),
+        photo=None, animation=None, video=None, video_note=None,
+        sticker=SimpleNamespace(
+            file_id="animated-sticker", is_animated=True, is_video=False,
+            thumbnail=SimpleNamespace(file_id="sticker-thumb"),
+        ),
+        text=None, caption=None, reply_to_message=None,
+        voice=None, audio=None, document=None, location=None, venue=None,
+        contact=None, poll=None,
+    )
+    payload = sticker_studio.extract_quote_payload(target)
+    assert payload == {
+        "kind": "photo", "photo_file_id": "sticker-thumb", "image_only": True,
+    }
+
+
+def test_image_document_quote_uses_document_as_image():
+    target = SimpleNamespace(
+        from_user=SimpleNamespace(id=9, full_name="Document Sender"),
+        photo=None, animation=None, video=None, video_note=None, sticker=None,
+        text=None, caption=None, reply_to_message=None,
+        voice=None, audio=None,
+        document=SimpleNamespace(file_id="image-document", mime_type="image/png",
+                                 file_name="quote.png", file_size=1024),
+        location=None, venue=None, contact=None, poll=None,
+    )
+    payload = sticker_studio.extract_quote_payload(target)
+    assert payload == {
+        "kind": "photo", "photo_file_id": "image-document", "image_only": True,
+    }
+
+
+def test_quote_avatar_cache_expires_after_five_minutes(monkeypatch):
+    now = [1000]
+    calls = []
+    monkeypatch.setattr(sticker_studio.time, "time", lambda: now[0])
+
+    async def get_photos(user_id, limit=1):
+        calls.append(user_id)
+        return SimpleNamespace(
+            total_count=1,
+            photos=[[SimpleNamespace(file_id=f"avatar-{len(calls)}")]],
+        )
+
+    async def fake_download(context, file_id, **kwargs):
+        return file_id.encode()
+
+    monkeypatch.setattr(sticker_studio, "_telegram_file_bytes", fake_download)
+    context = SimpleNamespace(bot=SimpleNamespace(get_user_profile_photos=get_photos), bot_data={})
+    sender = SimpleNamespace(id=77)
+
+    first = asyncio.run(sticker_studio._quote_avatar_bytes(context, sender))
+    now[0] += 240
+    cached = asyncio.run(sticker_studio._quote_avatar_bytes(context, sender))
+    now[0] += 61
+    refreshed = asyncio.run(sticker_studio._quote_avatar_bytes(context, sender))
+
+    assert first == b"avatar-1"
+    assert cached == b"avatar-1"
+    assert refreshed == b"avatar-2"
+    assert calls == [77, 77]
+
+
+def test_sticker_command_creates_without_saving_to_personal_pack(monkeypatch):
+    async def fake_photo_to_webp(context, source):
+        return b"generated-webp"
+
+    async def forbidden_save(*args, **kwargs):
+        raise AssertionError("/sticker must not save to a personal pack")
+
+    monkeypatch.setattr(sticker_studio, "_photo_to_webp", fake_photo_to_webp)
+    monkeypatch.setattr(sticker_studio, "_save_to_personal_pack", forbidden_save)
+
+    class Message:
+        reply_to_message = SimpleNamespace(photo=[SimpleNamespace(file_id="photo-id")])
+        async def reply_sticker(self, data, **kwargs):
+            self.sent = data
+        async def reply_text(self, text, **kwargs):
+            self.error = text
+
+    msg = Message()
+    update = SimpleNamespace(
+        effective_message=msg,
+        effective_user=SimpleNamespace(id=123, first_name="Test"),
+    )
+    asyncio.run(sticker_studio.sticker_command(update, SimpleNamespace()))
+    assert msg.sent == b"generated-webp"
+    assert not hasattr(msg, "error")
+
+
+
+@pytest.mark.parametrize("args,count", [
+    (["3"], 3), (["r", "5", "pink"], 5), (["2", "p"], 2),
+])
+def test_q_parser_accepts_bounded_multi_message_count(args, count):
+    assert sticker_studio._parse_q_options(args)["count"] == count
+
+
+@pytest.mark.parametrize("args", [["0"], ["11"], ["2", "3"], ["-2"]])
+def test_q_parser_rejects_invalid_multi_message_count(args):
+    with pytest.raises(ValueError):
+        sticker_studio._parse_q_options(args)
+
+
+def test_multi_message_quote_text_keeps_order_and_can_anonymize():
+    rows = [
+        {"name": "First", "text": "Hello"},
+        {"name": "Second", "text": "Reply"},
+    ]
+    assert sticker_studio._multi_message_quote_text(rows) == "First: Hello\n\nSecond: Reply"
+    assert sticker_studio._multi_message_quote_text(rows, anonymize=True) == (
+        "Anonymous: Hello\n\nAnonymous: Reply"
+    )
+
+
+def test_multi_message_quote_text_uses_real_newlines():
+    rows = [{"name": "A", "text": "one"}, {"name": "B", "text": "two"}]
+    result = sticker_studio._multi_message_quote_text(rows)
+    assert result == "A: one\n\nB: two"
+    assert "\\n" not in result
+
+
+def test_q_count_requires_group_and_does_not_fall_back_to_single_quote(monkeypatch):
+    async def forbidden_make(*args, **kwargs):
+        raise AssertionError("count mode must use retained multi-message history")
+    monkeypatch.setattr(sticker_studio, "_make_quote_sticker", forbidden_make)
+
+    class Message:
+        reply_to_message = SimpleNamespace(message_id=40, text="target")
+        chat_id = -100
+        chat = SimpleNamespace(id=-100, type="private")
+        async def reply_text(self, text, **kwargs):
+            self.sent = text
+
+    msg = Message()
+    update = SimpleNamespace(effective_message=msg, effective_user=SimpleNamespace(id=1))
+    asyncio.run(sticker_studio.q_command(update, SimpleNamespace(args=["3"])))
+    assert "groups only" in msg.sent
+
+
+def test_q_count_reports_missing_history_instead_of_silently_quoting_one(monkeypatch):
+    monkeypatch.setattr(sticker_studio, "_lookup_group_messages", lambda *args: [])
+    class Message:
+        reply_to_message = SimpleNamespace(message_id=40, text="target")
+        chat = SimpleNamespace(id=-100, type="supergroup")
+        async def reply_text(self, text, **kwargs):
+            self.sent = text
+    msg = Message()
+    update = SimpleNamespace(effective_message=msg, effective_user=SimpleNamespace(id=1))
+    asyncio.run(sticker_studio.q_command(update, SimpleNamespace(args=["3"])))
+    assert "Could not find the replied message" in msg.sent
+
+
+
+def test_q_multi_message_success_renders_transcript_and_sends_sticker(monkeypatch):
+    rows = [
+        {"msg_id": 28, "name": "Alice", "text": "First line", "reply_to_id": 5},
+        {"msg_id": 29, "name": "Bob", "text": "Second line", "reply_to_id": None},
+        {"msg_id": 30, "name": "Cara", "text": "Third line", "reply_to_id": None},
+    ]
+    monkeypatch.setattr(sticker_studio, "_lookup_group_messages", lambda *args: rows)
+    monkeypatch.setattr(
+        sticker_studio, "_lookup_group_message",
+        lambda chat_id, message_id: {"name": "Parent", "text": "Context"},
+    )
+    captured = {}
+    def fake_render(text, sender_name, **kwargs):
+        captured.update(text=text, sender_name=sender_name, **kwargs)
+        return b"multi-quote-webp"
+    monkeypatch.setattr(sticker_studio, "render_quote_card", fake_render)
+
+    class Message:
+        reply_to_message = SimpleNamespace(message_id=30, text="Third line")
+        chat = SimpleNamespace(id=-100, type="supergroup")
+        async def reply_text(self, text, **kwargs):
+            self.error = text
+        async def reply_sticker(self, data, **kwargs):
+            self.sticker = data
+    msg = Message()
+    update = SimpleNamespace(effective_message=msg, effective_user=SimpleNamespace(id=1))
+    asyncio.run(sticker_studio.q_command(update, SimpleNamespace(args=["3", "r", "pink"])))
+
+    assert captured["text"] == "Alice: First line\n\nBob: Second line\n\nCara: Third line"
+    assert captured["reply_preview"] == "Parent: Context"
+    assert captured["sender_name"] == "Group conversation"
+    assert msg.sticker == b"multi-quote-webp"
+    assert not hasattr(msg, "error")
+
+
+
+def test_q_count_rejects_history_that_does_not_include_replied_message(monkeypatch):
+    monkeypatch.setattr(
+        sticker_studio, "_lookup_group_messages",
+        lambda *args: [
+            {"msg_id": 38, "name": "A", "text": "older"},
+            {"msg_id": 39, "name": "B", "text": "also older"},
+            {"msg_id": 40, "name": "C", "text": "not target"},
+        ],
+    )
+    class Message:
+        reply_to_message = SimpleNamespace(message_id=41, text="target not retained")
+        chat = SimpleNamespace(id=-100, type="supergroup")
+        async def reply_text(self, text, **kwargs):
+            self.sent = text
+    msg = Message()
+    update = SimpleNamespace(effective_message=msg, effective_user=SimpleNamespace(id=1))
+    asyncio.run(sticker_studio.q_command(update, SimpleNamespace(args=["3"])))
+    assert "Could not find the replied message" in msg.sent

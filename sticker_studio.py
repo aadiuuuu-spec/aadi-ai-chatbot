@@ -26,6 +26,7 @@ COLORS = {
     "cyan": (60, 190, 210), "grey": (110, 120, 135), "gray": (110, 120, 135),
 }
 DEFAULT_COLORS = [(94, 82, 220), (236, 92, 150)]
+QUOTE_AVATAR_CACHE_TTL_SECONDS = 300
 
 
 def _font(size):
@@ -177,7 +178,7 @@ async def _quote_avatar_bytes(context, sender):
     cache = cache.setdefault("quote_avatar_cache", {})
     key = f"user:{sender.id}"
     cached = cache.get(key)
-    if cached and time.time() - cached[0] < 3600:
+    if cached and time.time() - cached[0] < QUOTE_AVATAR_CACHE_TTL_SECONDS:
         return cached[1]
     try:
         photos = await asyncio.wait_for(
@@ -197,23 +198,25 @@ async def _quote_avatar_bytes(context, sender):
 
 
 def _parse_q_options(args):
-    """Parse safe, explicit quote options without ambiguous positional arguments."""
+    """Parse safe quote options, including a bounded group message range."""
     if isinstance(args, str):
         tokens = args.strip().lower().split()
     else:
-        tokens = []
-        for value in (args or []):
-            tokens.extend(str(value).strip().lower().split())
+        tokens = [part for value in (args or []) for part in str(value).strip().lower().split()]
 
     flags = {"r", "p", "i", "c", "anon"}
     scale_tokens = [token for token in tokens if re.fullmatch(r"s(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)", token)]
-    if any(tokens.count(flag) > 1 for flag in flags) or len(scale_tokens) > 1:
+    count_tokens = [token for token in tokens if re.fullmatch(r"[0-9]+", token)]
+    if any(tokens.count(flag) > 1 for flag in flags) or len(scale_tokens) > 1 or len(count_tokens) > 1:
         raise ValueError("Unsupported Q options")
     output_flags = [flag for flag in ("p", "i") if flag in tokens]
-    colors = [token for token in tokens if token not in flags and token not in scale_tokens]
+    colors = [token for token in tokens if token not in flags and token not in scale_tokens and token not in count_tokens]
     if len(output_flags) > 1 or len(colors) > 1:
         raise ValueError("Unsupported Q options")
 
+    count = int(count_tokens[0]) if count_tokens else 1
+    if not 1 <= count <= 10:
+        raise ValueError("Quote message count must be between 1 and 10.")
     scale = float(scale_tokens[0][1:]) if scale_tokens else 1.0
     if not 0.5 <= scale <= 2.0:
         raise ValueError("Quote scale must be between s0.5 and s2.")
@@ -233,8 +236,8 @@ def _parse_q_options(args):
         "crop_media": "c" in tokens,
         "anonymize": "anon" in tokens,
         "scale": scale,
+        "count": count,
     }
-
 
 
 def _parse_q_text_args(args):
@@ -367,10 +370,40 @@ def extract_quote_payload(replied, include_reply_preview=False, anonymize=False)
         return {"kind": "photo", "photo_file_id": photo[-1].file_id, "image_only": True}
     if animation or video or video_note:
         media = animation or video or video_note
+        thumbnail = getattr(media, "thumbnail", None) or getattr(media, "thumb", None)
+        # Large media can exceed Telegram's cloud Bot API download limit. Prefer
+        # its Telegram-generated thumbnail in that case instead of failing /q.
+        file_size = getattr(media, "file_size", None)
+        if thumbnail and file_size and file_size > 20 * 1024 * 1024:
+            return {"kind": "photo", "photo_file_id": thumbnail.file_id, "image_only": True}
         return {
             "kind": "video", "media_file_id": media.file_id,
             "frame_only": True, "image_only": True,
         }
+
+    sticker = getattr(replied, "sticker", None)
+    if sticker:
+        thumbnail = getattr(sticker, "thumbnail", None) or getattr(sticker, "thumb", None)
+        is_animated = bool(getattr(sticker, "is_animated", False))
+        is_video_sticker = bool(getattr(sticker, "is_video", False))
+        if is_animated or is_video_sticker:
+            if thumbnail:
+                return {"kind": "photo", "photo_file_id": thumbnail.file_id, "image_only": True}
+            # TGS/WebM stickers are not directly decodable by Pillow.
+        else:
+            # Static Telegram stickers are WebP images and can be rendered as
+            # image-only quote stickers without raster conversion elsewhere.
+            return {"kind": "photo", "photo_file_id": sticker.file_id, "image_only": True}
+
+    document = getattr(replied, "document", None)
+    if document:
+        mime_type = (getattr(document, "mime_type", None) or "").lower()
+        file_name = (getattr(document, "file_name", None) or "").lower()
+        image_extensions = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".tif", ".tiff")
+        if mime_type.startswith("image/") or file_name.endswith(image_extensions):
+            file_size = getattr(document, "file_size", None)
+            if not file_size or file_size <= 20 * 1024 * 1024:
+                return {"kind": "photo", "photo_file_id": document.file_id, "image_only": True}
 
     sender = getattr(replied, "from_user", None)
     message_text = getattr(replied, "text", None) or getattr(replied, "caption", None) or ""
@@ -595,6 +628,27 @@ def _lookup_group_message(chat_id, message_id):
         return None
 
 
+def _lookup_group_messages(chat_id, message_id, count):
+    try:
+        from bot import get_group_messages_before
+        return get_group_messages_before(chat_id, message_id, count)
+    except Exception:
+        log.exception("Q stage=multi_history lookup failed")
+        return []
+
+
+def _multi_message_quote_text(rows, anonymize=False):
+    """Build a bounded transcript from retained group messages."""
+    parts = []
+    for row in rows:
+        name = "Anonymous" if anonymize else (row.get("name") or "Unknown")
+        body = (row.get("text") or "").strip() or "[Media message]"
+        parts.append(f"{name}: {body}")
+    # Use actual line breaks so each speaker is laid out as a separate paragraph.
+    joined = "\n\n".join(parts)
+    return joined[:1000]
+
+
 async def q_command(update, context, *, _args=None):
     """Create a text sticker or quote a replied message; never auto-save.
 
@@ -649,12 +703,64 @@ async def q_command(update, context, *, _args=None):
     except ValueError:
         return await _send_q_message(
             context, msg, "reply_text",
-            "Use /q [r] [colour|#RRGGBB] [p|i] [c] [anon] [s0.5–s2].\n"
+            "Use /q [count 2–10] [r] [colour|#RRGGBB] [p|i] [c] [anon] [s0.5–s2].\n"
             "Examples: /q pink, /q r pink, /q p, /q i, /q c, /q anon, /q s1.5.\n"
             "Colours: " + ", ".join(sorted(set(COLORS))) + "."
         )
 
     include_reply_preview = options["include_reply_preview"]
+    if options.get("count", 1) > 1:
+        chat = getattr(msg, "chat", None)
+        if not chat or getattr(chat, "type", None) not in ("group", "supergroup"):
+            return await _send_q_message(
+                context, msg, "reply_text",
+                "Multi-message quotes are available in groups only. Reply to a group message and use /q 3."
+            )
+        rows = _lookup_group_messages(
+            getattr(chat, "id", None), getattr(replied, "message_id", None),
+            options["count"],
+        )
+        target_message_id = getattr(replied, "message_id", None)
+        if (
+            len(rows) != options["count"]
+            or not rows
+            or int(rows[-1].get("msg_id", -1)) != int(target_message_id or -2)
+        ):
+            return await _send_q_message(
+                context, msg, "reply_text",
+                f"Could not find the replied message and {options['count'] - 1} earlier messages "
+                "in SAM's retained seven-day group history. Try a smaller number or a newer message."
+            )
+        transcript = _multi_message_quote_text(rows, anonymize=options["anonymize"])
+        preview = ""
+        if include_reply_preview and rows[0].get("reply_to_id"):
+            parent_row = _lookup_group_message(chat.id, rows[0]["reply_to_id"])
+            if parent_row:
+                parent_name = "Anonymous" if options["anonymize"] else (parent_row.get("name") or "Unknown")
+                parent_text = (parent_row.get("text") or "").strip() or "[Media message]"
+                preview = f"{parent_name}: {parent_text}"
+        try:
+            data = render_quote_card(
+                transcript, "Anonymous" if options["anonymize"] else "Group conversation",
+                reply_preview=preview, bubble_color=options["bubble_color"],
+            )
+            data = _scale_quote_webp(data, options["scale"])
+            if options["output"] == "sticker":
+                await _send_q_message(context, msg, "reply_sticker", data, emoji="💬")
+            else:
+                png = _quote_png_bytes(data)
+                if options["output"] == "photo":
+                    await _send_q_message(context, msg, "reply_photo", png)
+                else:
+                    await _send_q_message(context, msg, "reply_document", png, filename="quote.png")
+        except Exception:
+            log.exception("Q stage=multi_render failed")
+            await _send_q_message(
+                context, msg, "reply_text",
+                "Multi-message quote could not be rendered. Try fewer messages or shorter text."
+            )
+        return
+
     replied = _hydrate_quote_from_history(
         replied, getattr(getattr(msg, "chat", None), "id", None),
         _lookup_group_message, include_parent=include_reply_preview,
@@ -732,21 +838,16 @@ async def _photo_to_webp(context, source, rounded=False):
 
 
 async def sticker_command(update, context):
+    """Create and send a sticker from a replied photo without saving it to a pack."""
     msg = update.effective_message
     source = await _source_sticker(msg)
-    if not source: return await msg.reply_text("Reply to a photo, then use /sticker.")
+    if not source:
+        return await msg.reply_text("Reply to a photo, then use /sticker.")
     try:
         data = await _photo_to_webp(context, source)
-        sent = await msg.reply_sticker(data, emoji="✨")
-        saved = await _save_to_personal_pack(context, update.effective_user, sent.sticker)
-        if saved and saved.get("needs_start"):
-            await msg.reply_text("Your sticker was created. To enable personal-pack saving, open Sam in a private chat, send /start, then retry /own.")
-        elif saved:
-            await msg.reply_text(_pack_success_text(saved), disable_web_page_preview=True)
-        else:
-            await msg.reply_text("Your sticker was created, but it could not be saved to your pack. Open Sam in a private chat, send /start, and retry /own.")
+        await msg.reply_sticker(data, emoji="✨")
     except Exception:
-        log.exception("Photo-to-sticker conversion failed")
+        log.exception("Photo-to-sticker conversion or delivery failed")
         await msg.reply_text("This media could not be converted into a sticker. Please try a standard photo.")
 
 
@@ -889,7 +990,7 @@ async def sticker_help(update, context):
         "and /q anon hides the sender identity. /q s1.5 scales the visible quote. Options can be combined, for example /q r pink anon or /q #3366ff.\n\n"
         "<b>Photo stickers</b>\n"
         "Reply to a photo and send /q to create a photo-based quote sticker. "
-        "/sticker creates a static sticker from a replied photo and attempts to save it to your personal pack automatically.\n\n"
+        "/sticker creates and sends a static sticker from a replied photo without saving it.\n\n"
         "<b>Your personal pack</b>\n"
         "/own — Manually save a replied static sticker to your personal pack.\n"
         "/q creates and sends a quote sticker only; it does not save the sticker to your pack.\n"
@@ -947,7 +1048,7 @@ async def install_sticker_studio(application):
     additions = [
         BotCommand("q", "Create a text sticker or quote a replied message"),
         BotCommand("qr", "Quote a replied message as a sticker"),
-        BotCommand("sticker", "Create a sticker from a replied photo"),
+        BotCommand("sticker", "Create a sticker from a replied photo; does not save"),
         BotCommand("own", "Save a replied static sticker to your pack"),
         BotCommand("pack", "View your personal sticker pack"),
         BotCommand("delsticker", "Remove a sticker from your personal pack"),
