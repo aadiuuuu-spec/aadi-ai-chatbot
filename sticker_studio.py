@@ -462,13 +462,7 @@ async def _extract_video_frame(raw):
 
 
 def _message_sender_details(message):
-    """Resolve visible sender identity for normal and forwarded Telegram messages."""
-    sender = getattr(message, "from_user", None)
-    if sender:
-        return sender, getattr(sender, "full_name", None) or getattr(sender, "first_name", None) or "Telegram User"
-    sender_chat = getattr(message, "sender_chat", None)
-    if sender_chat:
-        return None, getattr(sender_chat, "title", None) or getattr(sender_chat, "username", None) or "Telegram Channel"
+    """Resolve original author first, including modern and legacy forwards."""
     origin = getattr(message, "forward_origin", None)
     origin_type = getattr(origin, "type", None)
     if origin_type == "user":
@@ -488,7 +482,17 @@ def _message_sender_details(message):
     forwarded = getattr(message, "forward_from", None)
     if forwarded:
         return forwarded, getattr(forwarded, "full_name", None) or "Forwarded user"
-    return None, getattr(message, "forward_sender_name", None) or "Forwarded message"
+    hidden_forward = getattr(message, "forward_sender_name", None)
+    if hidden_forward:
+        return None, hidden_forward
+
+    sender = getattr(message, "from_user", None)
+    if sender:
+        return sender, getattr(sender, "full_name", None) or getattr(sender, "first_name", None) or "Telegram User"
+    sender_chat = getattr(message, "sender_chat", None)
+    if sender_chat:
+        return None, getattr(sender_chat, "title", None) or getattr(sender_chat, "username", None) or "Telegram Channel"
+    return None, "Telegram User"
 
 
 def _serialize_message_entities(entities):
