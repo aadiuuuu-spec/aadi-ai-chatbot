@@ -660,3 +660,50 @@ def test_link_lock_detects_telegram_hidden_text_links(monkeypatch):
     update = SimpleNamespace(effective_message=message, effective_chat=chat, effective_user=actor)
     asyncio.run(bot.group_text_tools(update, SimpleNamespace(bot=FakeBot())))
     assert message.deleted is True
+
+
+
+def test_wrong_scramble_answer_does_not_block_other_group_text_handlers(monkeypatch):
+    state = {"chat_game": '{"type":"scramble","word":"planet","scrambled":"tenalp"}'}
+    monkeypatch.setattr(bot, "group_state", lambda chat_id, key, value=None, write=False: state.get(key))
+    message = FakeMessage("hello everyone")
+    update = SimpleNamespace(
+        effective_message=message,
+        effective_chat=SimpleNamespace(id=-100123, type="supergroup"),
+        effective_user=SimpleNamespace(id=101, first_name="Member"),
+    )
+    assert asyncio.run(bot.chat_game_text(update, SimpleNamespace())) is None
+    assert state["chat_game"].startswith('{"type":"scramble"')
+    assert not message.sent
+
+
+def test_group_commands_guide_lists_chat_games_and_link_lock(monkeypatch):
+    message = FakeMessage("/commands")
+    update = SimpleNamespace(
+        effective_message=message,
+        effective_chat=SimpleNamespace(id=-100123, type="supergroup"),
+        effective_user=SimpleNamespace(id=101, first_name="Member"),
+    )
+    asyncio.run(bot.group_tools(update, SimpleNamespace(args=[])))
+    guide = message.sent[0][0]
+    assert all(command in guide for command in (
+        "/scramble", "/guess", "/wordchain", "/stopgame", "/lock links", "/unlock links"
+    ))
+
+
+def test_link_lock_detects_www_and_telegram_short_links(monkeypatch):
+    state = {"lock_links": "1", "blacklist": "[]", "filters": "{}"}
+    monkeypatch.setattr(bot, "group_state", lambda chat_id, key, value=None, write=False: state.get(key))
+    monkeypatch.setattr(bot, "conn", lambda: FakeConnection())
+
+    class FakeBot:
+        async def get_chat_member(self, chat_id, user_id):
+            return SimpleNamespace(status="member")
+
+    chat = SimpleNamespace(id=-100123, type="supergroup")
+    actor = SimpleNamespace(id=101, first_name="Member", full_name="Member")
+    for link in ("www.example.com", "t.me/example", "telegram.me/example"):
+        message = FakeMessage("Visit " + link)
+        update = SimpleNamespace(effective_message=message, effective_chat=chat, effective_user=actor)
+        asyncio.run(bot.group_text_tools(update, SimpleNamespace(bot=FakeBot())))
+        assert message.deleted is True, link
