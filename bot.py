@@ -3538,6 +3538,13 @@ async def group_tools(update,ctx):
         if not args or args[0].lower() != "links":
             return await msg.reply_text(small_caps_html("Usage: /lock links or /unlock links"))
         enabled = cmd == "lock"
+        if enabled:
+            try:
+                bot_member = await ctx.bot.get_chat_member(chat.id, ctx.bot.id)
+            except Exception:
+                return await msg.reply_text(small_caps_html("Sam's Telegram permissions could not be verified."))
+            if not getattr(bot_member, "can_delete_messages", False):
+                return await msg.reply_text(small_caps_html("Sam needs the Delete Messages permission before link locking can be enabled."))
         group_state(chat.id,"lock_links","1" if enabled else "0",True)
         return await msg.reply_text(small_caps_html("🔒 Link deletion is now enabled. Admin links are exempt." if enabled else "🔓 Link deletion is now disabled."))
     if cmd=="filters":
