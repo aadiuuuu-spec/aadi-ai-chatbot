@@ -203,7 +203,7 @@ def test_telegram_command_menu_keeps_core_and_sticker_commands(monkeypatch):
         assert len(commands) <= 100
         assert {"start", "help", "myid", "groupinfo", "afk", "back",
                 "save", "get", "notes", "unban", "q", "sticker",
-                "own", "pack", "stickerhelp"} <= names
+                "own", "pack", "stickerhelp", "scramble", "guess", "wordchain", "stopgame", "lock", "unlock"} <= names
 
 
 class FakeNumberGameConnection:
@@ -637,3 +637,22 @@ def test_link_lock_deletes_member_links_but_exempts_group_admins(monkeypatch):
     admin_update = SimpleNamespace(effective_message=admin_message, effective_chat=chat, effective_user=member)
     asyncio.run(bot.group_text_tools(admin_update, SimpleNamespace(bot=FakeBot("administrator"))))
     assert admin_message.deleted is False
+
+
+def test_link_lock_detects_telegram_hidden_text_links(monkeypatch):
+    state = {"lock_links": "1", "blacklist": "[]", "filters": "{}"}
+    monkeypatch.setattr(bot, "group_state", lambda chat_id, key, value=None, write=False: state.get(key))
+    monkeypatch.setattr(bot, "conn", lambda: FakeConnection())
+
+    class FakeBot:
+        id = 999
+        async def get_chat_member(self, chat_id, user_id):
+            return SimpleNamespace(status="member")
+
+    chat = SimpleNamespace(id=-100123, type="supergroup")
+    actor = SimpleNamespace(id=101, first_name="Member", full_name="Member")
+    message = FakeMessage("tap here")
+    message.entities = [SimpleNamespace(type="text_link", url="https://example.com")]
+    update = SimpleNamespace(effective_message=message, effective_chat=chat, effective_user=actor)
+    asyncio.run(bot.group_text_tools(update, SimpleNamespace(bot=FakeBot())))
+    assert message.deleted is True
