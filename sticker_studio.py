@@ -1098,11 +1098,11 @@ def _pack_success_text(saved):
     """Return clean success copy; the pack URL belongs on an inline button."""
     if saved.get("created"):
         return (
-            "✨ New Static pack #1 created & sticker saved!\\n"
+            "✨ New Static pack #1 created & sticker saved!\n"
             "⚡️ It can take 2-3 mins to reflect."
         )
     return (
-        "✨ Sticker saved to your Static pack!\\n"
+        "✨ Sticker saved to your Static pack!\n"
         f"📦 {saved['count']} stickers in your pack."
     )
 
@@ -1214,7 +1214,7 @@ async def kang_command(update, context):
         )
     elif saved and saved.get("duplicate"):
         await msg.reply_text(
-            "That sticker is already in your personal pack.\\n"
+            "That sticker is already in your personal pack.\n"
             f"📦 {saved['count']} stickers in your pack.",
             reply_markup=_pack_open_keyboard(saved),
         )
