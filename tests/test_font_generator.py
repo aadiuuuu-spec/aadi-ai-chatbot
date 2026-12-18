@@ -6,7 +6,7 @@ def test_decorative_name_generator_returns_four_complete_variants():
         variants = bot.build_decorative_name_variants(name)
         assert len(variants) == 4
         assert all(variant.startswith(("⎯꯭̽", "⎯⁠⁠⁠")) for variant in variants)
-        assert all(any(mark in variant for mark in ("🍁", "ᚖᚗ")) for variant in variants)
+        assert all("ᥫ᭡≛" in variant for variant in variants)
         assert len(set(variants)) == 4
 
 
