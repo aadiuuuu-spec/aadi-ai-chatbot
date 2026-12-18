@@ -454,6 +454,132 @@ def test_q_registers_only_one_quote_handler_and_only_own_saves():
     assert "kang" not in commands and "addsticker" not in commands and "qs" not in commands
 
 
+def test_sticker_studio_commands_skip_generic_invoker_prefix():
+    class FakeBot:
+        async def get_my_commands(self, **kwargs): return []
+        async def set_my_commands(self, *args, **kwargs): pass
+
+    class FakeApp:
+        def __init__(self):
+            self.handlers = []
+            self.bot = FakeBot()
+
+        def add_handler(self, handler):
+            self.handlers.append(handler)
+
+    app = FakeApp()
+    asyncio.run(sticker_studio.install_sticker_studio(app))
+    sticker_handlers = {
+        next(iter(handler.commands)): handler
+        for handler in app.handlers
+        if getattr(handler, "commands", None)
+    }
+
+    for command in ("q", "qr", "sticker", "own", "pack", "delsticker", "stickerhelp"):
+        assert sticker_handlers[command].callback._sam_skip_command_mention is True
+
+
+def test_own_success_uses_inline_open_pack_button_without_raw_url():
+    created = {
+        "created": True, "count": 1,
+        "url": "https://t.me/addstickers/Sam_123_by_samxchatbot",
+    }
+    text = sticker_studio._pack_success_text(created)
+    keyboard = sticker_studio._pack_open_keyboard(created)
+
+    assert "New Static pack #1 created" in text
+    assert "2-3 mins" in text
+    assert "https://t.me/" not in text
+    assert keyboard.inline_keyboard[0][0].text == "📦 Open Sticker Pack"
+    assert keyboard.inline_keyboard[0][0].url == created["url"]
+
+
+def test_own_duplicate_response_keyboard_has_pack_url_and_no_text_link():
+    saved = {
+        "duplicate": True, "count": 3,
+        "url": "https://t.me/addstickers/Sam_123_by_samxchatbot",
+    }
+    keyboard = sticker_studio._pack_open_keyboard(saved)
+
+    assert keyboard.inline_keyboard[0][0].url == saved["url"]
+    assert keyboard.inline_keyboard[0][0].text == "📦 Open Sticker Pack"
+
+
+def test_own_does_not_add_a_sticker_that_is_already_in_the_personal_pack():
+    existing = SimpleNamespace(file_unique_id="same-sticker")
+    sticker = SimpleNamespace(
+        file_id="new-file-id", file_unique_id="same-sticker",
+        emoji="✨", is_video=False, is_animated=False,
+    )
+
+    class FakeBot:
+        add_calls = 0
+
+        async def get_me(self):
+            return SimpleNamespace(username="samxchatbot")
+
+        async def get_sticker_set(self, name):
+            return SimpleNamespace(stickers=[existing])
+
+        async def add_sticker_to_set(self, **kwargs):
+            self.add_calls += 1
+
+    fake_bot = FakeBot()
+    result = asyncio.run(sticker_studio._save_to_personal_pack(
+        SimpleNamespace(bot=fake_bot),
+        SimpleNamespace(id=123, first_name="Test"),
+        sticker,
+    ))
+
+    assert result["duplicate"] is True
+    assert result["count"] == 1
+    assert fake_bot.add_calls == 0
+
+
+def test_own_reports_full_personal_pack_without_attempting_an_add():
+    stickers = [SimpleNamespace(file_unique_id=f"existing-{i}") for i in range(120)]
+    sticker = SimpleNamespace(
+        file_id="new-file-id", file_unique_id="new-sticker",
+        emoji="✨", is_video=False, is_animated=False,
+    )
+
+    class FakeBot:
+        add_calls = 0
+
+        async def get_me(self):
+            return SimpleNamespace(username="samxchatbot")
+
+        async def get_sticker_set(self, name):
+            return SimpleNamespace(stickers=stickers)
+
+        async def add_sticker_to_set(self, **kwargs):
+            self.add_calls += 1
+
+    fake_bot = FakeBot()
+    result = asyncio.run(sticker_studio._save_to_personal_pack(
+        SimpleNamespace(bot=fake_bot),
+        SimpleNamespace(id=123, first_name="Test"),
+        sticker,
+    ))
+
+    assert result["limit_reached"] is True
+    assert fake_bot.add_calls == 0
+
+
+def test_own_rejects_animated_and_video_stickers_explicitly():
+    context = SimpleNamespace(bot=SimpleNamespace())
+    user = SimpleNamespace(id=123, first_name="Test")
+    animated = SimpleNamespace(is_video=False, is_animated=True)
+    video = SimpleNamespace(is_video=True, is_animated=False)
+
+    assert asyncio.run(sticker_studio._save_to_personal_pack(context, user, animated)) == {
+        "unsupported": True
+    }
+    assert asyncio.run(sticker_studio._save_to_personal_pack(context, user, video)) == {
+        "unsupported": True
+    }
+
+
 def test_qr_is_reply_only_and_routes_to_quote_pipeline(monkeypatch):
     called = {}
     async def fake_q(update, context, *, _args=None):
