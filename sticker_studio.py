@@ -1116,43 +1116,106 @@ def _is_missing_sticker_set_error(error):
     return "STICKERSET_INVALID" in message or "STICKER SET NOT FOUND" in message
 
 async def _save_to_personal_pack(context, user, sticker):
-    if not sticker or getattr(sticker, "is_video", False) or getattr(sticker, "is_animated", False): return None
+    """Save one replied static sticker to the invoking user's own Sam pack."""
+    if not user or not sticker:
+        return None
+    if getattr(sticker, "is_video", False) or getattr(sticker, "is_animated", False):
+        return {"unsupported": True}
+
     bot_info = await context.bot.get_me()
     name = _pack_name(user.id, bot_info.username)
-    title = f"{(user.first_name or 'User')[:42]}'s Sam Stickers"
-    item = InputSticker(sticker=sticker.file_id, emoji_list=[getattr(sticker, "emoji", None) or "✨"], format="static")
+    title = f"{(getattr(user, 'first_name', None) or 'User')[:42]}'s Sam Stickers"
+    item = InputSticker(
+        sticker=sticker.file_id,
+        emoji_list=[getattr(sticker, "emoji", None) or "✨"],
+        format="static",
+    )
+    url = f"https://t.me/addstickers/{name}"
+
     try:
-        try: pack = await context.bot.get_sticker_set(name)
+        try:
+            pack = await context.bot.get_sticker_set(name)
         except BadRequest as exc:
             if not _is_missing_sticker_set_error(exc):
                 raise
-            await context.bot.create_new_sticker_set(user_id=user.id, name=name, title=title[:64], stickers=[item], sticker_type="regular")
+            await context.bot.create_new_sticker_set(
+                user_id=user.id, name=name, title=title[:64],
+                stickers=[item], sticker_type="regular",
+            )
             pack = await context.bot.get_sticker_set(name)
-            return {"count": len(pack.stickers), "url": f"https://t.me/addstickers/{name}", "created": True}
+            return {"count": len(pack.stickers), "url": url, "created": True}
+
+        # Telegram file_unique_id remains stable across file_id refreshes. Avoid
+        # adding the same sticker twice when a user repeats /own on it.
+        source_unique_id = getattr(sticker, "file_unique_id", None)
+        if source_unique_id and any(
+            getattr(existing, "file_unique_id", None) == source_unique_id
+            for existing in pack.stickers
+        ):
+            return {
+                "count": len(pack.stickers), "url": url,
+                "created": False, "duplicate": True,
+            }
+
+        # Telegram regular sticker sets have a finite capacity. Check before
+        # calling add_sticker_to_set so the user receives a clear explanation.
+        if len(pack.stickers) >= 120:
+            return {"count": len(pack.stickers), "url": url, "limit_reached": True}
+
         await context.bot.add_sticker_to_set(user_id=user.id, name=name, sticker=item)
         pack = await context.bot.get_sticker_set(name)
-        return {"count": len(pack.stickers), "url": f"https://t.me/addstickers/{name}", "created": False}
+        return {"count": len(pack.stickers), "url": url, "created": False}
     except Exception as exc:
-        if "PEER_ID_INVALID" in str(exc).upper():
+        message = str(exc).upper()
+        if "PEER_ID_INVALID" in message:
             log.info("Sticker pack owner has not opened the bot in a private chat yet.")
             return {"needs_start": True}
+        if isinstance(exc, BadRequest) and any(
+            marker in message for marker in ("STICKERSET_FULL", "STICKER_SET_FULL")
+        ):
+            return {"limit_reached": True, "url": url}
         log.exception("Could not save sticker to personal pack")
         return None
 
 
 async def kang_command(update, context):
     msg, user = update.effective_message, update.effective_user
-    src = msg.reply_to_message.sticker if msg.reply_to_message else None
-    if not src: return await msg.reply_text("Reply to the static sticker you want to save, then use /own.")
+    if not msg or not user:
+        return
+    replied = getattr(msg, "reply_to_message", None)
+    src = getattr(replied, "sticker", None) if replied else None
+    if not src:
+        return await msg.reply_text(
+            "Reply directly to a sticker with /own. The sticker will be saved to your personal Sam pack."
+        )
+
     saved = await _save_to_personal_pack(context, user, src)
     if saved and saved.get("needs_start"):
-        await msg.reply_text("To save stickers, open Sam in a private chat, send /start, then retry /own.")
+        await msg.reply_text(
+            "Open Sam in a private chat, send /start, then reply to the sticker with /own again."
+        )
+    elif saved and saved.get("unsupported"):
+        await msg.reply_text(
+            "This sticker is animated or a video sticker. /own currently saves static stickers only."
+        )
     elif saved and saved.get("limit_reached"):
-        await msg.reply_text("Your static sticker pack has reached Telegram’s 120-sticker limit.")
+        await msg.reply_text(
+            "Your Static sticker pack has reached Telegram's 120-sticker limit. "
+            "You can still use /pack to open the stickers already saved."
+        )
+    elif saved and saved.get("duplicate"):
+        await msg.reply_text(
+            "That sticker is already in your personal pack.\n"
+            f"📦 {saved['count']} stickers\n{saved['url']}",
+            disable_web_page_preview=True,
+        )
     elif saved:
         await msg.reply_text(_pack_success_text(saved), disable_web_page_preview=True)
     else:
-        await msg.reply_text("The pack could not be updated. This workflow supports static stickers only; please try a static sticker.")
+        await msg.reply_text(
+            "The sticker could not be saved. Check that you started Sam in a private chat, "
+            "then try /own again with a static sticker."
+        )
 
 
 async def pack_command(update, context):
@@ -1273,6 +1336,9 @@ async def install_sticker_studio(application):
     for name, callback in handlers.items():
         async def dispatch(update, context, _name=name, _callback=callback):
             return await _dispatch_sticker_handler(_name, _callback, update, context)
+        # Sticker Studio replies/media have their own layout. Do not prepend the
+        # generic command-invoker mention (e.g. "Aditya") above the sticker result.
+        dispatch._sam_skip_command_mention = True
         application.add_handler(CommandHandler(name, dispatch))
 
     additions = [
