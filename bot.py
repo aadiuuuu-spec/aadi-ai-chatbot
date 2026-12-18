@@ -1377,11 +1377,12 @@ async def chat_game_text(update, ctx):
     kind = game.get("type")
     text_value = msg.text.strip().lower()
     if kind == "scramble":
-        if text_value == game.get("word"):
-            group_state(chat.id, "chat_game", "", True)
-            await _award_chat_game_coins(chat, actor, 30)
-            suffix = " +30 coins" if chat.type in ("group", "supergroup") else ""
-            await msg.reply_text(f"🎉 Correct. {html.escape(actor.first_name or 'Player')} won{suffix}. Answer: <b>{html.escape(game['word'])}</b>", parse_mode="HTML")
+        if text_value != game.get("word"):
+            return
+        group_state(chat.id, "chat_game", "", True)
+        await _award_chat_game_coins(chat, actor, 30)
+        suffix = " +30 coins" if chat.type in ("group", "supergroup") else ""
+        await msg.reply_text(f"🎉 Correct. {html.escape(actor.first_name or 'Player')} won{suffix}. Answer: <b>{html.escape(game['word'])}</b>", parse_mode="HTML")
         raise ApplicationHandlerStop
     if kind == "guess":
         if not re.fullmatch(r"\d{1,3}", text_value):
@@ -3621,9 +3622,9 @@ async def group_tools(update,ctx):
         return await msg.reply_text(
             "<b>SAM — AVAILABLE GROUP COMMANDS</b>\n\n"
             "<b>Moderation:</b> /kick · /ban · /unban · /mute · /unmute · /warn · /warnings · /resetwarns · /promote · /demote\n"
-            "<b>Message and group tools:</b> /pin · /unpin · /purge · /d · /rules · /setrules · /filters · /delfilters · /filterlist · /addblacklist · /removeblock · /blocklist · /approve · /unapprove · /setwelcome · /delsetwelcome · /save · /get · /notes\n"
+            "<b>Message and group tools:</b> /pin · /unpin · /purge · /d · /rules · /setrules · /setwelcome · /delsetwelcome · /lock links · /unlock links · /filters · /delfilters · /filterlist · /addblacklist · /removeblock · /blocklist · /approve · /unapprove · /save · /get · /notes\n"
             "<b>Community:</b> /afk · /back · /groupinfo · /myid\n"
-            "<b>Games and fun:</b> /truth · /dare · /game · /join · /endgame · /couples · /g · /puzzle · /tictactoe\n"
+            "<b>Games and fun:</b> /scramble · /guess · /wordchain · /stopgame · /truth · /dare · /game · /join · /endgame · /couples · /g · /puzzle · /tictactoe\n"
             "<b>Translation:</b> Reply to a message with /tr for Hinglish, or add a language such as /tr jp or /tr hindi.\n"
             "<b>Information:</b> /info · /developer · /ping · /admin · /admins · /report\n\n"
             "Some actions require administrator permissions and the bot's required group permissions.",
