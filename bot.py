@@ -3658,7 +3658,8 @@ async def group_text_tools(update,ctx):
     if afk_lines:
         await msg.reply_text("\n".join(afk_lines),parse_mode=ParseMode.HTML)
     text=msg.text.lower()
-    if group_state(chat.id,"lock_links") == "1" and re.search(r"(https?://|www\\.|t\\.me/|telegram\\.me/)", text, re.I):
+    has_link = bool(re.search(r"(https?://|www\\.|t\\.me/|telegram\\.me/)", text, re.I)) or any(getattr(entity, "type", "") in {"url", "text_link"} for entity in (msg.entities or []))
+    if group_state(chat.id,"lock_links") == "1" and has_link:
         try:
             member = await ctx.bot.get_chat_member(chat.id, actor.id)
             if not is_admin_status(member.status):
