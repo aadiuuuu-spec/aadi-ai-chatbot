@@ -479,6 +479,32 @@ def test_sticker_studio_commands_skip_generic_invoker_prefix():
         assert sticker_handlers[command].callback._sam_skip_command_mention is True
 
 
+def test_own_success_uses_inline_open_pack_button_without_raw_url():
+    created = {
+        "created": True, "count": 1,
+        "url": "https://t.me/addstickers/Sam_123_by_samxchatbot",
+    }
+    text = sticker_studio._pack_success_text(created)
+    keyboard = sticker_studio._pack_open_keyboard(created)
+
+    assert "New Static pack #1 created" in text
+    assert "2-3 mins" in text
+    assert "https://t.me/" not in text
+    assert keyboard.inline_keyboard[0][0].text == "📦 Open Sticker Pack"
+    assert keyboard.inline_keyboard[0][0].url == created["url"]
+
+
+def test_own_duplicate_response_keyboard_has_pack_url_and_no_text_link():
+    saved = {
+        "duplicate": True, "count": 3,
+        "url": "https://t.me/addstickers/Sam_123_by_samxchatbot",
+    }
+    keyboard = sticker_studio._pack_open_keyboard(saved)
+
+    assert keyboard.inline_keyboard[0][0].url == saved["url"]
+    assert keyboard.inline_keyboard[0][0].text == "📦 Open Sticker Pack"
+
+
 def test_own_does_not_add_a_sticker_that_is_already_in_the_personal_pack():
     existing = SimpleNamespace(file_unique_id="same-sticker")
     sticker = SimpleNamespace(
