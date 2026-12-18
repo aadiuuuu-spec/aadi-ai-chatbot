@@ -660,3 +660,128 @@ def test_link_lock_detects_telegram_hidden_text_links(monkeypatch):
     update = SimpleNamespace(effective_message=message, effective_chat=chat, effective_user=actor)
     asyncio.run(bot.group_text_tools(update, SimpleNamespace(bot=FakeBot())))
     assert message.deleted is True
+
+
+
+def test_scramble_game_persists_round_and_awards_first_correct_answer(monkeypatch):
+    state = {}
+    awards = []
+    monkeypatch.setattr(bot, "group_state", lambda chat_id, key, value=None, write=False: state.setdefault(key, value) if write else state.get(key))
+    monkeypatch.setattr(bot.random, "choice", lambda values: "planet")
+    monkeypatch.setattr(bot.random, "shuffle", lambda letters: letters.reverse())
+    async def award(chat, actor, amount):
+        awards.append((chat.id, actor.id, amount))
+    monkeypatch.setattr(bot, "_award_chat_game_coins", award)
+    chat = SimpleNamespace(id=-100123, type="supergroup")
+    actor = SimpleNamespace(id=101, first_name="Winner")
+    start = FakeMessage("/scramble")
+    update = SimpleNamespace(effective_message=start, effective_chat=chat, effective_user=actor)
+    asyncio.run(bot.chat_game_command(update, SimpleNamespace(args=[])))
+    assert '"type": "scramble"' in state["chat_game"]
+    assert "PLANET" not in start.sent[0][0]
+
+    answer = FakeMessage("planet")
+    answer_update = SimpleNamespace(effective_message=answer, effective_chat=chat, effective_user=actor)
+    try:
+        asyncio.run(bot.chat_game_text(answer_update, SimpleNamespace()))
+    except bot.ApplicationHandlerStop:
+        pass
+    else:
+        raise AssertionError("A correct answer must stop later text handlers")
+    assert state["chat_game"] == ""
+    assert awards == [(-100123, 101, 30)]
+    assert "30 coins" in answer.sent[0][0]
+
+
+def test_wrong_scramble_guess_does_not_end_round_or_block_other_messages(monkeypatch):
+    state = {"chat_game": '{"type":"scramble","word":"planet","scrambled":"tenalp"}'}
+    monkeypatch.setattr(bot, "group_state", lambda chat_id, key, value=None, write=False: state.get(key))
+    msg = FakeMessage("hello")
+    update = SimpleNamespace(effective_message=msg, effective_chat=SimpleNamespace(id=-100123, type="supergroup"), effective_user=SimpleNamespace(id=1, first_name="A"))
+    assert asyncio.run(bot.chat_game_text(update, SimpleNamespace())) is None
+    assert state["chat_game"].startswith('{"type":"scramble"')
+    assert not msg.sent
+
+
+def test_guess_game_gives_higher_lower_and_awards_exact_answer(monkeypatch):
+    state = {}
+    awards = []
+    monkeypatch.setattr(bot, "group_state", lambda chat_id, key, value=None, write=False: state.setdefault(key, value) if write else state.get(key))
+    monkeypatch.setattr(bot.random, "randint", lambda low, high: 42)
+    async def award(chat, actor, amount):
+        awards.append(amount)
+    monkeypatch.setattr(bot, "_award_chat_game_coins", award)
+    chat = SimpleNamespace(id=-100123, type="supergroup")
+    actor = SimpleNamespace(id=5, first_name="Player")
+    start = FakeMessage("/guess")
+    asyncio.run(bot.chat_game_command(SimpleNamespace(effective_message=start, effective_chat=chat, effective_user=actor), SimpleNamespace(args=[])))
+    low = FakeMessage("30")
+    try:
+        asyncio.run(bot.chat_game_text(SimpleNamespace(effective_message=low, effective_chat=chat, effective_user=actor), SimpleNamespace()))
+    except bot.ApplicationHandlerStop:
+        pass
+    assert "Higher" in low.sent[0][0]
+    win = FakeMessage("42")
+    try:
+        asyncio.run(bot.chat_game_text(SimpleNamespace(effective_message=win, effective_chat=chat, effective_user=actor), SimpleNamespace()))
+    except bot.ApplicationHandlerStop:
+        pass
+    assert state["chat_game"] == ""
+    assert awards == [30]
+    assert "won +30 coins" in win.sent[0][0]
+
+
+def test_wordchain_rejects_same_player_and_accepts_next_player(monkeypatch):
+    state = {"chat_game": '{"type":"wordchain","last_word":"apple","last_user":1,"used":["apple"]}'}
+    awards = []
+    monkeypatch.setattr(bot, "group_state", lambda chat_id, key, value=None, write=False: state.__setitem__(key, value) if write else state.get(key))
+    async def award(chat, actor, amount):
+        awards.append((actor.id, amount))
+    monkeypatch.setattr(bot, "_award_chat_game_coins", award)
+    chat = SimpleNamespace(id=-100123, type="supergroup")
+    same = FakeMessage("eagle")
+    same_update = SimpleNamespace(effective_message=same, effective_chat=chat, effective_user=SimpleNamespace(id=1, first_name="One"))
+    try:
+        asyncio.run(bot.chat_game_text(same_update, SimpleNamespace()))
+    except bot.ApplicationHandlerStop:
+        pass
+    assert "Ek turn" in same.sent[0][0]
+    assert not awards
+
+    next_msg = FakeMessage("eagle")
+    next_update = SimpleNamespace(effective_message=next_msg, effective_chat=chat, effective_user=SimpleNamespace(id=2, first_name="Two"))
+    try:
+        asyncio.run(bot.chat_game_text(next_update, SimpleNamespace()))
+    except bot.ApplicationHandlerStop:
+        pass
+    assert '"last_word": "eagle"' in state["chat_game"]
+    assert awards == [(2, 5)]
+
+
+def test_setrules_without_text_clears_rules_and_link_lock_toggles(monkeypatch):
+    state = {"rules": "Old rules"}
+    async def admin_ok(*args, **kwargs):
+        return True
+    monkeypatch.setattr(bot, "group_admin", admin_ok)
+    monkeypatch.setattr(bot, "group_state", lambda chat_id, key, value=None, write=False: state.__setitem__(key, value) if write else state.get(key))
+    chat = SimpleNamespace(id=-100123, type="supergroup")
+    actor = SimpleNamespace(id=1, first_name="Admin")
+    clear_msg = FakeMessage("/setrules")
+    asyncio.run(bot.group_tools(SimpleNamespace(effective_message=clear_msg, effective_chat=chat, effective_user=actor), SimpleNamespace(args=[])))
+    assert state["rules"] == ""
+
+    lock_msg = FakeMessage("/lock links")
+    asyncio.run(bot.group_tools(SimpleNamespace(effective_message=lock_msg, effective_chat=chat, effective_user=actor), SimpleNamespace(args=["links"])))
+    assert state["lock_links"] == "1"
+    unlock_msg = FakeMessage("/unlock links")
+    asyncio.run(bot.group_tools(SimpleNamespace(effective_message=unlock_msg, effective_chat=chat, effective_user=actor), SimpleNamespace(args=["links"])))
+    assert state["lock_links"] == "0"
+
+
+def test_help_and_group_commands_include_new_chat_features(monkeypatch):
+    monkeypatch.setattr(bot, "touch", lambda _user: None)
+    msg = FakeMessage("/help")
+    update = SimpleNamespace(effective_message=msg, effective_user=SimpleNamespace(id=1, first_name="Member"))
+    asyncio.run(bot.help_cmd(update, SimpleNamespace()))
+    guide = msg.sent[0][0]
+    assert all(command in guide for command in ("/scramble", "/guess", "/wordchain", "/stopgame", "/lock links", "/unlock links"))
