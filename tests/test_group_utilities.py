@@ -560,7 +560,7 @@ def test_chat_game_one_active_game_per_chat_and_private_no_coin_award(monkeypatc
     second_update = SimpleNamespace(effective_message=second, effective_chat=private, effective_user=actor)
     asyncio.run(bot.chat_game_command(second_update, SimpleNamespace(args=[])))
     assert json.loads(state["chat_game"])["type"] == "guess"
-    assert "one game" in second.sent[0][0].lower()
+    assert "ek hi game" in second.sent[0][0].lower()
 
 
 def test_wordchain_rejects_same_player_twice_and_accepts_valid_chain(monkeypatch):
