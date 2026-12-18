@@ -2232,13 +2232,14 @@ def build_decorative_name_variants(target_name, round_index=0):
     variants = []
     round_index = int(round_index) % 4
     for style_index in range(4):
-        style = (style_index + round_index) % 4
-        lower_map = dict(zip(lower_styles[0], lower_styles[style]))
-        upper_map = dict(zip(upper_styles[0], upper_styles[style]))
-        rendered = "".join(
-            (upper_map if char.isupper() else lower_map).get(char, char)
-            for char in str(target_name)
-        )
+        rendered_chars = []
+        for char_index, char in enumerate(str(target_name)):
+            style = (style_index + char_index + round_index) % 4
+            lower_map = dict(zip(lower_styles[0], lower_styles[style]))
+            upper_map = dict(zip(upper_styles[0], upper_styles[style]))
+            mapping = upper_map if char.isupper() else lower_map
+            rendered_chars.append(mapping.get(char, char))
+        rendered = "".join(rendered_chars)
         if not rendered:
             continue
         decoration_index = (style_index + round_index) % 4
