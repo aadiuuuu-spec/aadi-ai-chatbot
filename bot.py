@@ -1004,7 +1004,7 @@ MENU_PAGES = {
         "/purge — Reply to the earliest message to remove a recent range (up to 100).\n"
         "/rules · /setrules text — View or update group rules; use /setrules with no text to clear.\n"
         "/lock links · /unlock links — Delete member links while allowing admin links.\n"
-        "/setwelcome text · /delsetwelcome — Configure or clear the custom welcome text.\n\n"
+        "/setwelcome text · /delsetwelcome — Configure or clear the custom welcome text; {name} inserts the member name.\n\n"
         "<b>Filters & join requests</b>\n"
         "/filters word response · /delfilters word · /filterlist — Manage keyword replies.\n"
         "/addblacklist phrase · /removeblock phrase · /blocklist — Manage blocked phrases.\n"
@@ -1128,7 +1128,7 @@ async def help_cmd(update, ctx):
         "/groupinfo — Group details. /admin or /admins — List admins. /report — Reply to a member to privately report them to admins. /afk [reason] — Mark yourself away. /back — Clear AFK status. /save name text — Admins save a group note. /get name — Read it. /notes — List notes.\n"
         "/kick, /ban, /unban, /mute, /unmute — Moderate members. /warn, /warnings, /resetwarns — Manage warnings.\n"
         "/promote, /demote — Change admin status. /pin, /unpin, /purge — Manage messages.\n"
-        "/rules, /setrules text — Group rules; bare /setrules clears them. /setwelcome text, /delsetwelcome — Welcome text. /lock links, /unlock links — Link filter.\n"
+        "/rules, /setrules text — Group rules; bare /setrules clears them. /setwelcome text, /delsetwelcome — Welcome text; {name} inserts the member name. /lock links, /unlock links — Link filter.\n"
         "/filters word reply, /delfilters word, /filterlist — Keyword replies.\n"
         "/addblacklist phrase, /removeblock phrase, /blocklist — Blocked phrases. /approve or /unapprove ID — Join requests.\n\n"
         "<b>🎨 Stickers & media</b>\n"
@@ -2589,6 +2589,7 @@ async def member_left(update, ctx):
         except Exception:
             log.exception("Could not cache newly joined group member")
     custom_welcome=group_state(chat.id,"welcome") if joined else None
+    welcome_text=(custom_welcome or "Glad to have you here!").replace("{name}", member.full_name or member.first_name or "there") if joined else "Thanks for being part of the group!"
     avatar_bytes=None
     try:
         photos=await ctx.bot.get_user_profile_photos(member.id,limit=1)
@@ -2609,7 +2610,7 @@ async def member_left(update, ctx):
             f"Username: {html.escape('@'+member.username if member.username else 'Not set')}\n"
             f"User ID: <code>{member.id}</code>\n"
             f"Group: {html.escape(chat.title or 'Group')}\n"
-            f"{html.escape((custom_welcome or 'Glad to have you here!') if joined else 'Thanks for being part of the group!')}"
+            f"{html.escape(welcome_text)}"
         )
         await ctx.bot.send_photo(chat_id=chat.id,photo=output,caption=welcome_caption,parse_mode="HTML")
     except Exception as exc:
