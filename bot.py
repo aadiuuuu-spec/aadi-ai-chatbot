@@ -2213,38 +2213,48 @@ def save_chat_turns(chat_id,user_id,user_text,assistant_text):
         )
 
 def build_decorative_name_variants(target_name, round_index=0):
-    """Build four copy-ready variants while preserving every input character."""
-    lower_styles = [
-        "abcdefghijklmnopqrstuvwxyz",
-        "𝒂𝒃𝒄𝒅𝒆𝒇𝒈𝒉𝒊𝒋𝒌𝒍𝒎𝒏𝓸𝒑𝒒𝒓𝒔𝒕𝒖𝒗𝒘𝒙𝒚𝒛",
-        "𝐚𝐛𝐜𝐝𝐞𝐟𝐠𝐡𝐢𝐣𝐤𝐥𝐦𝐧𝐨𝐩𝐪𝐫𝐬𝐭𝐮𝐯𝐰𝐱𝐲𝐳",
-        "𝓪𝓫𝓬𝓭𝓮𝓯𝓰𝓱𝓲𝓳𝓴𝓵𝓶𝓷𝓸𝓹𝓺𝓻𝓼𝓽𝓾𝓿𝔀𝔁𝔂𝔃",
+    """Render names in the mixed small-cap / Greek-lookalike reference style."""
+    glyphs = {
+        "a": ("ɑ", "ᥲ", "ʌ", "α"), "b": ("ь", "ᖯ", "ƅ", "β"),
+        "c": ("ᴄ", "ϲ", "с", "ᴄ"), "d": ("ժ", "ძ", "ԁ", "ᴅ"),
+        "e": ("ᴇ", "ɛ", "е", "є"), "f": ("ғ", "ƒ", "ғ", "f"),
+        "g": ("ɢ", "ց", "ɡ", "ɢ"), "h": ("һ", "ӈ", "հ", "ʜ"),
+        "i": ("ɪ", "ι", "і", "ɩ"), "j": ("ᴊ", "ј", "ʝ", "ᴊ"),
+        "k": ("ᴋ", "κ", "к", "ҡ"), "l": ("ʟ", "ӏ", "ι", "ʟ"),
+        "m": ("ო", "ṃ", "м", "ᴍ"), "n": ("ɴ", "п", "ո", "ռ"),
+        "o": ("ᴏ", "օ", "ο", "о"), "p": ("ᴘ", "р", "ρ", "ք"),
+        "q": ("ҩ", "զ", "q", "գ"), "r": ("ʀ", "г", "ᴦ", "ṛ"),
+        "s": ("ꜱ", "ѕ", "ʂ", "ꜱ"), "t": ("ᴛ", "т", "τ", "ƭ"),
+        "u": ("ᴜ", "υ", "ц", "ʋ"), "v": ("ᴠ", "ν", "ѵ", "ʋ"),
+        "w": ("ᴡ", "ш", "ω", "ѡ"), "x": ("х", "×", "χ", "ẋ"),
+        "y": ("ʏ", "у", "γ", "ʎ"), "z": ("ᴢ", "ᴣ", "ζ", "ʐ"),
+    }
+    prefixes = [
+        "⎯꯭̽🍁⃪꯭ ⁠⁠⁠", "⎯꯭̽ ⁠⁠⁠", "⎯꯭̽͢🍁 ⁠⁠⁠", "⎯⃪꯭̽ ⁠⁠⁠",
     ]
-    upper_styles = [
-        "ABCDEFGHIJKLMNOPQRSTUVWXYZ",
-        "𝑨𝑩𝑪𝑫𝑬𝑭𝑮𝑯𝑰𝑱𝑲𝑳𝑴𝑵𝑶𝑷𝑸𝑹𝑺𝑻𝑼𝑽𝑾𝑿𝒀𝒁",
-        "𝐀𝐁𝐂𝐃𝐄𝐅𝐆𝐇𝐈𝐉𝐊𝐋𝐌𝐍𝐎𝐏𝐐𝐑𝐒𝐓𝐔𝐕𝐖𝐗𝐘𝐙",
-        "𝓐𝓑𝓒𝓓𝓔𝓕𝓖𝓗𝓘𝓙𝓚𝓛𝓜𝓝𝓞𝓟𝓠𝓡𝓢𝓣𝓤𝓥𝓦𝓧𝓨𝓩",
+    suffixes = ["ᥫ᭡≛", "ᥫ᭡≛", "̈ᥫ᭡≛", "፝֟ᥫ᭡≛"]
+    mark_sets = [
+        {1: "꯭", 3: "͞", 6: "꯭", 8: "̈"},
+        {0: "꯭", 2: "͞", 5: "꯭", 7: "̈"},
+        {1: "͞", 4: "꯭", 7: "̈"},
+        {0: "꯭", 3: "̈", 6: "͞"},
     ]
-    prefixes = ["⎯꯭̽", "⎯⁠⁠⁠", "⎯꯭̽", "⎯⁠⁠⁠"]
-    suffixes = ["፝֟🍁ᚚᚖᚗ", "⃖̈🍁ᚚᚖᚗ", "፝֟ᚖᚗ", "⃪🍁ᚚᚖᚗ"]
-    overlays = ["⃪", "͢", "̤", "͙"]
     variants = []
     round_index = int(round_index) % 4
-    for style_index in range(4):
-        rendered_chars = []
-        for char_index, char in enumerate(str(target_name)):
-            style = (style_index + char_index + round_index) % 4
-            lower_map = dict(zip(lower_styles[0], lower_styles[style]))
-            upper_map = dict(zip(upper_styles[0], upper_styles[style]))
-            mapping = upper_map if char.isupper() else lower_map
-            rendered_chars.append(mapping.get(char, char))
-        rendered = "".join(rendered_chars)
-        if not rendered:
-            continue
-        decoration_index = (style_index + round_index) % 4
-        decorated = rendered[0] + overlays[decoration_index] + "͢" + rendered[1:]
-        variants.append(prefixes[decoration_index] + decorated + suffixes[decoration_index])
+    for variant_index in range(4):
+        marks = mark_sets[(variant_index + round_index) % 4]
+        rendered = []
+        for index, char in enumerate(str(target_name).strip()):
+            if char.isalpha() and char.lower() in glyphs:
+                choices = glyphs[char.lower()]
+                rendered.append(choices[(variant_index + index + round_index) % len(choices)])
+                if index in marks:
+                    rendered.append(marks[index])
+            else:
+                rendered.append(char)
+        name = "".join(rendered).strip()
+        if name:
+            variants.append(prefixes[(variant_index + round_index) % 4] + name + suffixes[(variant_index + round_index) % 4])
     return variants
 
 
