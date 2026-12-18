@@ -2627,7 +2627,7 @@ async def member_left(update, ctx):
                 f"<b>{html.escape(member.full_name or 'Unknown member')}</b>\\n"
                 f"{html.escape('@' + member.username if member.username else 'Telegram member')}\\n"
                 f"Group: {html.escape(chat.title or 'Group')}\\n"
-                f"{html.escape((custom_welcome or 'Glad to have you here!') if joined else 'Thanks for being part of the group!')}"
+                f"{html.escape(welcome_text)}"
             )
             await ctx.bot.send_message(chat_id=chat.id, text=fallback_text, parse_mode="HTML")
         except Exception:
