@@ -11,8 +11,9 @@ import shutil
 from types import SimpleNamespace
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 from telegram import (
-    InputSticker, BotCommand, BotCommandScopeDefault,
-    BotCommandScopeAllPrivateChats, BotCommandScopeAllGroupChats,
+    InputSticker, InlineKeyboardButton, InlineKeyboardMarkup, BotCommand,
+    BotCommandScopeDefault, BotCommandScopeAllPrivateChats,
+    BotCommandScopeAllGroupChats,
 )
 from telegram.ext import CommandHandler
 from telegram.error import BadRequest, NetworkError, RetryAfter, TimedOut
@@ -1094,18 +1095,26 @@ def _legacy_pack_name(user_id, bot_username):
 
 
 def _pack_success_text(saved):
-    """Report whether a pack was created or an existing pack was updated."""
+    """Return clean success copy; the pack URL belongs on an inline button."""
     if saved.get("created"):
         return (
-            "✨ New Static pack #1 created & sticker saved!\n"
-            "⚡️ It can take 2-3 mins to reflect.\n"
-            f"{saved['url']}"
+            "✨ New Static pack #1 created & sticker saved!\\n"
+            "⚡️ It can take 2-3 mins to reflect."
         )
     return (
-        "✨ Sticker saved to your Static pack!\n"
-        f"📦 {saved['count']} stickers in your pack.\n"
-        f"{saved['url']}"
+        "✨ Sticker saved to your Static pack!\\n"
+        f"📦 {saved['count']} stickers in your pack."
     )
+
+
+def _pack_open_keyboard(saved):
+    """One-tap button that opens the user's Telegram sticker pack."""
+    url = saved.get("url")
+    if not url:
+        return None
+    return InlineKeyboardMarkup([
+        [InlineKeyboardButton("📦 Open Sticker Pack", url=url)]
+    ])
 
 
 def _is_missing_sticker_set_error(error):
@@ -1205,12 +1214,15 @@ async def kang_command(update, context):
         )
     elif saved and saved.get("duplicate"):
         await msg.reply_text(
-            "That sticker is already in your personal pack.\n"
-            f"📦 {saved['count']} stickers\n{saved['url']}",
-            disable_web_page_preview=True,
+            "That sticker is already in your personal pack.\\n"
+            f"📦 {saved['count']} stickers in your pack.",
+            reply_markup=_pack_open_keyboard(saved),
         )
     elif saved:
-        await msg.reply_text(_pack_success_text(saved), disable_web_page_preview=True)
+        await msg.reply_text(
+            _pack_success_text(saved),
+            reply_markup=_pack_open_keyboard(saved),
+        )
     else:
         await msg.reply_text(
             "The sticker could not be saved. Check that you started Sam in a private chat, "
