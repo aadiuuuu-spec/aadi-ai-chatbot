@@ -513,3 +513,98 @@ def test_couples_card_renders_missing_photos_and_decorative_names():
     card = bot.build_couple_card(fancy_one, fancy_two, None, None, 89, "A surprising pair")
     assert card.size == (1280, 960)
     assert card.mode == "RGB"
+
+
+def test_chat_game_scramble_awards_30_coins_only_after_correct_answer(monkeypatch):
+    import json
+    state = {}
+    monkeypatch.setattr(bot, "group_state", lambda chat_id, key, value=None, write=False: state.update({key: value}) if write else state.get(key))
+    monkeypatch.setattr(bot.random, "choice", lambda values: "planet")
+    monkeypatch.setattr(bot.random, "shuffle", lambda letters: letters.reverse())
+    monkeypatch.setattr(bot, "touch", lambda actor: None)
+    db = FakeConnection()
+    monkeypatch.setattr(bot, "conn", lambda: db)
+    actor = SimpleNamespace(id=101, first_name="Player")
+    chat = SimpleNamespace(id=-100123, type="supergroup")
+    start = FakeMessage("/scramble")
+    update = SimpleNamespace(effective_message=start, effective_chat=chat, effective_user=actor)
+    asyncio.run(bot.chat_game_command(update, SimpleNamespace(args=[])))
+    assert json.loads(state["chat_game"])["type"] == "scramble"
+
+    answer = FakeMessage("planet")
+    answer_update = SimpleNamespace(effective_message=answer, effective_chat=chat, effective_user=actor)
+    import pytest
+    with pytest.raises(bot.ApplicationHandlerStop):
+        asyncio.run(bot.chat_game_text(answer_update, SimpleNamespace()))
+    assert state["chat_game"] == ""
+    assert any("UPDATE users SET coins=coins+?" in sql and params == (30, 101) for sql, params in db.calls)
+
+
+def test_chat_game_one_active_game_per_chat_and_private_no_coin_award(monkeypatch):
+    import json
+    state = {}
+    monkeypatch.setattr(bot, "group_state", lambda chat_id, key, value=None, write=False: state.update({key: value}) if write else state.get(key))
+    monkeypatch.setattr(bot.random, "randint", lambda low, high: 42)
+    private = SimpleNamespace(id=101, type="private")
+    actor = SimpleNamespace(id=101, first_name="Player")
+    first = FakeMessage("/guess")
+    update = SimpleNamespace(effective_message=first, effective_chat=private, effective_user=actor)
+    asyncio.run(bot.chat_game_command(update, SimpleNamespace(args=[])))
+    assert json.loads(state["chat_game"]) == {"type": "guess", "secret": 42}
+
+    second = FakeMessage("/wordchain")
+    second_update = SimpleNamespace(effective_message=second, effective_chat=private, effective_user=actor)
+    asyncio.run(bot.chat_game_command(second_update, SimpleNamespace(args=[])))
+    assert json.loads(state["chat_game"])["type"] == "guess"
+    assert "one game" in second.sent[0][0].lower()
+
+
+def test_wordchain_rejects_same_player_twice_and_accepts_valid_chain(monkeypatch):
+    import json
+    state = {"chat_game": json.dumps({"type": "wordchain", "last_word": "tiger", "last_user": 101, "used": ["tiger"]})}
+    monkeypatch.setattr(bot, "group_state", lambda chat_id, key, value=None, write=False: state.update({key: value}) if write else state.get(key))
+    monkeypatch.setattr(bot, "touch", lambda actor: None)
+    db = FakeConnection()
+    monkeypatch.setattr(bot, "conn", lambda: db)
+    chat = SimpleNamespace(id=-100123, type="supergroup")
+
+    same = FakeMessage("river")
+    same_update = SimpleNamespace(effective_message=same, effective_chat=chat, effective_user=SimpleNamespace(id=101, first_name="A"))
+    import pytest
+    with pytest.raises(bot.ApplicationHandlerStop):
+        asyncio.run(bot.chat_game_text(same_update, SimpleNamespace()))
+    assert json.loads(state["chat_game"])["last_word"] == "tiger"
+
+    other = FakeMessage("river")
+    other_update = SimpleNamespace(effective_message=other, effective_chat=chat, effective_user=SimpleNamespace(id=202, first_name="B"))
+    with pytest.raises(bot.ApplicationHandlerStop):
+        asyncio.run(bot.chat_game_text(other_update, SimpleNamespace()))
+    assert json.loads(state["chat_game"])["last_word"] == "river"
+    assert any(params == (5, 202) for sql, params in db.calls if "UPDATE users SET coins=coins+?" in sql)
+
+
+def test_setrules_without_text_clears_saved_rules_and_lock_links_is_admin_only(monkeypatch):
+    state = {"rules": "Old rules"}
+    calls = []
+    def fake_state(chat_id, key, value=None, write=False):
+        if write:
+            state[key] = value
+        return state.get(key)
+    async def admin_ok(update, ctx, require_bot_admin=False):
+        calls.append(require_bot_admin)
+        return True
+    monkeypatch.setattr(bot, "group_state", fake_state)
+    monkeypatch.setattr(bot, "group_admin", admin_ok)
+    chat = SimpleNamespace(id=-100123, type="supergroup")
+    actor = SimpleNamespace(id=1, first_name="Admin")
+
+    clear = FakeMessage("/setrules")
+    update = SimpleNamespace(effective_message=clear, effective_chat=chat, effective_user=actor)
+    asyncio.run(bot.group_tools(update, SimpleNamespace(args=[], bot=SimpleNamespace(id=999))))
+    assert state["rules"] == ""
+
+    lock = FakeMessage("/lock links")
+    update = SimpleNamespace(effective_message=lock, effective_chat=chat, effective_user=actor)
+    asyncio.run(bot.group_tools(update, SimpleNamespace(args=["links"], bot=SimpleNamespace(id=999))))
+    assert state["lock_links"] == "1"
+    assert calls[-1] is True
