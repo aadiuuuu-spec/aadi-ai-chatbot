@@ -59,6 +59,14 @@ The webhook URL defaults to `https://aadi-ai-chatbot.vercel.app/api`. Set `WEBHO
 
 The first time a user saves to a personal pack, they must open Sam privately and send `/start`. Personal-pack operations currently support static stickers; animated and video stickers are not handled by this workflow.
 
+## Chat games and group settings
+
+- /scramble, /guess, and /wordchain start one active chat game per chat; /stopgame ends it and reveals the current answer.
+- Group winners receive 30 virtual coins for Scramble and Guess; each accepted Word Chain entry earns 5 coins. Private chats are practice-only and do not award coins.
+- Game state is stored in the shared database so active rounds survive Vercel instance restarts.
+- Group admins can use /setrules text and /setwelcome text; /setrules with no text clears the saved rules. Use {name} in a welcome template to insert the joining member's display name.
+- /lock links enables deletion of member-posted links while exempting admins; /unlock links disables the filter. Sam needs administrator permissions to delete messages.
+
 ## Tests
 
 Install test dependencies and run:
