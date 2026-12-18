@@ -3948,7 +3948,7 @@ def build_application():
     for name in unique_command_names(group_names):
         app.add_handler(CommandHandler(name, safe_group_tools))
     app.add_handler(MessageHandler(filters.ChatType.GROUPS & filters.TEXT & filters.Regex(re.compile(r"^\.d(?:@\w+)?$",re.I)),safe_delete_shortcut),group=-1)
-    app.add_handler(MessageHandler(filters.ChatType.GROUPS,remember_group_message),group=-2)\n    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND,chat_game_text),group=-1)
+    app.add_handler(MessageHandler(filters.ChatType.GROUPS,remember_group_message),group=-2)\n    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND,chat_game_text),group=2)
     # Member username caching is folded into remember_group_message's transaction.
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND,group_text_tools),group=1)
     for name in ACTIONS:
@@ -3963,7 +3963,7 @@ def build_application():
     app.add_handler(MessageHandler(filters.PHOTO & filters.CaptionRegex(r"^/waifu"),waifu))
     app.add_handler(MessageHandler(filters.Sticker.ALL,sticker_reply))
     app.add_handler(MessageHandler(filters.VOICE,voice_chat_reply))
-    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND,chat_reply))
+    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND,chat_reply),group=3)
     app.add_error_handler(sam_error_handler)
     return app
 
