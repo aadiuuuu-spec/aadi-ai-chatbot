@@ -10,6 +10,10 @@ class FakeMessage:
         self.reply_to_message = reply_to_message
         self.entities = []
         self.sent = []
+        self.deleted = False
+
+    async def delete(self):
+        self.deleted = True
 
     async def reply_text(self, text, **kwargs):
         self.sent.append((text, kwargs))
@@ -608,3 +612,28 @@ def test_setrules_without_text_clears_saved_rules_and_lock_links_is_admin_only(m
     asyncio.run(bot.group_tools(update, SimpleNamespace(args=["links"], bot=SimpleNamespace(id=999))))
     assert state["lock_links"] == "1"
     assert calls[-1] is True
+
+
+def test_link_lock_deletes_member_links_but_exempts_group_admins(monkeypatch):
+    state = {"lock_links": "1", "blacklist": "[]", "filters": "{}"}
+    monkeypatch.setattr(bot, "group_state", lambda chat_id, key, value=None, write=False: state.get(key))
+    monkeypatch.setattr(bot, "conn", lambda: FakeConnection())
+
+    class FakeBot:
+        id = 999
+        def __init__(self, status):
+            self.status = status
+        async def get_chat_member(self, chat_id, user_id):
+            return SimpleNamespace(status=self.status)
+
+    chat = SimpleNamespace(id=-100123, type="supergroup")
+    member = SimpleNamespace(id=101, first_name="Member", full_name="Member")
+    member_message = FakeMessage("Check https://example.com")
+    member_update = SimpleNamespace(effective_message=member_message, effective_chat=chat, effective_user=member)
+    asyncio.run(bot.group_text_tools(member_update, SimpleNamespace(bot=FakeBot("member"))))
+    assert member_message.deleted is True
+
+    admin_message = FakeMessage("Admin link https://example.com")
+    admin_update = SimpleNamespace(effective_message=admin_message, effective_chat=chat, effective_user=member)
+    asyncio.run(bot.group_text_tools(admin_update, SimpleNamespace(bot=FakeBot("administrator"))))
+    assert admin_message.deleted is False
