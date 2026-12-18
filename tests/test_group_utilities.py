@@ -10,6 +10,10 @@ class FakeMessage:
         self.reply_to_message = reply_to_message
         self.entities = []
         self.sent = []
+        self.deleted = False
+
+    async def delete(self):
+        self.deleted = True
 
     async def reply_text(self, text, **kwargs):
         self.sent.append((text, kwargs))
@@ -199,7 +203,7 @@ def test_telegram_command_menu_keeps_core_and_sticker_commands(monkeypatch):
         assert len(commands) <= 100
         assert {"start", "help", "myid", "groupinfo", "afk", "back",
                 "save", "get", "notes", "unban", "q", "sticker",
-                "own", "pack", "stickerhelp"} <= names
+                "own", "pack", "stickerhelp", "scramble", "guess", "wordchain", "stopgame", "lock", "unlock"} <= names
 
 
 class FakeNumberGameConnection:
@@ -513,3 +517,146 @@ def test_couples_card_renders_missing_photos_and_decorative_names():
     card = bot.build_couple_card(fancy_one, fancy_two, None, None, 89, "A surprising pair")
     assert card.size == (1280, 960)
     assert card.mode == "RGB"
+
+
+def test_chat_game_scramble_awards_30_coins_only_after_correct_answer(monkeypatch):
+    import json
+    state = {}
+    monkeypatch.setattr(bot, "group_state", lambda chat_id, key, value=None, write=False: state.update({key: value}) if write else state.get(key))
+    monkeypatch.setattr(bot.random, "choice", lambda values: "planet")
+    monkeypatch.setattr(bot.random, "shuffle", lambda letters: letters.reverse())
+    monkeypatch.setattr(bot, "touch", lambda actor: None)
+    db = FakeConnection()
+    monkeypatch.setattr(bot, "conn", lambda: db)
+    actor = SimpleNamespace(id=101, first_name="Player")
+    chat = SimpleNamespace(id=-100123, type="supergroup")
+    start = FakeMessage("/scramble")
+    update = SimpleNamespace(effective_message=start, effective_chat=chat, effective_user=actor)
+    asyncio.run(bot.chat_game_command(update, SimpleNamespace(args=[])))
+    assert json.loads(state["chat_game"])["type"] == "scramble"
+
+    answer = FakeMessage("planet")
+    answer_update = SimpleNamespace(effective_message=answer, effective_chat=chat, effective_user=actor)
+    import pytest
+    with pytest.raises(bot.ApplicationHandlerStop):
+        asyncio.run(bot.chat_game_text(answer_update, SimpleNamespace()))
+    assert state["chat_game"] == ""
+    assert any("UPDATE users SET coins=coins+?" in sql and params == (30, 101) for sql, params in db.calls)
+
+
+def test_chat_game_one_active_game_per_chat_and_private_no_coin_award(monkeypatch):
+    import json
+    state = {}
+    monkeypatch.setattr(bot, "group_state", lambda chat_id, key, value=None, write=False: state.update({key: value}) if write else state.get(key))
+    monkeypatch.setattr(bot.random, "randint", lambda low, high: 42)
+    private = SimpleNamespace(id=101, type="private")
+    actor = SimpleNamespace(id=101, first_name="Player")
+    first = FakeMessage("/guess")
+    update = SimpleNamespace(effective_message=first, effective_chat=private, effective_user=actor)
+    asyncio.run(bot.chat_game_command(update, SimpleNamespace(args=[])))
+    assert json.loads(state["chat_game"]) == {"type": "guess", "secret": 42}
+
+    second = FakeMessage("/wordchain")
+    second_update = SimpleNamespace(effective_message=second, effective_chat=private, effective_user=actor)
+    asyncio.run(bot.chat_game_command(second_update, SimpleNamespace(args=[])))
+    assert json.loads(state["chat_game"])["type"] == "guess"
+    assert "ek hi game" in second.sent[0][0].lower()
+
+
+def test_wordchain_rejects_same_player_twice_and_accepts_valid_chain(monkeypatch):
+    import json
+    state = {"chat_game": json.dumps({"type": "wordchain", "last_word": "tiger", "last_user": 101, "used": ["tiger"]})}
+    monkeypatch.setattr(bot, "group_state", lambda chat_id, key, value=None, write=False: state.update({key: value}) if write else state.get(key))
+    monkeypatch.setattr(bot, "touch", lambda actor: None)
+    db = FakeConnection()
+    monkeypatch.setattr(bot, "conn", lambda: db)
+    chat = SimpleNamespace(id=-100123, type="supergroup")
+
+    same = FakeMessage("river")
+    same_update = SimpleNamespace(effective_message=same, effective_chat=chat, effective_user=SimpleNamespace(id=101, first_name="A"))
+    import pytest
+    with pytest.raises(bot.ApplicationHandlerStop):
+        asyncio.run(bot.chat_game_text(same_update, SimpleNamespace()))
+    assert json.loads(state["chat_game"])["last_word"] == "tiger"
+
+    other = FakeMessage("river")
+    other_update = SimpleNamespace(effective_message=other, effective_chat=chat, effective_user=SimpleNamespace(id=202, first_name="B"))
+    with pytest.raises(bot.ApplicationHandlerStop):
+        asyncio.run(bot.chat_game_text(other_update, SimpleNamespace()))
+    assert json.loads(state["chat_game"])["last_word"] == "river"
+    assert any(params == (5, 202) for sql, params in db.calls if "UPDATE users SET coins=coins+?" in sql)
+
+
+def test_setrules_without_text_clears_saved_rules_and_lock_links_is_admin_only(monkeypatch):
+    state = {"rules": "Old rules"}
+    calls = []
+    def fake_state(chat_id, key, value=None, write=False):
+        if write:
+            state[key] = value
+        return state.get(key)
+    async def admin_ok(update, ctx, require_bot_admin=False):
+        calls.append(require_bot_admin)
+        return True
+    monkeypatch.setattr(bot, "group_state", fake_state)
+    monkeypatch.setattr(bot, "group_admin", admin_ok)
+    chat = SimpleNamespace(id=-100123, type="supergroup")
+    actor = SimpleNamespace(id=1, first_name="Admin")
+
+    clear = FakeMessage("/setrules")
+    update = SimpleNamespace(effective_message=clear, effective_chat=chat, effective_user=actor)
+    asyncio.run(bot.group_tools(update, SimpleNamespace(args=[], bot=SimpleNamespace(id=999))))
+    assert state["rules"] == ""
+
+    lock = FakeMessage("/lock links")
+    update = SimpleNamespace(effective_message=lock, effective_chat=chat, effective_user=actor)
+    class AdminBot:
+        id = 999
+        async def get_chat_member(self, chat_id, user_id):
+            return SimpleNamespace(can_delete_messages=True)
+    asyncio.run(bot.group_tools(update, SimpleNamespace(args=["links"], bot=AdminBot())))
+    assert state["lock_links"] == "1"
+    assert calls[-1] is True
+
+
+def test_link_lock_deletes_member_links_but_exempts_group_admins(monkeypatch):
+    state = {"lock_links": "1", "blacklist": "[]", "filters": "{}"}
+    monkeypatch.setattr(bot, "group_state", lambda chat_id, key, value=None, write=False: state.get(key))
+    monkeypatch.setattr(bot, "conn", lambda: FakeConnection())
+
+    class FakeBot:
+        id = 999
+        def __init__(self, status):
+            self.status = status
+        async def get_chat_member(self, chat_id, user_id):
+            return SimpleNamespace(status=self.status)
+
+    chat = SimpleNamespace(id=-100123, type="supergroup")
+    member = SimpleNamespace(id=101, first_name="Member", full_name="Member")
+    member_message = FakeMessage("Check https://example.com")
+    member_update = SimpleNamespace(effective_message=member_message, effective_chat=chat, effective_user=member)
+    asyncio.run(bot.group_text_tools(member_update, SimpleNamespace(bot=FakeBot("member"))))
+    assert member_message.deleted is True
+
+    admin_message = FakeMessage("Admin link https://example.com")
+    admin_update = SimpleNamespace(effective_message=admin_message, effective_chat=chat, effective_user=member)
+    asyncio.run(bot.group_text_tools(admin_update, SimpleNamespace(bot=FakeBot("administrator"))))
+    assert admin_message.deleted is False
+
+
+def test_link_lock_detects_telegram_hidden_text_links(monkeypatch):
+    state = {"lock_links": "1", "blacklist": "[]", "filters": "{}"}
+    monkeypatch.setattr(bot, "group_state", lambda chat_id, key, value=None, write=False: state.get(key))
+    monkeypatch.setattr(bot, "conn", lambda: FakeConnection())
+
+    class FakeBot:
+        id = 999
+        async def get_chat_member(self, chat_id, user_id):
+            return SimpleNamespace(status="member")
+
+    chat = SimpleNamespace(id=-100123, type="supergroup")
+    actor = SimpleNamespace(id=101, first_name="Member", full_name="Member")
+    message = FakeMessage("tap here")
+    message.entities = [SimpleNamespace(type="text_link", url="https://example.com")]
+    update = SimpleNamespace(effective_message=message, effective_chat=chat, effective_user=actor)
+    asyncio.run(bot.group_text_tools(update, SimpleNamespace(bot=FakeBot())))
+    assert message.deleted is True
