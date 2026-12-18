@@ -2250,11 +2250,11 @@ def build_decorative_name_variants(target_name, round_index=0):
     }
     prefixes = (
         "⎯꯭̽🍁⃪꯭ ⁠⁠⁠",
-        "⎯꯭̽𝐦⃪͢",
-        "⎯⁠⁠⁠",
         "⎯꯭̽",
+        "⎯⁠⁠⁠",
+        "⎯⃪꯭̽",
     )
-    suffixes = ("ᥫ᭡≛", "⃖̈🍁ᚚᚖᚗ", "፝֟🍁ᚚᚖᚗ", "ᚖᚗ")
+    suffixes = ("ᥫ᭡≛", "🍁ᚚᚖᚗ", "ᚖᚗ", "̈ᥫ᭡≛")
     # Sparse, deliberate marks; never attach a mark to spaces, digits or punctuation.
     mark_patterns = (("꯭", "͞", "꯭"), ("⃪", "⃖̈"), ("፝֟", "̈"), ("꯭", "̤", "͙"))
     name = str(target_name or "").strip()
