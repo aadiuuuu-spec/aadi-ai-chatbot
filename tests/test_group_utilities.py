@@ -666,7 +666,11 @@ def test_link_lock_detects_telegram_hidden_text_links(monkeypatch):
 def test_scramble_game_persists_round_and_awards_first_correct_answer(monkeypatch):
     state = {}
     awards = []
-    monkeypatch.setattr(bot, "group_state", lambda chat_id, key, value=None, write=False: state.setdefault(key, value) if write else state.get(key))
+    def fake_state(chat_id, key, value=None, write=False):
+        if write:
+            state[key] = value
+        return state.get(key)
+    monkeypatch.setattr(bot, "group_state", fake_state)
     monkeypatch.setattr(bot.random, "choice", lambda values: "planet")
     monkeypatch.setattr(bot.random, "shuffle", lambda letters: letters.reverse())
     async def award(chat, actor, amount):
@@ -706,7 +710,11 @@ def test_wrong_scramble_guess_does_not_end_round_or_block_other_messages(monkeyp
 def test_guess_game_gives_higher_lower_and_awards_exact_answer(monkeypatch):
     state = {}
     awards = []
-    monkeypatch.setattr(bot, "group_state", lambda chat_id, key, value=None, write=False: state.setdefault(key, value) if write else state.get(key))
+    def fake_state(chat_id, key, value=None, write=False):
+        if write:
+            state[key] = value
+        return state.get(key)
+    monkeypatch.setattr(bot, "group_state", fake_state)
     monkeypatch.setattr(bot.random, "randint", lambda low, high: 42)
     async def award(chat, actor, amount):
         awards.append(amount)
@@ -739,7 +747,7 @@ def test_wordchain_rejects_same_player_and_accepts_next_player(monkeypatch):
         awards.append((actor.id, amount))
     monkeypatch.setattr(bot, "_award_chat_game_coins", award)
     chat = SimpleNamespace(id=-100123, type="supergroup")
-    same = FakeMessage("eagle")
+    same = FakeMessage("enter")
     same_update = SimpleNamespace(effective_message=same, effective_chat=chat, effective_user=SimpleNamespace(id=1, first_name="One"))
     try:
         asyncio.run(bot.chat_game_text(same_update, SimpleNamespace()))
@@ -748,13 +756,13 @@ def test_wordchain_rejects_same_player_and_accepts_next_player(monkeypatch):
     assert "Ek turn" in same.sent[0][0]
     assert not awards
 
-    next_msg = FakeMessage("eagle")
+    next_msg = FakeMessage("enter")
     next_update = SimpleNamespace(effective_message=next_msg, effective_chat=chat, effective_user=SimpleNamespace(id=2, first_name="Two"))
     try:
         asyncio.run(bot.chat_game_text(next_update, SimpleNamespace()))
     except bot.ApplicationHandlerStop:
         pass
-    assert '"last_word": "eagle"' in state["chat_game"]
+    assert '"last_word": "enter"' in state["chat_game"]
     assert awards == [(2, 5)]
 
 
