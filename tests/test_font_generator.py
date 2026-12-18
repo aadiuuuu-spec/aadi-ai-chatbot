@@ -7,7 +7,7 @@ def test_decorative_name_generator_returns_four_distinct_variants():
         assert len(variants) == 4
         assert len(set(variants)) == 4
         assert all(variant.startswith(("⎯꯭̽", "⎯⁠⁠⁠")) for variant in variants)
-        assert all(name not in variant for _ in [0])
+        assert all(name not in variant for variant in variants)
 
 
 def test_generator_preserves_spaces_digits_and_punctuation():
