@@ -2212,6 +2212,75 @@ def save_chat_turns(chat_id,user_id,user_text,assistant_text):
             (chat_id,user_id,chat_id,user_id)
         )
 
+def build_decorative_name_variants(target_name, round_index=0):
+    """Build readable mixed-script name styles using stable, per-letter mappings."""
+    # Each row is a coherent visual family, not random substitutions. The glyphs
+    # are selected by character position so a changed input always changes output.
+    families = [
+        {
+            "a":"ɑ", "b":"ь", "c":"ᴄ", "d":"ժ", "e":"ᴇ", "f":"ғ", "g":"ɢ",
+            "h":"ӈ", "i":"ɪ", "j":"ᴊ", "k":"ᴋ", "l":"ʟ", "m":"ო", "n":"ո",
+            "o":"ᴏ", "p":"ᴘ", "q":"ҩ", "r":"ʀ", "s":"ꜱ", "t":"ᴛ", "u":"ᴜ",
+            "v":"ᴠ", "w":"ᴡ", "x":"х", "y":"ʏ", "z":"ᴢ",
+        },
+        {
+            "a":"ᥲ", "b":"ᖯ", "c":"ϲ", "d":"ԁ", "e":"ɛ", "f":"ƒ", "g":"ɡ",
+            "h":"һ", "i":"ι", "j":"ј", "k":"κ", "l":"ӏ", "m":"ṃ", "n":"п",
+            "o":"օ", "p":"р", "q":"զ", "r":"г", "s":"ѕ", "t":"т", "u":"υ",
+            "v":"ν", "w":"ω", "x":"χ", "y":"у", "z":"ζ",
+        },
+        {
+            "a":"𝒂", "b":"𝒃", "c":"𝒄", "d":"𝒅", "e":"𝒆", "f":"𝒇", "g":"𝒈",
+            "h":"𝒉", "i":"𝒊", "j":"𝒋", "k":"𝒌", "l":"𝒍", "m":"𝒎", "n":"𝒏",
+            "o":"𝒐", "p":"𝒑", "q":"𝒒", "r":"𝒓", "s":"𝒔", "t":"𝒕", "u":"𝒖",
+            "v":"𝒗", "w":"𝒘", "x":"𝒙", "y":"𝒚", "z":"𝒛",
+        },
+        {
+            "a":"𝖆", "b":"𝖇", "c":"𝖈", "d":"𝖉", "e":"𝖊", "f":"𝖋", "g":"𝖌",
+            "h":"𝖍", "i":"𝖎", "j":"𝖏", "k":"𝖐", "l":"𝖑", "m":"𝖒", "n":"𝖓",
+            "o":"𝖔", "p":"𝖕", "q":"𝖖", "r":"𝖗", "s":"𝖘", "t":"𝖙", "u":"𝖚",
+            "v":"𝖛", "w":"𝖜", "x":"𝖝", "y":"𝖞", "z":"𝖟",
+        },
+    ]
+    upper = {
+        "a":"𝐀", "b":"𝐁", "c":"𝐂", "d":"𝐃", "e":"𝐄", "f":"𝐅", "g":"𝐆",
+        "h":"𝐇", "i":"𝐈", "j":"𝐉", "k":"𝐊", "l":"𝐋", "m":"𝐌", "n":"𝐍",
+        "o":"𝐎", "p":"𝐏", "q":"𝐐", "r":"𝐑", "s":"𝐒", "t":"𝐓", "u":"𝐔",
+        "v":"𝐕", "w":"𝐖", "x":"𝐗", "y":"𝐘", "z":"𝐙",
+    }
+    prefixes = (
+        "⎯꯭̽🍁⃪꯭ ⁠⁠⁠",
+        "⎯꯭̽",
+        "⎯⁠⁠⁠",
+        "⎯⃪꯭̽",
+    )
+    suffixes = ("ᥫ᭡≛", "🍁ᚚᚖᚗ", "ᚖᚗ", "̈ᥫ᭡≛")
+    # Sparse, deliberate marks; never attach a mark to spaces, digits or punctuation.
+    mark_patterns = (("꯭", "͞", "꯭"), ("⃪", "⃖̈"), ("፝֟", "̈"), ("꯭", "̤", "͙"))
+    name = str(target_name or "").strip()
+    if not name:
+        return []
+    round_index = int(round_index) % 4
+    variants = []
+    for variant_index, family in enumerate(families):
+        style_index = (variant_index + round_index) % 4
+        rendered = []
+        letter_position = 0
+        for char in name:
+            if char.isalpha() and char.lower() in family:
+                glyph = upper[char.lower()] if char.isupper() else family[char.lower()]
+                rendered.append(glyph)
+                # Attach one light decorative mark every few letters, not on every glyph.
+                if letter_position % 3 == (style_index % 3):
+                    pattern = mark_patterns[style_index]
+                    rendered.append(pattern[(letter_position // 3) % len(pattern)])
+                letter_position += 1
+            else:
+                rendered.append(char)
+        variants.append(prefixes[style_index] + "".join(rendered) + suffixes[style_index])
+    return variants
+
+
 async def chat_reply(update,ctx):
     msg=update.message
     if not msg or not msg.text or msg.text.startswith("/"): return
@@ -2293,7 +2362,12 @@ async def chat_reply(update,ctx):
         r"(?i)\b(?:aur|or|more|different|alag|dusra|doosra|another|again|dobara|naya|new|better|stylish|ache|achhe)\b",
         msg.text
     ))
-    is_font_request = font_trigger or (refinement_trigger and bool(ctx.user_data.get("last_font_name")))
+    # A bare replacement name should work after the first font request.
+    bare_name_after_font = bool(
+        ctx.user_data.get("last_font_name")
+        and re.fullmatch(r"[A-Za-z][A-Za-z0-9 .'-]{0,39}", msg.text.strip())
+    )
+    is_font_request = font_trigger or (refinement_trigger and bool(ctx.user_data.get("last_font_name"))) or bare_name_after_font
     if is_font_request:
         target_name = None
         patterns = [
@@ -2309,6 +2383,8 @@ async def chat_reply(update,ctx):
                 if candidate.lower() not in {"do", "banao", "dikhao", "name", "font", "fount", "style", "stylish"}:
                     target_name = candidate
                     break
+        if not target_name and bare_name_after_font:
+            target_name = msg.text.strip()
         if not target_name:
             target_name = ctx.user_data.get("last_font_name")
         if not target_name:
@@ -2327,41 +2403,8 @@ async def chat_reply(update,ctx):
                     break
         if target_name:
             ctx.user_data["last_font_name"] = target_name
-            styles = {
-                "a": ["𝒂","𝐚","𝓪","𝖆"], "b": ["𝒃","𝐛","𝓫","𝖇"],
-                "c": ["𝒄","𝐜","𝓬","𝖈"], "d": ["𝒅","𝐝","𝓭","𝖉"],
-                "e": ["𝒆","𝐞","𝓮","𝖊"], "f": ["𝒇","𝐟","𝓯","𝖋"],
-                "g": ["𝒈","𝐠","𝓰","𝖌"], "h": ["𝒉","𝐡","𝓱","𝖍"],
-                "i": ["𝒊","𝐢","𝓲","𝖎"], "j": ["𝒋","𝐣","𝓳","𝖏"],
-                "k": ["𝒌","𝐤","𝓴","𝖐"], "l": ["𝒍","𝐥","𝓵","𝖑"],
-                "m": ["𝒎","𝐦","𝓶","𝖒"], "n": ["𝒏","𝐧","𝓷","𝖓"],
-                "o": ["𝒐","𝐨","𝓸","𝖔"], "p": ["𝒑","𝐩","𝓹","𝖕"],
-                "q": ["𝒒","𝐪","𝓺","𝖖"], "r": ["𝒓","𝐫","𝓻","𝖗"],
-                "s": ["𝒔","𝐬","𝓼","𝖘"], "t": ["𝒕","𝐭","𝓽","𝖙"],
-                "u": ["𝒖","𝐮","𝓾","𝖚"], "v": ["𝒗","𝐯","𝓿","𝖛"],
-                "w": ["𝒘","𝐰","𝔀","𝖜"], "x": ["𝒙","𝐱","𝔁","𝖝"],
-                "y": ["𝒚","𝐲","𝔂","𝖞"], "z": ["𝒛","𝐳","𝔃","𝖟"],
-            }
-            prefixes = ["⎯꯭̽͢", "⎯꯭̽", "⎯꯭̽͢", "⎯꯭̽"]
-            suffixes = ["፝֟🍁ᚚᚖᚗ", "⃖̈🍁ᚚᚖᚗ", "፝֟ᚖᚗ", "⃪🍁ᚚᚖᚗ"]
-            overlays = ["͢", "⃪", "̤", "͙"]
-            # Rotate letterform combinations on each request so refinements are genuinely different.
             round_index = int(ctx.user_data.get("last_font_round", 0)) % 4
-            variants = []
-            for style_index in range(4):
-                rendered_chars = []
-                for char_index, ch in enumerate(target_name):
-                    choices = styles.get(ch.lower())
-                    if choices:
-                        pick = (style_index + round_index + char_index * (round_index + 1)) % len(choices)
-                        rendered_chars.append(choices[pick])
-                    else:
-                        rendered_chars.append(ch)
-                rendered = "".join(rendered_chars)
-                decoration_index = (style_index + round_index) % 4
-                decorated = rendered[0] + overlays[decoration_index] + "͢" + rendered[1:] if rendered else ""
-                if decorated:
-                    variants.append(prefixes[decoration_index] + decorated + suffixes[decoration_index])
+            variants = build_decorative_name_variants(target_name, round_index)
             ctx.user_data["last_font_round"] = (round_index + 1) % 4
             local_answer = "\n".join(variants)
             save_chat_turns(update.effective_chat.id,update.effective_user.id,msg.text,local_answer)
