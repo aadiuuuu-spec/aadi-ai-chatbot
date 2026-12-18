@@ -2213,48 +2213,71 @@ def save_chat_turns(chat_id,user_id,user_text,assistant_text):
         )
 
 def build_decorative_name_variants(target_name, round_index=0):
-    """Render names in the mixed small-cap / Greek-lookalike reference style."""
-    glyphs = {
-        "a": ("ɑ", "ᥲ", "ʌ", "α"), "b": ("ь", "ᖯ", "ƅ", "β"),
-        "c": ("ᴄ", "ϲ", "с", "ᴄ"), "d": ("ժ", "ძ", "ԁ", "ᴅ"),
-        "e": ("ᴇ", "ɛ", "е", "є"), "f": ("ғ", "ƒ", "ғ", "f"),
-        "g": ("ɢ", "ց", "ɡ", "ɢ"), "h": ("һ", "ӈ", "հ", "ʜ"),
-        "i": ("ɪ", "ι", "і", "ɩ"), "j": ("ᴊ", "ј", "ʝ", "ᴊ"),
-        "k": ("ᴋ", "κ", "к", "ҡ"), "l": ("ʟ", "ӏ", "ι", "ʟ"),
-        "m": ("ო", "ṃ", "м", "ᴍ"), "n": ("ɴ", "п", "ո", "ռ"),
-        "o": ("ᴏ", "օ", "ο", "о"), "p": ("ᴘ", "р", "ρ", "ք"),
-        "q": ("ҩ", "զ", "q", "գ"), "r": ("ʀ", "г", "ᴦ", "ṛ"),
-        "s": ("ꜱ", "ѕ", "ʂ", "ꜱ"), "t": ("ᴛ", "т", "τ", "ƭ"),
-        "u": ("ᴜ", "υ", "ц", "ʋ"), "v": ("ᴠ", "ν", "ѵ", "ʋ"),
-        "w": ("ᴡ", "ш", "ω", "ѡ"), "x": ("х", "×", "χ", "ẋ"),
-        "y": ("ʏ", "у", "γ", "ʎ"), "z": ("ᴢ", "ᴣ", "ζ", "ʐ"),
+    """Build readable mixed-script name styles using stable, per-letter mappings."""
+    # Each row is a coherent visual family, not random substitutions. The glyphs
+    # are selected by character position so a changed input always changes output.
+    families = [
+        {
+            "a":"ɑ", "b":"ь", "c":"ᴄ", "d":"ժ", "e":"ᴇ", "f":"ғ", "g":"ɢ",
+            "h":"ӈ", "i":"ɪ", "j":"ᴊ", "k":"ᴋ", "l":"ʟ", "m":"ო", "n":"ո",
+            "o":"ᴏ", "p":"ᴘ", "q":"ҩ", "r":"ʀ", "s":"ꜱ", "t":"ᴛ", "u":"ᴜ",
+            "v":"ᴠ", "w":"ᴡ", "x":"х", "y":"ʏ", "z":"ᴢ",
+        },
+        {
+            "a":"ᥲ", "b":"ᖯ", "c":"ϲ", "d":"ԁ", "e":"ɛ", "f":"ƒ", "g":"ɡ",
+            "h":"һ", "i":"ι", "j":"ј", "k":"κ", "l":"ӏ", "m":"ṃ", "n":"п",
+            "o":"օ", "p":"р", "q":"զ", "r":"г", "s":"ѕ", "t":"т", "u":"υ",
+            "v":"ν", "w":"ω", "x":"χ", "y":"у", "z":"ζ",
+        },
+        {
+            "a":"𝒂", "b":"𝒃", "c":"𝒄", "d":"𝒅", "e":"𝒆", "f":"𝒇", "g":"𝒈",
+            "h":"𝒉", "i":"𝒊", "j":"𝒋", "k":"𝒌", "l":"𝒍", "m":"𝒎", "n":"𝒏",
+            "o":"𝒐", "p":"𝒑", "q":"𝒒", "r":"𝒓", "s":"𝒔", "t":"𝒕", "u":"𝒖",
+            "v":"𝒗", "w":"𝒘", "x":"𝒙", "y":"𝒚", "z":"𝒛",
+        },
+        {
+            "a":"𝖆", "b":"𝖇", "c":"𝖈", "d":"𝖉", "e":"𝖊", "f":"𝖋", "g":"𝖌",
+            "h":"𝖍", "i":"𝖎", "j":"𝖏", "k":"𝖐", "l":"𝖑", "m":"𝖒", "n":"𝖓",
+            "o":"𝖔", "p":"𝖕", "q":"𝖖", "r":"𝖗", "s":"𝖘", "t":"𝖙", "u":"𝖚",
+            "v":"𝖛", "w":"𝖜", "x":"𝖝", "y":"𝖞", "z":"𝖟",
+        },
+    ]
+    upper = {
+        "a":"𝐀", "b":"𝐁", "c":"𝐂", "d":"𝐃", "e":"𝐄", "f":"𝐅", "g":"𝐆",
+        "h":"𝐇", "i":"𝐈", "j":"𝐉", "k":"𝐊", "l":"𝐋", "m":"𝐌", "n":"𝐍",
+        "o":"𝐎", "p":"𝐏", "q":"𝐐", "r":"𝐑", "s":"𝐒", "t":"𝐓", "u":"𝐔",
+        "v":"𝐕", "w":"𝐖", "x":"𝐗", "y":"𝐘", "z":"𝐙",
     }
-    prefixes = [
-        "⎯꯭̽🍁⃪꯭ ⁠⁠⁠", "⎯꯭̽ ⁠⁠⁠", "⎯꯭̽͢🍁 ⁠⁠⁠", "⎯⃪꯭̽ ⁠⁠⁠",
-    ]
-    suffixes = ["ᥫ᭡≛", "ᥫ᭡≛", "̈ᥫ᭡≛", "፝֟ᥫ᭡≛"]
-    mark_sets = [
-        {1: "꯭", 3: "͞", 6: "꯭", 8: "̈"},
-        {0: "꯭", 2: "͞", 5: "꯭", 7: "̈"},
-        {1: "͞", 4: "꯭", 7: "̈"},
-        {0: "꯭", 3: "̈", 6: "͞"},
-    ]
-    variants = []
+    prefixes = (
+        "⎯꯭̽🍁⃪꯭ ⁠⁠⁠",
+        "⎯꯭̽𝐦⃪͢",
+        "⎯⁠⁠⁠",
+        "⎯꯭̽",
+    )
+    suffixes = ("ᥫ᭡≛", "⃖̈🍁ᚚᚖᚗ", "፝֟🍁ᚚᚖᚗ", "ᚖᚗ")
+    # Sparse, deliberate marks; never attach a mark to spaces, digits or punctuation.
+    mark_patterns = (("꯭", "͞", "꯭"), ("⃪", "⃖̈"), ("፝֟", "̈"), ("꯭", "̤", "͙"))
+    name = str(target_name or "").strip()
+    if not name:
+        return []
     round_index = int(round_index) % 4
-    for variant_index in range(4):
-        marks = mark_sets[(variant_index + round_index) % 4]
+    variants = []
+    for variant_index, family in enumerate(families):
+        style_index = (variant_index + round_index) % 4
         rendered = []
-        for index, char in enumerate(str(target_name).strip()):
-            if char.isalpha() and char.lower() in glyphs:
-                choices = glyphs[char.lower()]
-                rendered.append(choices[(variant_index + index + round_index) % len(choices)])
-                if index in marks:
-                    rendered.append(marks[index])
+        letter_position = 0
+        for char in name:
+            if char.isalpha() and char.lower() in family:
+                glyph = upper[char.lower()] if char.isupper() else family[char.lower()]
+                rendered.append(glyph)
+                # Attach one light decorative mark every few letters, not on every glyph.
+                if letter_position % 3 == (style_index % 3):
+                    pattern = mark_patterns[style_index]
+                    rendered.append(pattern[(letter_position // 3) % len(pattern)])
+                letter_position += 1
             else:
                 rendered.append(char)
-        name = "".join(rendered).strip()
-        if name:
-            variants.append(prefixes[(variant_index + round_index) % 4] + name + suffixes[(variant_index + round_index) % 4])
+        variants.append(prefixes[style_index] + "".join(rendered) + suffixes[style_index])
     return variants
 
 
