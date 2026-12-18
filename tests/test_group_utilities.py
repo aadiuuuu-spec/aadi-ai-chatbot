@@ -609,7 +609,11 @@ def test_setrules_without_text_clears_saved_rules_and_lock_links_is_admin_only(m
 
     lock = FakeMessage("/lock links")
     update = SimpleNamespace(effective_message=lock, effective_chat=chat, effective_user=actor)
-    asyncio.run(bot.group_tools(update, SimpleNamespace(args=["links"], bot=SimpleNamespace(id=999))))
+    class AdminBot:
+        id = 999
+        async def get_chat_member(self, chat_id, user_id):
+            return SimpleNamespace(can_delete_messages=True)
+    asyncio.run(bot.group_tools(update, SimpleNamespace(args=["links"], bot=AdminBot())))
     assert state["lock_links"] == "1"
     assert calls[-1] is True
 
