@@ -40,7 +40,7 @@ from command_utils import is_admin_status, is_group_chat, parse_target_argument,
 
 import httpx
 from telegram import BotCommand, BotCommandScopeDefault, BotCommandScopeAllPrivateChats, BotCommandScopeAllGroupChats, Update, InlineKeyboardButton, InlineKeyboardMarkup, MessageEntity, ReactionTypeEmoji
-from telegram.ext import ChatMemberHandler, Defaults
+from telegram.ext import ApplicationHandlerStop, ChatMemberHandler, Defaults
 from telegram.constants import ParseMode
 from telegram.ext import Application, CommandHandler, CallbackQueryHandler, MessageHandler, ContextTypes, filters
 from telegram.error import BadRequest, NetworkError, RetryAfter, TimedOut
@@ -978,7 +978,7 @@ MENU_PAGES = {
     ),
     "menu_games": (
         "🧩 <b>GAMES & PUZZLES</b>\n\n"
-        "/puzzle — Get a puzzle and answer in the chat.\n"
+        "/scramble · /guess · /wordchain — Play quick chat games. /stopgame — End the active round.\n"\n        "/puzzle — Get a puzzle and answer in the chat.\n"
         "/tictactoe — Reply to another member to start Tic-Tac-Toe.\n"
         "/couples — Create a match card from two active group members and available profile photos.\n"
         "The compatibility score is random and just for fun. At least two members must have chatted in the group since tracking began.\n"
@@ -1001,7 +1001,7 @@ MENU_PAGES = {
         "<b>Messages & rules</b>\n"
         "/pin · /unpin — Manage pinned messages.\n"
         "/purge — Reply to the earliest message to remove a recent range (up to 100).\n"
-        "/rules · /setrules text — View or update group rules.\n"
+        "/rules · /setrules text — View or update group rules; use /setrules with no text to clear.\n"\n        "/lock links · /unlock links — Delete member links while allowing admin links.\n"
         "/setwelcome text · /delsetwelcome — Configure or clear the custom welcome text.\n\n"
         "<b>Filters & join requests</b>\n"
         "/filters word response · /delfilters word · /filterlist — Manage keyword replies.\n"
@@ -1019,9 +1019,9 @@ MENU_PAGES = {
         "<b>Community:</b> /afk · /back · /save · /get · /notes · /groupinfo\n"
         "<b>Profile:</b> /profile · /bal · /level · /xp · /rank · /streak · /leaderboard · /top\n"
         "<b>Economy:</b> /daily · /work · /give · /rob · /protect\n"
-        "<b>Games:</b> /g · /couples · /puzzle · /tictactoe · /kill · /revive · /truth · /dare · /game · /join · /endgame\n"
+        "<b>Games:</b> /g · /scramble · /guess · /wordchain · /stopgame · /couples · /puzzle · /tictactoe · /kill · /revive · /truth · /dare · /game · /join · /endgame\n"
         "<b>Friends:</b> /addf · /tag · /t · /ctag · /delf · /allf · /friend · /friends · /setemoji\n"
-        "<b>Group tools:</b> /groupinfo · /admin · /admins · /report · /kick · /ban · /unban · /mute · /unmute · /warn · /warnings · /resetwarns · /promote · /demote · /pin · /unpin · /purge · /rules · /setrules · /filters · /delfilters · /filterlist · /addblacklist · /removeblock · /blocklist · /approve · /unapprove · /setwelcome · /delsetwelcome\n"
+        "<b>Group tools:</b> /groupinfo · /admin · /admins · /report · /kick · /ban · /unban · /mute · /unmute · /warn · /warnings · /resetwarns · /promote · /demote · /pin · /unpin · /purge · /rules · /setrules · /filters · /delfilters · /filterlist · /addblacklist · /removeblock · /blocklist · /approve · /unapprove · /setwelcome · /delsetwelcome · /lock links · /unlock links\n"
         "<b>Stickers:</b> /q · /sticker · /own · /pack · /stickerhelp\n"
         "<b>Media:</b> /waifu · /url\n"
         "<b>Translation:</b> /tr [language] — Reply to a message for Hinglish or another language.\n"
@@ -1299,6 +1299,120 @@ async def back(update, ctx):
         removed = cur.rowcount > 0
     await msg.reply_text(small_caps_html("👋 Welcome back! Your AFK status is cleared." if removed else "You were not marked AFK."))
 
+
+
+# Chat games live in group_settings so Vercel cold starts do not erase active rounds.
+SCRAMBLE_WORDS = ("planet", "orange", "puzzle", "garden", "silver", "window", "monkey", "castle", "rocket", "butter", "kitten", "bridge")
+WORDCHAIN_WORDS = set("""
+apple ant aunt able about above actor adapt after again agent agree ahead alarm album alert alien alive allow alone along angel anger angle angry animal answer anyone april arena argue arise armed army arrow artist aside audio avoid awake award aware awful
+baby back bake ball band bank base bath beach begin below bench berry birth black blame blank blind block blood board brain bread break brick bride brief bring broad brown brush build bunch buyer cabin cable camel candy carry catch cause chain chair chalk charm chart chase cheap check chest chief child choose chord civil claim class clean clear climb clock close cloud coach coast color comic coral couch count court cover craft crash crazy cream crime cross crowd crown dance daily dairy doubt draft drama dream dress drink drive earth eight elbow empty enemy enjoy enter equal error event every exact exist extra faith false family fancy fault field final first flame flash floor focus force frame fresh front fruit funny giant given glass globe glory grace grade grain grand grass green greet group guard guess guest guide habit happy heart heavy hello horse hotel house human humor ideal image index inner input issue ivory jelly joint judge juice knife knock known label labor large later laugh layer learn leave legal lemon level light limit local logic lucky lunch magic major maker mango march match maybe medal media mercy metal might minor model money month moral motor mouse mouth music never night noise north novel nurse ocean offer often olive onion orbit order other owner paint panel paper party peace peach pearl phase phone photo piano piece pilot pink place plane plant plate point power press price pride prime print prize proof proud queen quick quiet radio raise range rapid reach ready reply right river roast round royal ruler rural scale scene scope score sense serve shade shake share sharp sheep sheet shelf shell shift shine shirt shock short sight skill sleep slice smile smoke solid sound south space speak speed spice spine sport stack stage stand state steam steel stick still stone storm story study sugar sweet table teach thank theme there thick thing think third those three throw tiger tight title today token tooth topic total touch tower train treat trend trial trust truth uncle under unity until upper upset urban usage usual value video visit voice waste watch water wheel where which while white whole woman world worry write wrong zebra zero
+""".split())
+
+async def chat_game_command(update, ctx):
+    msg, chat, actor = update.effective_message, update.effective_chat, update.effective_user
+    if not msg or not chat or not actor:
+        return
+    command = msg.text.split()[0].split("@")[0].lstrip("/").lower()
+    if chat.type not in ("group", "supergroup", "private"):
+        return await msg.reply_text("These games work in private chats and groups.")
+    if command == "stopgame":
+        raw = group_state(chat.id, "chat_game")
+        if not raw:
+            return await msg.reply_text("There is no active chat game.")
+        try:
+            game = json.loads(raw)
+        except (TypeError, ValueError):
+            game = {}
+        group_state(chat.id, "chat_game", "", True)
+        answer = game.get("word") if game.get("type") == "scramble" else game.get("secret") if game.get("type") == "guess" else game.get("last_word")
+        return await msg.reply_text(f"Game stopped. Answer: {answer or 'round ended'}.")
+    existing = group_state(chat.id, "chat_game")
+    if existing:
+        try:
+            active = json.loads(existing)
+        except (TypeError, ValueError):
+            active = {}
+        if active:
+            return await msg.reply_text("Ek chat mein ek hi game chal sakta hai. Pehle /stopgame karo.")
+    if command == "scramble":
+        word = random.choice(SCRAMBLE_WORDS)
+        letters = list(word)
+        random.shuffle(letters)
+        if "".join(letters) == word:
+            letters.reverse()
+        game = {"type": "scramble", "word": word, "scrambled": "".join(letters)}
+        group_state(chat.id, "chat_game", json.dumps(game), True)
+        return await msg.reply_text(f"🐈‍⬛ Unscramble this word: <b>{game['scrambled'].upper()}</b>\nFirst correct answer wins 30 coins in groups.", parse_mode="HTML")
+    if command == "guess":
+        secret = random.randint(1, 100)
+        group_state(chat.id, "chat_game", json.dumps({"type": "guess", "secret": secret}), True)
+        return await msg.reply_text("☘️ I picked a number from 1 to 100. Send guesses in the chat. Correct answer wins 30 coins in groups.")
+    if command == "wordchain":
+        first = random.choice(("tiger", "apple", "river", "house", "train", "cloud"))
+        group_state(chat.id, "chat_game", json.dumps({"type": "wordchain", "last_word": first, "last_user": None, "used": [first]}), True)
+        return await msg.reply_text(f"📞 Word chain started. First word: <b>{first}</b>\nSend an English word starting with <b>{first[-1].upper()}</b> (3+ letters). 5 coins per valid word in groups.", parse_mode="HTML")
+
+async def _award_chat_game_coins(chat, actor, amount):
+    if chat.type not in ("group", "supergroup"):
+        return
+    touch(actor)
+    with conn() as db:
+        db.execute("UPDATE users SET coins=coins+? WHERE id=?", (amount, actor.id))
+
+async def chat_game_text(update, ctx):
+    msg, chat, actor = update.effective_message, update.effective_chat, update.effective_user
+    if not msg or not msg.text or not chat or not actor or msg.text.startswith("/"):
+        return
+    raw = group_state(chat.id, "chat_game")
+    if not raw:
+        return
+    try:
+        game = json.loads(raw)
+    except (TypeError, ValueError):
+        group_state(chat.id, "chat_game", "", True)
+        return
+    kind = game.get("type")
+    text_value = msg.text.strip().lower()
+    if kind == "scramble":
+        if text_value == game.get("word"):
+            group_state(chat.id, "chat_game", "", True)
+            await _award_chat_game_coins(chat, actor, 30)
+            suffix = " +30 coins" if chat.type in ("group", "supergroup") else ""
+            await msg.reply_text(f"🎉 Correct. {html.escape(actor.first_name or 'Player')} won{suffix}. Answer: <b>{html.escape(game['word'])}</b>", parse_mode="HTML")
+        raise ApplicationHandlerStop
+    if kind == "guess":
+        if not re.fullmatch(r"\d{1,3}", text_value):
+            return
+        guess = int(text_value)
+        if not 1 <= guess <= 100:
+            await msg.reply_text("Choose a whole number from 1 to 100.")
+        elif guess == int(game["secret"]):
+            group_state(chat.id, "chat_game", "", True)
+            await _award_chat_game_coins(chat, actor, 30)
+            suffix = " +30 coins" if chat.type in ("group", "supergroup") else ""
+            await msg.reply_text(f"🎉 Correct number. {html.escape(actor.first_name or 'Player')} won{suffix}.")
+        else:
+            await msg.reply_text("Higher ⬆️" if guess < int(game["secret"]) else "Lower ⬇️")
+        raise ApplicationHandlerStop
+    if kind == "wordchain":
+        word = text_value.strip(".,!?;:")
+        if not re.fullmatch(r"[a-z]{3,24}", word):
+            return
+        if actor.id == game.get("last_user"):
+            await msg.reply_text("Ek turn mein ek hi word. Kisi aur ko pehle chance do.")
+        elif word[0] != str(game.get("last_word", ""))[-1:]:
+            await msg.reply_text(f"Word must start with <b>{html.escape(str(game.get('last_word','')[-1:]).upper())}</b>.", parse_mode="HTML")
+        elif word in game.get("used", []) or word not in WORDCHAIN_WORDS:
+            await msg.reply_text("That word is repeated or not in my basic English word list. Try another valid word.")
+        else:
+            game["last_word"], game["last_user"] = word, actor.id
+            game.setdefault("used", []).append(word)
+            game["used"] = game["used"][-100:]
+            group_state(chat.id, "chat_game", json.dumps(game), True)
+            await _award_chat_game_coins(chat, actor, 5)
+            suffix = " +5 coins" if chat.type in ("group", "supergroup") else ""
+            await msg.reply_text(f"✅ {html.escape(word)} accepted{suffix}. Next word starts with <b>{word[-1].upper()}</b>.", parse_mode="HTML")
+        raise ApplicationHandlerStop
 
 async def number_guess(update, ctx):
     msg = update.effective_message
@@ -3221,8 +3335,8 @@ async def group_tools(update,ctx):
         if target_error:
             return await msg.reply_text(small_caps_html("⚠️ <b>TARGET NOT FOUND</b>\n"+html.escape(target_error)),parse_mode="HTML")
     reason_line=moderation_reason_line(moderation_reason(update,ctx,cmd))
-    if cmd in {"kick","ban","unban","mute","unmute","warn","warnings","resetwarns","promote","demote","pin","unpin","purge","setrules","filters","delfilters","filterlist","addblacklist","removeblock","blocklist","approve","unapprove","setwelcome","delsetwelcome","endgame","save"}:
-        if not await group_admin(update,ctx,require_bot_admin=cmd in {"kick","ban","unban","mute","unmute","promote","demote","pin","unpin","purge","approve","unapprove"}):
+    if cmd in {"kick","ban","unban","mute","unmute","warn","warnings","resetwarns","promote","demote","pin","unpin","purge","setrules","setwelcome","delsetwelcome","lock","unlock","filters","delfilters","filterlist","addblacklist","removeblock","blocklist","approve","unapprove","setwelcome","delsetwelcome","endgame","save"}:
+        if not await group_admin(update,ctx,require_bot_admin=cmd in {"kick","ban","unban","mute","unmute","promote","demote","pin","unpin","purge","approve","unapprove","lock","unlock"}):
             return
     if cmd in {"save","get","notes"}:
         if chat.type not in ("group","supergroup"):
@@ -3412,8 +3526,16 @@ async def group_tools(update,ctx):
         rules=group_state(chat.id,"rules")
         return await msg.reply_text(small_caps_html("📜 <b>GROUP RULES</b>\n"+html.escape(rules or "No group rules have been configured yet.")),parse_mode="HTML")
     if cmd=="setrules":
-        if not args: return await msg.reply_text(small_caps_html("Usage: /setrules Your group rules..."))
-        group_state(chat.id,"rules"," ".join(args),True); return await msg.reply_text(small_caps_html("✅ <b>GROUP RULES UPDATED</b>\nThe new rules have been saved."),parse_mode="HTML")
+        value=" ".join(args).strip()
+        group_state(chat.id,"rules",value,True)
+        notice = "The saved rules were removed." if not value else "The new rules have been saved."
+        return await msg.reply_text(small_caps_html("✅ <b>GROUP RULES UPDATED</b>\n"+notice),parse_mode="HTML")
+    if cmd in {"lock","unlock"}:
+        if not args or args[0].lower() != "links":
+            return await msg.reply_text(small_caps_html("Usage: /lock links or /unlock links"))
+        enabled = cmd == "lock"
+        group_state(chat.id,"lock_links","1" if enabled else "0",True)
+        return await msg.reply_text(small_caps_html("🔒 Link deletion is now enabled. Admin links are exempt." if enabled else "🔓 Link deletion is now disabled."))
     if cmd=="filters":
         if not args: return await msg.reply_text(small_caps_html("Usage: /filters keyword response text"))
         word=args[0].lower(); val=" ".join(args[1:])
@@ -3532,6 +3654,14 @@ async def group_text_tools(update,ctx):
     if afk_lines:
         await msg.reply_text("\n".join(afk_lines),parse_mode=ParseMode.HTML)
     text=msg.text.lower()
+    if group_state(chat.id,"lock_links") == "1" and re.search(r"(https?://|www\\.|t\\.me/|telegram\\.me/)", text, re.I):
+        try:
+            member = await ctx.bot.get_chat_member(chat.id, actor.id)
+            if not is_admin_status(member.status):
+                await msg.delete()
+                return
+        except Exception:
+            log.warning("Could not verify sender admin status for link lock in chat %s", chat.id, exc_info=True)
     blocked=json.loads(group_state(chat.id,"blacklist") or "[]")
     if any(w and w in text for w in blocked):
         try: await msg.delete()
@@ -3676,7 +3806,7 @@ async def set_sam_commands(application):
         ("save", "sᴀᴠᴇ ᴀ ɢʀᴏᴜᴘ ɴᴏᴛᴇ"),
         ("get", "ʀᴇᴀᴅ ᴀ sᴀᴠᴇᴅ ɴᴏᴛᴇ"),
         ("notes", "ʟɪsᴛ ɢʀᴏᴜᴘ ɴᴏᴛᴇs"),
-        ("g", "ɢᴜᴇss ᴛʜᴇ ᴀᴜᴛᴏ ᴇᴠᴇɴᴛ ɴᴜᴍʙᴇʀ 100–999"),
+        ("g", "ɢᴜᴇss ᴛʜᴇ ᴀᴜᴛᴏ ᴇᴠᴇɴᴛ ɴᴜᴍʙᴇʀ 100–999"),\n        ("scramble", "ᴜɴsᴄʀᴀᴍʙʟᴇ ᴀ ᴡᴏʀᴅ"), ("guess", "ɢᴜᴇss ᴀ ɴᴜᴍʙᴇʀ ғʀᴏᴍ 1 ᴛᴏ 100"),\n        ("wordchain", "ᴘʟᴀʏ ᴛʜᴇ ᴡᴏʀᴅ ᴄʜᴀɪɴ"), ("stopgame", "sᴛᴏᴘ ᴛʜᴇ ᴀᴄᴛɪᴠᴇ ᴄʜᴀᴛ ɢᴀᴍᴇ"),
         ("couples", "ɢᴇɴᴇʀᴀᴛᴇ ᴀ ᴘʀᴇᴍɪᴜᴍ ᴍᴀᴛᴄʜ ᴄᴀʀᴅ ғᴏʀ ᴛᴡᴏ ɢʀᴏᴜᴘ ᴍᴇᴍʙᴇʀs"),
         ("help", "ʜᴇʟᴘ ᴀɴᴅ ᴛɪᴘs ғᴏʀ ᴜsɪɴɢ sᴀᴍ"),
         ("about", "ᴀʙᴏᴜᴛ sᴀᴍ"),
@@ -3716,7 +3846,7 @@ async def set_sam_commands(application):
         ("promote", "ᴘʀᴏᴍᴏᴛᴇ ᴀ ᴍᴇᴍʙᴇʀ"), ("demote", "ᴅᴇᴍᴏᴛᴇ ᴀɴ ᴀᴅᴍɪɴ"),
         ("pin", "ᴘɪɴ ᴀ ᴍᴇssᴀɢᴇ"), ("unpin", "ᴜɴᴘɪɴ ᴀ ᴍᴇssᴀɢᴇ"),
         ("purge", "ᴅᴇʟᴇᴛᴇ ʀᴇᴄᴇɴᴛ ᴍᴇssᴀɢᴇs"), ("rules", "sʜᴏᴡ ɢʀᴏᴜᴘ ʀᴜʟᴇs"),
-        ("setrules", "sᴇᴛ ɢʀᴏᴜᴘ ʀᴜʟᴇs"), ("filters", "ᴀᴅᴅ ᴀ ᴄʜᴀᴛ ғɪʟᴛᴇʀ"),
+        ("setrules", "sᴇᴛ ɢʀᴏᴜᴘ ʀᴜʟᴇs"), ("lock", "ʟᴏᴄᴋ ɢʀᴏᴜᴘ ʟɪɴᴋs"), ("unlock", "ᴜɴʟᴏᴄᴋ ɢʀᴏᴜᴘ ʟɪɴᴋs"), ("filters", "ᴀᴅᴅ ᴀ ᴄʜᴀᴛ ғɪʟᴛᴇʀ"),
         ("delfilters", "ʀᴇᴍᴏᴠᴇ ᴀ ғɪʟᴛᴇʀ"), ("filterlist", "ʟɪsᴛ ғɪʟᴛᴇʀs"),
         ("addblacklist", "ᴀᴅᴅ ᴀ ʙʟᴀᴄᴋʟɪsᴛ ᴡᴏʀᴅ"), ("removeblock", "ʀᴇᴍᴏᴠᴇ ʙʟᴀᴄᴋʟɪsᴛ ᴡᴏʀᴅ"),
         ("blocklist", "sʜᴏᴡ ʙʟᴀᴄᴋʟɪsᴛ"), ("approve", "ᴀᴘᴘʀᴏᴠᴇ ᴀ ᴊᴏɪɴ ʀᴇǫᴜᴇsᴛ"),
@@ -3801,19 +3931,19 @@ def build_application():
         "level":level_cmd,"xp":level_cmd,"rank":rank_cmd,"streak":streak_cmd,
         "leaderboard":leaderboard,"daily":daily,"work":work,"give":give,"rob":rob,
         "kill":kill,"revive":revive,"protect":protect,"top":top,"puzzle":puzzle,
-        "tictactoe":tictactoe,"waifu":waifu,"url":url_command,"broadcast":broadcast,"ban":ban_one,"d":delete_replied_message,
+        "tictactoe":tictactoe,"scramble":chat_game_command,"guess":chat_game_command,"wordchain":chat_game_command,"stopgame":chat_game_command,"waifu":waifu,"url":url_command,"broadcast":broadcast,"ban":ban_one,"d":delete_replied_message,
         "unban":unban_one,"banall":banall,"say":say,
         "addf":add_friend,"tag":tag_friends,"t":tag_friends,"ctag":change_friend_tag,
         "delf":delete_friend,"allf":all_friends,"friend":friend_count,"friends":friends_help,
         "setemoji":set_friend_emoji,"admin":admin_list,"admins":admin_list,"report":report_admins}
     for name,fn in commands.items(): app.add_handler(CommandHandler(name,fn))
     app.add_handler(CommandHandler("tr", translate_command))
-    group_names=("kick","mute","unmute","warn","warnings","resetwarns","promote","demote","pin","unpin","purge","rules","filterlist","setrules","filters","delfilters","addblacklist","removeblock","blocklist","approve","unapprove","setwelcome","delsetwelcome","endgame","truth","dare","google","game","join","info","developer","ping","commands","save","get","notes")
+    group_names=("kick","mute","unmute","warn","warnings","resetwarns","promote","demote","pin","unpin","purge","rules","filterlist","setrules","filters","delfilters","addblacklist","removeblock","blocklist","approve","unapprove","setwelcome","delsetwelcome","lock","unlock","endgame","truth","dare","google","game","join","info","developer","ping","commands","save","get","notes")
     # Keep Telegram command registration deterministic and avoid duplicate handlers.
     for name in unique_command_names(group_names):
         app.add_handler(CommandHandler(name, safe_group_tools))
     app.add_handler(MessageHandler(filters.ChatType.GROUPS & filters.TEXT & filters.Regex(re.compile(r"^\.d(?:@\w+)?$",re.I)),safe_delete_shortcut),group=-1)
-    app.add_handler(MessageHandler(filters.ChatType.GROUPS,remember_group_message),group=-2)
+    app.add_handler(MessageHandler(filters.ChatType.GROUPS,remember_group_message),group=-2)\n    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND,chat_game_text),group=-1)
     # Member username caching is folded into remember_group_message's transaction.
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND,group_text_tools),group=1)
     for name in ACTIONS:
