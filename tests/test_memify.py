@@ -80,3 +80,54 @@ def test_memify_renderer_rejects_invalid_media_and_empty_text():
         render_meme_image(b"not an image", "caption", "")
     with pytest.raises(ValueError):
         render_meme_image(_sample_png(), "", "")
+
+
+
+def test_memify_command_sends_sticker_and_does_not_save(monkeypatch):
+    calls = {}
+
+    async def fake_make(context, replied, upper, lower):
+        calls.update(context=context, replied=replied, upper=upper, lower=lower)
+        return b"meme-webp"
+
+    monkeypatch.setattr(sticker_studio, "_make_memify_sticker", fake_make)
+
+    class Message:
+        def __init__(self):
+            self.reply_to_message = SimpleNamespace(photo=[SimpleNamespace(file_id="photo")])
+            self.sent_sticker = None
+            self.errors = []
+
+        async def reply_sticker(self, data, **kwargs):
+            self.sent_sticker = (data, kwargs)
+
+        async def reply_text(self, text, **kwargs):
+            self.errors.append(text)
+
+    msg = Message()
+    context = SimpleNamespace(args=["TOP;", "BOTTOM"])
+    update = SimpleNamespace(effective_message=msg)
+    asyncio.run(sticker_studio.memify_command(update, context))
+
+    assert msg.sent_sticker == (b"meme-webp", {"emoji": "😂"})
+    assert calls["upper"] == "TOP"
+    assert calls["lower"] == "BOTTOM"
+    assert not msg.errors
+
+
+def test_memify_command_requires_a_replied_message():
+    class Message:
+        reply_to_message = None
+
+        def __init__(self):
+            self.errors = []
+
+        async def reply_text(self, text, **kwargs):
+            self.errors.append(text)
+
+    msg = Message()
+    asyncio.run(sticker_studio.memify_command(
+        SimpleNamespace(effective_message=msg),
+        SimpleNamespace(args=["caption"]),
+    ))
+    assert msg.errors and "Reply to a photo" in msg.errors[0]
