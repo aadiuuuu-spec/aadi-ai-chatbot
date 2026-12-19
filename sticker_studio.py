@@ -6,6 +6,7 @@ import json
 import random
 import re
 import logging
+import os
 import time
 import shutil
 from types import SimpleNamespace
@@ -696,10 +697,160 @@ async def render_quote_output(payload, assets, bubble_color=None, crop_media=Fal
     log.info("Q stage=render complete kind=text bytes=%d", len(data))
     return data
 
+
+QUOTE_API_DEFAULT = "https://quote.yuri.ly/generate.png"
+QUOTE_API_TIMEOUT_SECONDS = 30
+QUOTE_API_MAX_RESPONSE_BYTES = 8 * 1024 * 1024
+
+
+def _aero_sender(message):
+    """Build Aero/LyoSU-compatible sender fields from a Telegram message."""
+    forward_user = getattr(message, "forward_origin", None)
+    sender = getattr(message, "from_user", None)
+    sender_chat = getattr(message, "sender_chat", None)
+    sender_id = getattr(sender, "id", None) or getattr(sender_chat, "id", None) or 1
+    sender_name = (
+        getattr(sender, "full_name", None)
+        or getattr(sender_chat, "title", None)
+        or "Telegram User"
+    )
+    username = getattr(sender, "username", None) or getattr(sender_chat, "username", None) or ""
+    # Telegram Bot API does not expose Pyrogram's small/big file-id pair in
+    # User.photo. Keep this empty rather than sending an invalid avatar object.
+    photo = {}
+    origin_type = type(forward_user).__name__ if forward_user else ""
+    if forward_user and origin_type == "MessageOriginUser":
+        sender_id = getattr(getattr(forward_user, "sender_user", None), "id", sender_id)
+        origin_user = getattr(forward_user, "sender_user", None)
+        sender_name = getattr(origin_user, "full_name", sender_name)
+        username = getattr(origin_user, "username", username) or ""
+    elif forward_user and origin_type == "MessageOriginChat":
+        origin_chat = getattr(forward_user, "sender_chat", None)
+        sender_id = getattr(origin_chat, "id", sender_id)
+        sender_name = getattr(origin_chat, "title", sender_name)
+        username = getattr(origin_chat, "username", username) or ""
+    elif forward_user and origin_type == "MessageOriginHiddenUser":
+        sender_name = getattr(forward_user, "sender_user_name", None) or sender_name
+
+    chat_type = getattr(getattr(message, "chat", None), "type", None)
+    chat_type = getattr(chat_type, "value", None) or str(chat_type or "private").lower()
+    return {
+        "id": sender_id,
+        "name": sender_name,
+        "username": username,
+        "type": chat_type,
+        "photo": photo,
+    }
+
+
+def _aero_entities(message):
+    """Translate Bot API entities to the quote API's compact entity schema."""
+    entities = getattr(message, "entities", None) or getattr(message, "caption_entities", None) or []
+    output = []
+    for entity in entities:
+        kind = getattr(getattr(entity, "type", None), "value", None) or str(getattr(entity, "type", ""))
+        output.append({
+            "type": str(kind).lower(),
+            "offset": int(getattr(entity, "offset", 0)),
+            "length": int(getattr(entity, "length", 0)),
+        })
+    return output
+
+
+def _aero_quote_message(message, include_reply_preview=False, anonymize=False):
+    sender = _aero_sender(message)
+    if anonymize:
+        sender["name"] = "Anonymous"
+        sender["username"] = ""
+        sender["id"] = 1
+    text_value = getattr(message, "text", None) or getattr(message, "caption", None) or ""
+    reply_data = {}
+    parent = getattr(message, "reply_to_message", None)
+    if include_reply_preview and parent:
+        parent_sender = _aero_sender(parent)
+        parent_text = getattr(parent, "text", None) or getattr(parent, "caption", None) or ""
+        reply_data = {
+            "name": "Anonymous" if anonymize else parent_sender["name"],
+            "text": parent_text,
+            "chatId": 1 if anonymize else parent_sender["id"],
+        }
+    return {
+        "entities": _aero_entities(message),
+        "chatId": sender["id"],
+        "text": text_value,
+        "avatar": True,
+        "from": sender,
+        "replyMessage": reply_data,
+    }
+
+
+async def _generate_aero_quote(message, *, include_reply_preview=False, anonymize=False, bubble_color=None):
+    """Generate Aero-style quote artwork through the configured LyoSU API.
+
+    A selected SAM colour is sent as an explicit HEX background. The default
+    remains Aero's original dark purple when no colour option was requested.
+    """
+    import httpx
+
+    endpoint = (os.getenv("QUOTE_API") or QUOTE_API_DEFAULT).strip()
+    if not endpoint.startswith(("https://", "http://")):
+        raise ValueError("quote_api: QUOTE_API must be an HTTP(S) URL")
+    background = "#1b1429"
+    if bubble_color is not None:
+        rgb = tuple(int(channel) for channel in bubble_color[:3])
+        if len(rgb) != 3 or any(channel < 0 or channel > 255 for channel in rgb):
+            raise ValueError("quote_api: invalid bubble colour")
+        background = "#{:02x}{:02x}{:02x}".format(*rgb)
+    payload = {
+        "type": "quote",
+        "format": "png",
+        "backgroundColor": background,
+        "messages": [_aero_quote_message(
+            message, include_reply_preview=include_reply_preview,
+            anonymize=anonymize,
+        )],
+    }
+    timeout = httpx.Timeout(QUOTE_API_TIMEOUT_SECONDS, connect=10.0)
+    async with httpx.AsyncClient(timeout=timeout, follow_redirects=True) as client:
+        response = await client.post(endpoint, json=payload)
+        response.raise_for_status()
+        image_bytes = response.content
+    if not image_bytes or len(image_bytes) > QUOTE_API_MAX_RESPONSE_BYTES:
+        raise ValueError("quote_api: API returned an empty or oversized image")
+    try:
+        with Image.open(io.BytesIO(image_bytes)) as source:
+            source.load()
+            if source.format != "PNG":
+                raise ValueError("quote_api: API response was not PNG")
+            image = source.convert("RGBA")
+        output = io.BytesIO()
+        image.save(output, "WEBP", quality=92, method=6)
+        sticker = output.getvalue()
+    except (OSError, ValueError) as exc:
+        raise ValueError("quote_api: API returned an invalid image") from exc
+    if len(sticker) > 512 * 1024:
+        output = io.BytesIO()
+        image.save(output, "WEBP", quality=78, method=4)
+        sticker = output.getvalue()
+    if len(sticker) > 512 * 1024:
+        raise ValueError("quote_api: generated sticker exceeds Telegram's 512 KB limit")
+    return sticker
+
+
 async def _make_quote_sticker(context, replied, include_reply_preview=False, bubble_color=None, crop_media=False, anonymize=False, scale=1.0):
     """Run the Q payload -> assets -> renderer pipeline."""
     payload = extract_quote_payload(replied, include_reply_preview=include_reply_preview, anonymize=anonymize)
     log.info("Q stage=payload normalized kind=%s", payload["kind"])
+    if payload["kind"] == "text":
+        try:
+            data = await _generate_aero_quote(
+                replied, include_reply_preview=include_reply_preview,
+                anonymize=anonymize, bubble_color=bubble_color,
+            )
+            log.info("Q stage=aero_api success bytes=%d", len(data))
+            return _scale_quote_webp(data, scale)
+        except Exception:
+            log.exception("Q stage=aero_api failed; using local renderer fallback")
     assets = await fetch_media_assets(context, payload)
     sender_color = await _quote_sender_color(context, payload.get("sender"), bubble_color)
     data = await render_quote_output(
