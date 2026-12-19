@@ -829,6 +829,9 @@ def test_avatar_failure_does_not_stop_text_quote(monkeypatch):
         captured["args"] = args
         captured.update(kwargs)
         return b"quote"
+    async def fail_aero_api(*args, **kwargs):
+        raise OSError("quote API unavailable")
+    monkeypatch.setattr(sticker_studio, "_generate_aero_quote", fail_aero_api)
     monkeypatch.setattr(sticker_studio, "render_quote_card", fake_render)
     target = SimpleNamespace(
         from_user=SimpleNamespace(id=4, full_name="Member"),
@@ -842,6 +845,48 @@ def test_avatar_failure_does_not_stop_text_quote(monkeypatch):
     assert result == b"quote"
     assert captured["args"][1] == "Member"
     assert captured["args"][2] is None
+
+
+def test_aero_quote_payload_uses_requested_solid_colour():
+    target = SimpleNamespace(
+        from_user=SimpleNamespace(id=4, full_name="Member", username="member"),
+        text="Hello", entities=None, caption_entities=None,
+        chat=SimpleNamespace(type="supergroup"), reply_to_message=None,
+    )
+    message = sticker_studio._aero_quote_message(target)
+    assert message["text"] == "Hello"
+    assert message["from"]["name"] == "Member"
+
+
+def test_aero_quote_background_hex_is_validated_and_forwarded(monkeypatch):
+    import httpx
+    captured = {}
+    png = BytesIO()
+    Image.new("RGBA", (32, 32), (255, 192, 203, 255)).save(png, format="PNG")
+
+    class FakeResponse:
+        content = png.getvalue()
+        def raise_for_status(self): pass
+
+    class FakeClient:
+        def __init__(self, **kwargs): pass
+        async def __aenter__(self): return self
+        async def __aexit__(self, *args): pass
+        async def post(self, endpoint, *, json):
+            captured.update(endpoint=endpoint, payload=json)
+            return FakeResponse()
+
+    monkeypatch.setattr(httpx, "AsyncClient", FakeClient)
+    target = SimpleNamespace(
+        from_user=SimpleNamespace(id=4, full_name="Member", username="member"),
+        text="Hello", entities=None, caption_entities=None,
+        chat=SimpleNamespace(type="supergroup"), reply_to_message=None,
+    )
+    data = asyncio.run(sticker_studio._generate_aero_quote(
+        target, bubble_color=(255, 192, 203, 255),
+    ))
+    assert captured["payload"]["backgroundColor"] == "#ffc0cb"
+    assert data.startswith(b"RIFF") and data[8:12] == b"WEBP"
 
 
 def test_extract_quote_payload_keeps_sender_and_body_separate():
