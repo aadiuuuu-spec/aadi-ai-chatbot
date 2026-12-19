@@ -70,7 +70,7 @@ def test_group_message_lookup_enforces_seven_day_retention(monkeypatch):
     assert params == (-100123, 456, 2_000_000_000 - 7 * 86400)
 
 
-def test_remember_group_message_caches_bot_username_without_retaining_bot_message(monkeypatch):
+def test_remember_group_message_caches_bot_username_and_retains_bot_message(monkeypatch):
     db = FakeConnection()
     monkeypatch.setattr(bot, "conn", lambda: db)
     monkeypatch.setattr(bot.time, "time", lambda: 2_000_000_000)
@@ -90,7 +90,7 @@ def test_remember_group_message_caches_bot_username_without_retaining_bot_messag
     asyncio.run(bot.remember_group_message(update, None))
 
     sql_statements = [sql for sql, _ in db.calls]
-    assert not any("INSERT INTO group_messages" in sql for sql in sql_statements)
+    assert any("INSERT INTO group_messages" in sql for sql in sql_statements)
     assert any("INSERT INTO group_usernames" in sql for sql in sql_statements)
 
 
