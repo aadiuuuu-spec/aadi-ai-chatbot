@@ -147,3 +147,18 @@ def test_designed_couple_card_skips_generic_command_actor_prefix():
 
     assert sent[0][1]["caption"] == "<b>COUPLE MATCH</b>\\nMember A × Member B"
     assert "Aditya" not in sent[0][1]["caption"]
+
+
+def test_start_welcome_embeds_clickable_stylized_user_name():
+    actor = SimpleNamespace(id=123456, first_name="⎯꯭‌𝐀⃪ᴅ‌𝛊፝֟ʈʏ⃖ʌ‌ا‌ا🍁ᚚᚖᚗ")
+    text = bot.build_start_welcome_text(
+        {"coins": 3246, "level": 1, "streak": 2},
+        actor,
+    )
+
+    assert (
+        '<a href="tg://user?id=123456">'
+        '⎯꯭‌𝐀⃪ᴅ‌𝛊፝֟ʈʏ⃖ʌ‌ا‌ا🍁ᚚᚖᚗ</a>'
+    ) in text
+    assert "ʜᴇʏ," in text
+    assert ". ᴡᴇʟᴄᴏᴍᴇ ᴛᴏ sᴀᴍ." in text
