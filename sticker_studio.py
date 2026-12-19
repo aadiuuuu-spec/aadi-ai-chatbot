@@ -887,8 +887,27 @@ async def _send_q_message(context, msg, reply_method, *args, **kwargs):
         return await getattr(context.bot, method)(chat_id=msg.chat_id, **payload)
 
 
+def _qr_forward_args(args):
+    """Force reply-preview mode while preserving every supported /q option."""
+    tokens = [str(part).strip() for part in (args or []) if str(part).strip()]
+    forwarded = []
+    for token in tokens:
+        lowered = token.lower()
+        if lowered in {"r", "reply"}:
+            continue
+        # /qr already forces the reply flag; retain any other combined flags
+        # such as /qr rp red as /q r p red.
+        if len(lowered) > 1 and all(char in "rpic" for char in lowered) and "r" in lowered:
+            remaining = lowered.replace("r", "")
+            if remaining:
+                forwarded.append(remaining)
+            continue
+        forwarded.append(token)
+    return ["r", *forwarded]
+
+
 async def qr_command(update, context):
-    """Reply-only alias for creating a quote sticker from the replied message."""
+    """Reply-only /q alias; force nested reply preview and preserve colour/options."""
     message = getattr(update, "effective_message", None)
     if message:
         log.info(
@@ -907,7 +926,8 @@ async def qr_command(update, context):
             )
         return
     try:
-        return await q_command(update, context, _args=["r"])
+        args = _qr_forward_args(getattr(context, "args", None))
+        return await q_command(update, context, _args=args)
     except Exception:
         log.exception("QR stage=dispatch unexpected failure")
         return await _send_q_message(
@@ -1033,7 +1053,7 @@ def _multi_message_quote_text(rows, anonymize=False):
 async def q_command(update, context, *, _args=None):
     """Create a text sticker or quote a replied message; never auto-save.
 
-    _args is used by /qr to force reply-quote mode and ignore stray arguments.
+    _args is used by /qr to force reply-quote mode while preserving user options.
     """
     msg, user = update.effective_message, update.effective_user
     if not msg:

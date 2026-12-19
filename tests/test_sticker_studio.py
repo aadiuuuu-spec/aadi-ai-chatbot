@@ -64,6 +64,64 @@ def test_sticker_dispatch_handles_non_async_callback_without_ptb_await_error():
     ]
 
 
+@pytest.mark.parametrize(
+    ("args", "expected"),
+    [
+        ([], ["r"]),
+        (["red"], ["r", "red"]),
+        (["r", "red"], ["r", "red"]),
+        (["reply", "blue"], ["r", "blue"]),
+        (["rp", "3", "red"], ["r", "p", "3", "red"]),
+        (["3", "r", "#3366ff"], ["r", "3", "#3366ff"]),
+    ],
+)
+def test_qr_forces_reply_mode_and_preserves_q_options(args, expected):
+    assert sticker_studio._qr_forward_args(args) == expected
+
+
+
+@pytest.mark.parametrize(
+    ("qr_args", "q_args"),
+    [
+        ([], ["r"]),
+        (["red"], ["r", "red"]),
+        (["blue"], ["r", "blue"]),
+        (["3", "pink"], ["r", "3", "pink"]),
+        (["#3366ff"], ["r", "#3366ff"]),
+        (["rp", "2", "red"], ["r", "p", "2", "red"]),
+    ],
+)
+def test_qr_and_q_r_have_identical_reply_options(qr_args, q_args):
+    qr_forwarded = sticker_studio._qr_forward_args(qr_args)
+    assert qr_forwarded == q_args
+    assert sticker_studio._parse_q_options(qr_forwarded) == sticker_studio._parse_q_options(q_args)
+
+
+
+def test_qr_command_forwards_colour_and_count_to_shared_q_pipeline(monkeypatch):
+    message = SimpleNamespace(
+        chat=SimpleNamespace(id=-1001),
+        message_id=20,
+        reply_to_message=SimpleNamespace(message_id=19),
+    )
+    update = SimpleNamespace(
+        effective_message=message,
+        effective_user=SimpleNamespace(id=123),
+        update_id=77,
+    )
+    context = SimpleNamespace(args=["3", "red"])
+    called = {}
+
+    async def fake_q_command(update_arg, context_arg, *, _args=None):
+        called["args"] = _args
+        return "shared-q-pipeline"
+
+    monkeypatch.setattr(sticker_studio, "q_command", fake_q_command)
+    result = asyncio.run(sticker_studio.qr_command(update, context))
+    assert result == "shared-q-pipeline"
+    assert called["args"] == ["r", "3", "red"]
+
+
 def test_text_sticker_is_valid_512_webp():
     image = open_webp(render_text_sticker("Disha Sticker Studio"))
     assert image.mode in {"RGBA", "RGB"}
@@ -596,7 +654,7 @@ def test_qr_is_reply_only_and_routes_to_quote_pipeline(monkeypatch):
     update = SimpleNamespace(effective_message=Message())
     asyncio.run(sticker_studio.qr_command(update, SimpleNamespace(args=["pink", "p"])))
     assert called["yes"] is True
-    assert called["args"] == ["r"]
+    assert called["args"] == ["r", "pink", "p"]
 
 
 def test_qr_without_reply_explains_required_reply():
@@ -1147,7 +1205,7 @@ def test_quote_sender_visual_fallback_maps_styled_unicode_without_mutating_sourc
 def test_quote_renderer_keeps_qr_alias_on_reply_pipeline():
     import inspect
     source = inspect.getsource(sticker_studio.qr_command)
-    assert "q_command(update, context, _args=[\"r\"])" in source
+    assert "_qr_forward_args(getattr(context, \"args\", None))" in source
 
 
 
@@ -1179,7 +1237,7 @@ def test_font_glyph_check_detects_missing_character_inside_mixed_name():
     assert renderer._font_has_glyph(font, "AdiXtya") is False
 
 
-def test_qr_ignores_extra_args_and_forces_reply_quote_mode(monkeypatch):
+def test_qr_preserves_colour_and_forces_reply_quote_mode(monkeypatch):
     captured = {}
     async def fake_make(context, replied, **kwargs):
         captured.update(kwargs)
@@ -1205,10 +1263,11 @@ def test_qr_ignores_extra_args_and_forces_reply_quote_mode(monkeypatch):
         effective_message=msg,
         effective_user=SimpleNamespace(id=1),
     )
-    context = SimpleNamespace(args=["not-a-valid-option"])
+    context = SimpleNamespace(args=["pink"])
     asyncio.run(sticker_studio.qr_command(update, context))
     assert msg.sticker == b"quote-webp"
     assert captured["include_reply_preview"] is True
+    assert captured["bubble_color"] == (*COLORS["pink"], 255)
 
 
 def test_decorative_tai_viet_letter_uses_readable_latin_fallback():
