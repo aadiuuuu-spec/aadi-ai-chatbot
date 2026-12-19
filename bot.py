@@ -386,22 +386,22 @@ async def remember_group_message(update, ctx):
     now = time.time()
     try:
         with conn() as c:
-            # Bot accounts are not retained as quote-history senders, but cache their
-            # usernames when Telegram does deliver an update for them.
-            if not sender or not getattr(sender, "is_bot", False):
-                c.execute(
-                    """INSERT INTO group_messages
-                       (chat_id,msg_id,reply_to_id,user_id,name,text,entities_json,forward_metadata_json,created_at)
-                       VALUES(?,?,?,?,?,?,?,?,?)
-                       ON CONFLICT(chat_id,msg_id) DO UPDATE SET
-                       reply_to_id=excluded.reply_to_id,user_id=excluded.user_id,
-                       name=excluded.name,text=excluded.text,entities_json=excluded.entities_json,
-                       forward_metadata_json=excluded.forward_metadata_json,
-                       created_at=excluded.created_at""",
-                    (int(chat.id), int(msg.message_id), reply_to_id,
-                     int(sender.id) if sender else None, name, body, entities_json,
-                     forward_metadata_json, now),
-                )
+            # Retain every observed group message, including bot-authored messages:
+            # a later /q r may need one as the parent of a human reply. Bot messages
+            # still do not contribute to user statistics or member rankings.
+            c.execute(
+                """INSERT INTO group_messages
+                   (chat_id,msg_id,reply_to_id,user_id,name,text,entities_json,forward_metadata_json,created_at)
+                   VALUES(?,?,?,?,?,?,?,?,?)
+                   ON CONFLICT(chat_id,msg_id) DO UPDATE SET
+                   reply_to_id=excluded.reply_to_id,user_id=excluded.user_id,
+                   name=excluded.name,text=excluded.text,entities_json=excluded.entities_json,
+                   forward_metadata_json=excluded.forward_metadata_json,
+                   created_at=excluded.created_at""",
+                (int(chat.id), int(msg.message_id), reply_to_id,
+                 int(sender.id) if sender else None, name, body, entities_json,
+                 forward_metadata_json, now),
+            )
             # Cache the sender in the same transaction instead of opening a second
             # database connection for remember_group_user on every group update.
             if sender:
