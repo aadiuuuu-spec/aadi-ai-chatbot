@@ -18,7 +18,7 @@ from telegram import (
 from telegram.ext import CommandHandler
 from telegram.error import BadRequest, NetworkError, RetryAfter, TimedOut
 from command_utils import telegram_error_message
-from ui.render import render_quote_sticker as render_quote_card, render_quote_sticker
+from ui.render import render_quote_sticker as render_quote_card, render_quote_sticker, render_meme_image
 from ui.theme import SOLID_COLORS
 
 log = logging.getLogger("sam.stickers")
@@ -1081,6 +1081,97 @@ async def sticker_command(update, context):
         await msg.reply_text("This media could not be converted into a sticker. Please try a standard photo.")
 
 
+def _parse_memify_text(args):
+    """Parse Aero-style top; bottom meme captions with bounded text."""
+    raw = args if isinstance(args, str) else " ".join(str(part) for part in (args or []))
+    raw = raw.strip()
+    if not raw:
+        raise ValueError("Add meme text after /mmf. Use TOP; BOTTOM for two captions.")
+    upper, separator, lower = raw.partition(";")
+    upper, lower = upper.strip(), lower.strip()
+    if not upper and not lower:
+        raise ValueError("Meme text cannot be empty.")
+    if len(upper) > 180 or len(lower) > 180:
+        raise ValueError("Each meme caption must be 180 characters or fewer.")
+    return upper, lower
+
+
+def _memify_source(message):
+    """Resolve supported replied media into a Telegram file id and media kind."""
+    if not message:
+        return None
+    photo = getattr(message, "photo", None)
+    if photo:
+        return photo[-1].file_id, "image"
+    sticker = getattr(message, "sticker", None)
+    if sticker:
+        if getattr(sticker, "is_animated", False) or getattr(sticker, "is_video", False):
+            thumb = getattr(sticker, "thumbnail", None) or getattr(sticker, "thumb", None)
+            return (thumb.file_id, "image") if thumb else None
+        return sticker.file_id, "image"
+    for field in ("animation", "video", "video_note"):
+        media = getattr(message, field, None)
+        if media:
+            thumb = getattr(media, "thumbnail", None) or getattr(media, "thumb", None)
+            if thumb:
+                return thumb.file_id, "image"
+            return media.file_id, "video"
+    document = getattr(message, "document", None)
+    if document:
+        mime = (getattr(document, "mime_type", None) or "").lower()
+        filename = (getattr(document, "file_name", None) or "").lower()
+        if mime.startswith("image/") or filename.endswith(
+            (".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".tif", ".tiff")
+        ):
+            return document.file_id, "image"
+    return None
+
+
+async def _make_memify_sticker(context, replied, upper_text, lower_text):
+    """Download supported media and render an Aero-inspired static meme sticker."""
+    source = _memify_source(replied)
+    if not source:
+        raise ValueError("Reply to a photo, image, or static sticker with /mmf.")
+    file_id, kind = source
+    raw = await _telegram_file_bytes(context, file_id, max_bytes=20 * 1024 * 1024)
+    if kind == "video":
+        raw = await _extract_video_frame(raw)
+    return await asyncio.to_thread(render_meme_image, raw, upper_text, lower_text)
+
+
+async def memify_command(update, context):
+    """Create a meme sticker from replied media; never saves it to a pack."""
+    msg = getattr(update, "effective_message", None)
+    if not msg or not getattr(msg, "reply_to_message", None):
+        if msg:
+            await msg.reply_text("Reply to a photo, image, or static sticker, then use /mmf.")
+        return
+    try:
+        upper_text, lower_text = _parse_memify_text(getattr(context, "args", None))
+    except ValueError as exc:
+        await msg.reply_text(str(exc))
+        return
+    try:
+        data = await _make_memify_sticker(
+            context, msg.reply_to_message, upper_text, lower_text,
+        )
+    except ValueError as exc:
+        log.info("MMF stage=render rejected input: %s", exc)
+        await msg.reply_text(f"Meme sticker could not be created: {exc}")
+        return
+    except Exception:
+        log.exception("MMF stage=render unexpected failure")
+        await msg.reply_text("Meme sticker could not be created. Try a smaller image.")
+        return
+    try:
+        await msg.reply_sticker(data, emoji="😂")
+    except Exception:
+        # Do not retry the media send: Telegram may have accepted it before the
+        # connection failed, and a retry could create duplicate stickers.
+        log.exception("MMF stage=delivery failed; delivery outcome may be unknown")
+
+
+
 def _pack_name(user_id, bot_username):
     suffix = re.sub(r"[^A-Za-z0-9_]", "", (bot_username or "SamBot").lstrip("@")) or "SamBot"
     prefix = f"Sam_{user_id}"
@@ -1293,9 +1384,10 @@ async def sticker_help(update, context):
         "/q p or /q png sends a PNG image, /q i or /q img sends a PNG file, /q c or /q crop crops replied media, "
         "and /q anon hides the sender identity. /q random selects a random bubble colour; /q s1.5 scales the visible quote. "
         "Options can be combined in any order, for example /q white rp or /q r #cbafff.\n\n"
-        "<b>Photo stickers</b>\n"
-        "Reply to a photo and send /q to create a photo-based quote sticker. "
-        "/sticker creates and sends a static sticker from a replied photo without saving it.\n\n"
+        "<b>Photo and meme stickers</b>\n"
+        "Reply to a photo, image, or static sticker and use /mmf TOP; BOTTOM to add outlined meme captions. "
+        "A single caption is placed at the top; the second caption after ; is placed at the bottom. "
+        "/sticker converts a replied photo into a sticker without saving it.\n\n"
         "<b>Your personal pack</b>\n"
         "/own — Manually save a replied static sticker to your personal pack.\n"
         "/q creates and sends a quote sticker only; it does not save the sticker to your pack.\n"
@@ -1340,6 +1432,7 @@ async def install_sticker_studio(application):
         "q": q_command,
         "qr": qr_command,
         "sticker": sticker_command,
+        "mmf": memify_command,
         "own": kang_command,
         "pack": pack_command,
         "delsticker": delsticker_command,
@@ -1357,6 +1450,7 @@ async def install_sticker_studio(application):
         BotCommand("q", "Create a text sticker or quote a replied message"),
         BotCommand("qr", "Quote a replied message as a sticker"),
         BotCommand("sticker", "Create a sticker from a replied photo; does not save"),
+        BotCommand("mmf", "Add meme captions to a replied image"),
         BotCommand("own", "Save a replied static sticker to your pack"),
         BotCommand("pack", "View your personal sticker pack"),
         BotCommand("delsticker", "Remove a sticker from your personal pack"),

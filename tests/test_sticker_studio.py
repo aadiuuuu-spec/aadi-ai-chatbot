@@ -451,6 +451,7 @@ def test_q_registers_only_one_quote_handler_and_only_own_saves():
     assert commands.count("q") == 1
     assert commands.count("qr") == 1
     assert "own" in commands
+    assert commands.count("mmf") == 1
     assert "kang" not in commands and "addsticker" not in commands and "qs" not in commands
 
 
@@ -475,7 +476,7 @@ def test_sticker_studio_commands_skip_generic_invoker_prefix():
         if getattr(handler, "commands", None)
     }
 
-    for command in ("q", "qr", "sticker", "own", "pack", "delsticker", "stickerhelp"):
+    for command in ("q", "qr", "sticker", "mmf", "own", "pack", "delsticker", "stickerhelp"):
         assert sticker_handlers[command].callback._sam_skip_command_mention is True
 
 
