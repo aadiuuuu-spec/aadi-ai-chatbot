@@ -1048,6 +1048,17 @@ MENU_PAGES = {
     )
 }
 
+def build_start_welcome_text(stats, telegram_user):
+    """Build /start copy with the member name linked to their Telegram profile."""
+    return small_caps_html(
+        "🌷 <b>SAM | AI COMPANION</b>\n\n"
+        f"ʜᴇʏ, {mention(telegram_user)}. ᴡᴇʟᴄᴏᴍᴇ ᴛᴏ sᴀᴍ.\n"
+        f"━━━━━━━━━━━━━━━━━━\n💰 <b>{stats['coins']}</b> ᴄᴏɪɴs  ·  ⭐ <b>ʟᴇᴠᴇʟ {stats['level']}</b>  ·  🔥 <b>{stats['streak']}</b>-ᴅᴀʏ sᴛʀᴇᴀᴋ\n\n"
+        "<blockquote>ᴄʜᴀᴛ ᴡɪᴛʜ sᴀᴍ ᴅɪʀᴇᴄᴛʟʏ, ᴏʀ ᴄʜᴏᴏsᴇ ᴀ sᴇᴄᴛɪᴏɴ ʙᴇʟᴏᴡ ᴛᴏ ᴇxᴘʟᴏʀᴇ ᴛʜᴇ ғᴇᴀᴛᴜʀᴇs.</blockquote>\n"
+        "<i>ᴛᴀᴘ ᴀ ᴄᴀᴛᴇɢᴏʀʏ ᴛᴏ ᴏᴘᴇɴ ɪᴛs ᴄᴏᴍᴍᴀɴᴅ ɢᴜɪᴅᴇ.</i>"
+    )
+
+
 async def start(update,ctx):
     try:
         await ctx.bot.set_message_reaction(
@@ -1060,16 +1071,10 @@ async def start(update,ctx):
     r=touch(update.effective_user)
     await ctx.bot.send_message(
         chat_id=update.effective_chat.id,
-        text=small_caps_html(
-            "🌷 <b>SAM | AI COMPANION</b>\n\nʜᴇʏ, ᴡᴇʟᴄᴏᴍᴇ ᴛᴏ sᴀᴍ.\n"
-            f"━━━━━━━━━━━━━━━━━━\n💰 <b>{r['coins']}</b> ᴄᴏɪɴs  ·  ⭐ <b>ʟᴇᴠᴇʟ {r['level']}</b>  ·  🔥 <b>{r['streak']}</b>-ᴅᴀʏ sᴛʀᴇᴀᴋ\n\n"
-            "<blockquote>ᴄʜᴀᴛ ᴡɪᴛʜ sᴀᴍ ᴅɪʀᴇᴄᴛʟʏ, ᴏʀ ᴄʜᴏᴏsᴇ ᴀ sᴇᴄᴛɪᴏɴ ʙᴇʟᴏᴡ ᴛᴏ ᴇxᴘʟᴏʀᴇ ᴛʜᴇ ғᴇᴀᴛᴜʀᴇs.</blockquote>\n"
-            "<i>ᴛᴀᴘ ᴀ ᴄᴀᴛᴇɢᴏʀʏ ᴛᴏ ᴏᴘᴇɴ ɪᴛs ᴄᴏᴍᴍᴀɴᴅ ɢᴜɪᴅᴇ.</i>"
-        ),
+        text=build_start_welcome_text(r, update.effective_user),
         parse_mode=ParseMode.HTML,
         reply_markup=menu(),
     )
-
 async def buttons(update,ctx):
     q=update.callback_query
     await q.answer()
