@@ -1053,7 +1053,7 @@ def _multi_message_quote_text(rows, anonymize=False):
 async def q_command(update, context, *, _args=None):
     """Create a text sticker or quote a replied message; never auto-save.
 
-    _args is used by /qr to force reply-quote mode and ignore stray arguments.
+    _args is used by /qr to force reply-quote mode while preserving user options.
     """
     msg, user = update.effective_message, update.effective_user
     if not msg:
