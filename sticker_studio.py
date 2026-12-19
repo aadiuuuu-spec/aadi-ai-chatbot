@@ -784,17 +784,27 @@ def _aero_quote_message(message, include_reply_preview=False, anonymize=False):
     }
 
 
-async def _generate_aero_quote(message, *, include_reply_preview=False, anonymize=False):
-    """Generate Aero-style quote artwork through the configured LyoSU API."""
+async def _generate_aero_quote(message, *, include_reply_preview=False, anonymize=False, bubble_color=None):
+    """Generate Aero-style quote artwork through the configured LyoSU API.
+
+    A selected SAM colour is sent as an explicit HEX background. The default
+    remains Aero's original dark purple when no colour option was requested.
+    """
     import httpx
 
     endpoint = (os.getenv("QUOTE_API") or QUOTE_API_DEFAULT).strip()
     if not endpoint.startswith(("https://", "http://")):
         raise ValueError("quote_api: QUOTE_API must be an HTTP(S) URL")
+    background = "#1b1429"
+    if bubble_color is not None:
+        rgb = tuple(int(channel) for channel in bubble_color[:3])
+        if len(rgb) != 3 or any(channel < 0 or channel > 255 for channel in rgb):
+            raise ValueError("quote_api: invalid bubble colour")
+        background = "#{:02x}{:02x}{:02x}".format(*rgb)
     payload = {
         "type": "quote",
         "format": "png",
-        "backgroundColor": "#1b1429",
+        "backgroundColor": background,
         "messages": [_aero_quote_message(
             message, include_reply_preview=include_reply_preview,
             anonymize=anonymize,
@@ -835,7 +845,7 @@ async def _make_quote_sticker(context, replied, include_reply_preview=False, bub
         try:
             data = await _generate_aero_quote(
                 replied, include_reply_preview=include_reply_preview,
-                anonymize=anonymize,
+                anonymize=anonymize, bubble_color=bubble_color,
             )
             log.info("Q stage=aero_api success bytes=%d", len(data))
             return _scale_quote_webp(data, scale)
