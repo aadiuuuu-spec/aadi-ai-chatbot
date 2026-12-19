@@ -64,6 +64,45 @@ def test_sticker_dispatch_handles_non_async_callback_without_ptb_await_error():
     ]
 
 
+@pytest.mark.parametrize(
+    ("args", "expected"),
+    [
+        ([], ["r"]),
+        (["red"], ["r", "red"]),
+        (["r", "red"], ["r", "red"]),
+        (["reply", "blue"], ["r", "blue"]),
+        (["rp", "3", "red"], ["r", "p", "3", "red"]),
+        (["3", "r", "#3366ff"], ["r", "3", "#3366ff"]),
+    ],
+)
+def test_qr_forces_reply_mode_and_preserves_q_options(args, expected):
+    assert sticker_studio._qr_forward_args(args) == expected
+
+
+def test_qr_command_forwards_colour_and_count_to_shared_q_pipeline(monkeypatch):
+    message = SimpleNamespace(
+        chat=SimpleNamespace(id=-1001),
+        message_id=20,
+        reply_to_message=SimpleNamespace(message_id=19),
+    )
+    update = SimpleNamespace(
+        effective_message=message,
+        effective_user=SimpleNamespace(id=123),
+        update_id=77,
+    )
+    context = SimpleNamespace(args=["3", "red"])
+    called = {}
+
+    async def fake_q_command(update_arg, context_arg, *, _args=None):
+        called["args"] = _args
+        return "shared-q-pipeline"
+
+    monkeypatch.setattr(sticker_studio, "q_command", fake_q_command)
+    result = asyncio.run(sticker_studio.qr_command(update, context))
+    assert result == "shared-q-pipeline"
+    assert called["args"] == ["r", "3", "red"]
+
+
 def test_text_sticker_is_valid_512_webp():
     image = open_webp(render_text_sticker("Disha Sticker Studio"))
     assert image.mode in {"RGBA", "RGB"}
