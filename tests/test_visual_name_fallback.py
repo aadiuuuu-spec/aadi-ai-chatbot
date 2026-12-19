@@ -46,15 +46,33 @@ def test_qr_generates_quote_for_anonymous_group_admin(monkeypatch):
     from types import SimpleNamespace
     import sticker_studio
 
+    rows = {
+        10: {
+            "chat_id": -100123, "msg_id": 10, "reply_to_id": 9,
+            "user_id": 42, "name": "Anonymous Admin", "text": "quoted text",
+        },
+        9: {
+            "chat_id": -100123, "msg_id": 9, "reply_to_id": None,
+            "user_id": 7, "name": "Original Sender", "text": "original parent",
+        },
+    }
+    monkeypatch.setattr(
+        sticker_studio, "_lookup_group_message",
+        lambda chat_id, message_id: rows.get(message_id),
+    )
+
     async def fake_make(context, replied, **kwargs):
         assert replied.text == "quoted text"
+        assert kwargs["include_reply_preview"] is True
+        assert replied.reply_to_message.text == "original parent"
         return b"generated-sticker"
 
     monkeypatch.setattr(sticker_studio, "_make_quote_sticker", fake_make)
+    target = SimpleNamespace(message_id=10, text="quoted text", reply_to_message=None)
 
     class Message:
-        reply_to_message = SimpleNamespace(message_id=10, text="quoted text")
-        chat_id = -100123
+        chat = SimpleNamespace(id=-100123, type="supergroup")
+        reply_to_message = target
         message_id = 11
 
         async def reply_sticker(self, data, **kwargs):
