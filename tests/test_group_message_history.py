@@ -8,6 +8,7 @@ import bot
 class FakeResult:
     def __init__(self, row=None):
         self.row = row
+        self.rowcount = 1
 
     def fetchone(self):
         return self.row
