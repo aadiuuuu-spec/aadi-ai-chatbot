@@ -707,3 +707,39 @@ def test_link_lock_detects_www_and_telegram_short_links(monkeypatch):
         update = SimpleNamespace(effective_message=message, effective_chat=chat, effective_user=actor)
         asyncio.run(bot.group_text_tools(update, SimpleNamespace(bot=FakeBot())))
         assert message.deleted is True, link
+
+
+
+def test_member_identity_links_make_name_and_username_clickable():
+    member = SimpleNamespace(
+        id=8552470916,
+        full_name="˹ᴀɴɴᴜ ꭙ мᴜsɪᴄ˼ ♪ ᴀssɪsᴛᴀɴᴛ",
+        first_name="Annu",
+        username="annuhassit",
+    )
+
+    name_link, username_link = bot.member_identity_links(member)
+
+    assert 'href="tg://user?id=8552470916"' in name_link
+    assert "˹ᴀɴɴᴜ ꭙ мᴜsɪᴄ˼ ♪ ᴀssɪsᴛᴀɴᴛ" in name_link
+    assert 'href="https://t.me/annuhassit"' in username_link
+    assert "@annuhassit" in username_link
+
+
+def test_member_identity_links_escape_untrusted_display_names():
+    member = SimpleNamespace(id=12345, full_name='<b>Not markup</b>', username=None)
+
+    name_link, username_link = bot.member_identity_links(member)
+
+    assert "&lt;b&gt;Not markup&lt;/b&gt;" in name_link
+    assert "<b>Not markup</b>" not in name_link
+    assert username_link == "Not set"
+
+
+def test_member_identity_links_accept_username_without_at_prefix():
+    member = SimpleNamespace(id=99, full_name="Member", username="member_name")
+
+    name_link, username_link = bot.member_identity_links(member)
+
+    assert 'tg://user?id=99' in name_link
+    assert 'href="https://t.me/member_name"' in username_link

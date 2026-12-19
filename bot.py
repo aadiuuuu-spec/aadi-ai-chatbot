@@ -2601,6 +2601,21 @@ async def bot_membership_changed(update, ctx):
         log.info("Stopped automatic number-game announcements for group %s after bot removal", chat.id)
 
 
+def member_identity_links(member):
+    """Return escaped, clickable Telegram links for a member's name and username."""
+    user_id = int(member.id)
+    display_name = html.escape(str(getattr(member, "full_name", None) or getattr(member, "first_name", None) or "Unknown member"))
+    name_link = f'<a href="tg://user?id={user_id}">{display_name}</a>'
+
+    username = str(getattr(member, "username", None) or "").strip().lstrip("@")
+    if username and re.fullmatch(r"[A-Za-z0-9_]{5,32}", username):
+        username_text = html.escape("@" + username)
+        username_link = f'<a href="https://t.me/{username}">{username_text}</a>'
+    else:
+        username_link = "Not set"
+    return name_link, username_link
+
+
 async def member_left(update, ctx):
     change=update.chat_member
     if not change: return
@@ -2649,10 +2664,11 @@ async def member_left(update, ctx):
         card.save(output,format="JPEG",quality=90,optimize=True)
         output.seek(0)
         output.name="member_welcome.jpg" if joined else "member_left.jpg"
+        member_name_link, member_username_link = member_identity_links(member)
         welcome_caption=small_caps_html(
             f"💗 <b>{'WELCOME TO THE GROUP' if joined else 'GOODBYE, TAKE CARE!'}</b>\n"
-            f"Name: {html.escape(member.full_name or 'Unknown member')}\n"
-            f"Username: {html.escape('@'+member.username if member.username else 'Not set')}\n"
+            f"Name: {member_name_link}\n"
+            f"Username: {member_username_link}\n"
             f"User ID: <code>{member.id}</code>\n"
             f"Group: {html.escape(chat.title or 'Group')}\n"
             f"{html.escape(welcome_text)}"
@@ -2667,10 +2683,11 @@ async def member_left(update, ctx):
         # Avoid sending a second, visually inconsistent placeholder card.
         # If rendering/sending fails, preserve the welcome information as text.
         try:
+            member_name_link, member_username_link = member_identity_links(member)
             fallback_text = (
                 f"<b>{'WELCOME ABOARD' if joined else 'UNTIL NEXT TIME'}</b>\\n"
-                f"<b>{html.escape(member.full_name or 'Unknown member')}</b>\\n"
-                f"{html.escape('@' + member.username if member.username else 'Telegram member')}\\n"
+                f"<b>{member_name_link}</b>\\n"
+                f"{member_username_link}\\n"
                 f"Group: {html.escape(chat.title or 'Group')}\\n"
                 f"{html.escape(welcome_text)}"
             )
