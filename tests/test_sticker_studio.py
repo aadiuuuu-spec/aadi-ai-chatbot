@@ -427,15 +427,17 @@ def test_unsupported_script_and_emoji_never_abort_quote(monkeypatch, tmp_path):
     assert image.format == "WEBP"
 
 
-def test_q_r_without_parent_falls_back_to_normal_quote(monkeypatch):
-    captured = {}
-    async def fake_make(context, replied, **kwargs):
-        captured.update(kwargs)
-        return b"sticker"
-    monkeypatch.setattr(sticker_studio, "_make_quote_sticker", fake_make)
+def test_q_r_without_parent_returns_clear_error_instead_of_plain_quote(monkeypatch):
+    async def unexpected_make(*args, **kwargs):
+        raise AssertionError("reply-preview mode must never silently become /q")
+    monkeypatch.setattr(sticker_studio, "_make_quote_sticker", unexpected_make)
+    monkeypatch.setattr(sticker_studio, "_lookup_group_message", lambda *args: None)
 
     class Message:
-        reply_to_message = SimpleNamespace(text="Current reply", reply_to_message=None)
+        chat = SimpleNamespace(id=-1001, type="supergroup")
+        reply_to_message = SimpleNamespace(
+            message_id=19, text="Current reply", reply_to_message=None,
+        )
         async def reply_text(self, text, **kwargs): self.error = text
         async def reply_sticker(self, data, **kwargs): self.sent = data
 
@@ -443,10 +445,9 @@ def test_q_r_without_parent_falls_back_to_normal_quote(monkeypatch):
     update = SimpleNamespace(
         effective_message=msg, effective_user=SimpleNamespace(id=1),
     )
-    context = SimpleNamespace(args=["r"])
-    asyncio.run(sticker_studio.q_command(update, context))
-    assert captured["include_reply_preview"] is False
-    assert msg.sent == b"sticker"
+    asyncio.run(sticker_studio.q_command(update, SimpleNamespace(args=["r"])))
+    assert "original parent message" in msg.error
+    assert not hasattr(msg, "sent")
 
 
 def test_photo_caption_is_ignored_and_image_only_path_is_used(monkeypatch):
@@ -786,15 +787,17 @@ def test_q_requires_a_replied_message():
     assert "/q Hello" in msg.sent_text
 
 
-def test_q_r_without_parent_explicitly_disables_preview(monkeypatch):
-    captured = {}
-    async def fake_make(context, replied, **kwargs):
-        captured.update(kwargs)
-        return b"sticker"
-    monkeypatch.setattr(sticker_studio, "_make_quote_sticker", fake_make)
+def test_q_r_without_parent_never_generates_plain_quote(monkeypatch):
+    async def unexpected_make(*args, **kwargs):
+        raise AssertionError("must not render without the requested parent preview")
+    monkeypatch.setattr(sticker_studio, "_make_quote_sticker", unexpected_make)
+    monkeypatch.setattr(sticker_studio, "_lookup_group_message", lambda *args: None)
 
     class Message:
-        reply_to_message = SimpleNamespace(text="Current message", reply_to_message=None)
+        chat = SimpleNamespace(id=-1001, type="supergroup")
+        reply_to_message = SimpleNamespace(
+            message_id=19, text="Current message", reply_to_message=None,
+        )
         async def reply_text(self, text, **kwargs): self.error = text
         async def reply_sticker(self, data, **kwargs): self.sent = data
     msg = Message()
@@ -802,8 +805,8 @@ def test_q_r_without_parent_explicitly_disables_preview(monkeypatch):
         effective_message=msg, effective_user=SimpleNamespace(id=1)
     )
     asyncio.run(sticker_studio.q_command(update, SimpleNamespace(args=["r"])))
-    assert captured["include_reply_preview"] is False
-    assert msg.sent == b"sticker"
+    assert "original parent message" in msg.error
+    assert not hasattr(msg, "sent")
 
 
 def test_gif_first_frame_is_extracted_without_ffmpeg():
@@ -1387,6 +1390,63 @@ def test_nested_reply_history_hydrates_parent_from_database():
     assert payload["message_text"] == "Target message"
     assert payload["sender_name"] == "Current Sender"
     assert payload["reply_preview"] == "Parent Sender: Original parent"
+
+
+def test_qr_end_to_end_uses_database_parent_preview(monkeypatch):
+    rows = {
+        22: {
+            "chat_id": -1001, "msg_id": 22, "reply_to_id": 11,
+            "user_id": 2, "name": "Reply Author", "text": "Selected reply",
+        },
+        11: {
+            "chat_id": -1001, "msg_id": 11, "reply_to_id": None,
+            "user_id": 1, "name": "Original Author", "text": "Original parent",
+        },
+    }
+    monkeypatch.setattr(
+        sticker_studio, "_lookup_group_message",
+        lambda chat_id, message_id: rows.get(message_id),
+    )
+    captured = {}
+
+    async def fake_make(context, replied, **kwargs):
+        payload = sticker_studio.extract_quote_payload(
+            replied, include_reply_preview=kwargs["include_reply_preview"],
+        )
+        captured.update(kwargs)
+        captured["payload"] = payload
+        return b"nested-quote-sticker"
+
+    monkeypatch.setattr(sticker_studio, "_make_quote_sticker", fake_make)
+
+    target = SimpleNamespace(
+        message_id=22, text="stale Telegram text", caption=None,
+        from_user=SimpleNamespace(id=2, full_name="Stale Name"),
+        reply_to_message=None, photo=None, animation=None, video=None,
+        video_note=None, sticker=None, voice=None, audio=None, document=None,
+        location=None, venue=None, contact=None, poll=None,
+        entities=None, caption_entities=None,
+    )
+
+    class CommandMessage:
+        chat = SimpleNamespace(id=-1001, type="supergroup")
+        reply_to_message = target
+        async def reply_sticker(self, data, **kwargs):
+            self.sticker = data
+        async def reply_text(self, text, **kwargs):
+            self.error = text
+
+    msg = CommandMessage()
+    update = SimpleNamespace(
+        effective_message=msg, effective_user=SimpleNamespace(id=2),
+        update_id=123,
+    )
+    asyncio.run(sticker_studio.qr_command(update, SimpleNamespace(args=[])))
+
+    assert captured["include_reply_preview"] is True
+    assert captured["payload"]["message_text"] == "Selected reply"
+    assert captured["payload"]["reply_preview"] == "Original Author: Original parent"
+    assert msg.sticker == b"nested-quote-sticker"
 
 
 def test_nested_reply_history_keeps_live_media_and_falls_back_when_missing():
