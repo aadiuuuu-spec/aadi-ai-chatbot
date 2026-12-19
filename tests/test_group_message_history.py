@@ -1,5 +1,6 @@
 from types import SimpleNamespace
 import asyncio
+import pytest
 
 import bot
 
@@ -7,6 +8,7 @@ import bot
 class FakeResult:
     def __init__(self, row=None):
         self.row = row
+        self.rowcount = 1
 
     def fetchone(self):
         return self.row
@@ -131,3 +133,20 @@ def test_remember_group_message_persists_forward_attribution(monkeypatch):
     assert metadata["forward_origin"]["type"] == "user"
     assert metadata["forward_origin"]["sender_user"]["id"] == 900
     assert metadata["is_automatic_forward"] is False
+
+
+
+@pytest.mark.parametrize("claim_name,args", [
+    ("claim_telegram_update", (12345,)),
+    ("claim_telegram_message", (-100123, 456)),
+])
+def test_webhook_dedupe_keys_include_bot_identity(monkeypatch, claim_name, args):
+    db = FakeConnection()
+    monkeypatch.setattr(bot, "conn", lambda: db)
+    claim = getattr(bot, claim_name)
+    assert claim(*args, bot_id=111) is True
+    sql, params = db.calls[0]
+    assert "_v2" in sql
+    assert params[0] == 111
+    assert claim(*args, bot_id=222) is True
+    assert db.calls[1][1][0] == 222

@@ -126,7 +126,7 @@ async def telegram_webhook(
         # database before dispatch so retries and parallel Vercel instances cannot
         # execute the same command twice.
         db_started = time.perf_counter()
-        if not await asyncio.to_thread(claim_telegram_update, update_id):
+        if not await asyncio.to_thread(claim_telegram_update, update_id, tg_app.bot.id):
             log.info(
                 "Telegram duplicate update ignored update_id=%s chat_id=%s message_id=%s",
                 update_id, chat_id, message_id,
@@ -138,7 +138,7 @@ async def telegram_webhook(
         # message identity as well, so one command produces one SAM response.
         incoming_message = payload.get("message")
         if incoming_message and chat_id is not None and message_id is not None:
-            if not await asyncio.to_thread(claim_telegram_message, chat_id, message_id):
+            if not await asyncio.to_thread(claim_telegram_message, chat_id, message_id, tg_app.bot.id):
                 log.info(
                     "Telegram duplicate chat message ignored update_id=%s chat_id=%s message_id=%s",
                     update_id, chat_id, message_id,

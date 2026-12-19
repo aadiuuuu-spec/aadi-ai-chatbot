@@ -428,30 +428,32 @@ async def remember_group_message(update, ctx):
     except Exception:
         log.exception("Could not persist seven-day group message context")
 
-def claim_telegram_update(update_id):
-    """Atomically ensure one Telegram update is processed only once across webhook instances."""
+def claim_telegram_update(update_id, bot_id=None):
+    """Deduplicate update IDs per bot; Telegram update IDs are not global across bots."""
+    identity = int(bot_id or 0)
     with conn() as c:
         cur = c.execute(
-            "INSERT INTO processed_telegram_updates(update_id, processed_at) VALUES(?, ?) ON CONFLICT(update_id) DO NOTHING",
-            (int(update_id), time.time()),
+            "INSERT INTO processed_telegram_updates_v2(bot_id, update_id, processed_at) VALUES(?, ?, ?) "
+            "ON CONFLICT(bot_id, update_id) DO NOTHING",
+            (identity, int(update_id), time.time()),
         )
-        # Keep the idempotency table bounded without adding a cleanup query to every update.
         if int(update_id) % 100 == 0:
-            c.execute("DELETE FROM processed_telegram_updates WHERE processed_at < ?", (time.time() - 7 * 86400,))
+            c.execute("DELETE FROM processed_telegram_updates_v2 WHERE processed_at < ?", (time.time() - 7 * 86400,))
         return cur.rowcount == 1
 
 
-def claim_telegram_message(chat_id, message_id):
-    """Deduplicate the same Telegram chat message delivered by multiple bot webhooks."""
+def claim_telegram_message(chat_id, message_id, bot_id=None):
+    """Deduplicate chat messages per bot so one bot cannot suppress another bot's history handler."""
+    identity = int(bot_id or 0)
     with conn() as c:
         cur = c.execute(
-            "INSERT INTO processed_telegram_messages(chat_id, message_id, processed_at) VALUES(?, ?, ?) "
-            "ON CONFLICT(chat_id, message_id) DO NOTHING",
-            (int(chat_id), int(message_id), time.time()),
+            "INSERT INTO processed_telegram_messages_v2(bot_id, chat_id, message_id, processed_at) VALUES(?, ?, ?, ?) "
+            "ON CONFLICT(bot_id, chat_id, message_id) DO NOTHING",
+            (identity, int(chat_id), int(message_id), time.time()),
         )
         if int(message_id) % 100 == 0:
             c.execute(
-                "DELETE FROM processed_telegram_messages WHERE processed_at < ?",
+                "DELETE FROM processed_telegram_messages_v2 WHERE processed_at < ?",
                 (time.time() - 7 * 86400,),
             )
         return cur.rowcount == 1
@@ -481,6 +483,10 @@ def init():
                     c.execute(f"ALTER TABLE users ADD COLUMN {col} {typ}")
         c.execute("CREATE TABLE IF NOT EXISTS processed_telegram_updates(update_id BIGINT PRIMARY KEY, processed_at DOUBLE PRECISION NOT NULL)")
         c.execute("CREATE TABLE IF NOT EXISTS processed_telegram_messages(chat_id BIGINT NOT NULL, message_id BIGINT NOT NULL, processed_at DOUBLE PRECISION NOT NULL, PRIMARY KEY(chat_id, message_id))")
+        # Telegram update_id values are scoped to a bot token. The legacy global
+        # keys can make one bot suppress another when webhook URLs/databases are shared.
+        c.execute("CREATE TABLE IF NOT EXISTS processed_telegram_updates_v2(bot_id BIGINT NOT NULL, update_id BIGINT NOT NULL, processed_at DOUBLE PRECISION NOT NULL, PRIMARY KEY(bot_id, update_id))")
+        c.execute("CREATE TABLE IF NOT EXISTS processed_telegram_messages_v2(bot_id BIGINT NOT NULL, chat_id BIGINT NOT NULL, message_id BIGINT NOT NULL, processed_at DOUBLE PRECISION NOT NULL, PRIMARY KEY(bot_id, chat_id, message_id))")
         c.execute("""CREATE TABLE IF NOT EXISTS group_messages(
             chat_id BIGINT NOT NULL,msg_id BIGINT NOT NULL,reply_to_id BIGINT,
             user_id BIGINT,name TEXT NOT NULL,text TEXT NOT NULL DEFAULT '',
