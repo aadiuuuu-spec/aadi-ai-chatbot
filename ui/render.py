@@ -1078,7 +1078,9 @@ def render_meme_image(photo_bytes, upper_text="", lower_text=""):
                 raise ValueError("Image dimensions exceed the 25 megapixel processing limit.")
             source.load()
             base = source.convert("RGBA")
-    except (OSError, ValueError) as exc:
+    except ValueError:
+        raise
+    except OSError as exc:
         raise ValueError("The replied media is not a supported image.") from exc
 
     # Keep the original image visible inside the Telegram sticker canvas.
@@ -1116,14 +1118,14 @@ def render_meme_image(photo_bytes, upper_text="", lower_text=""):
             x = max(12, (512 - width) // 2)
             # Outline pass uses the same script-aware and emoji-aware renderer
             # as quote cards, so mixed Unicode names and emoji remain intact.
+            outline = Image.new("RGBA", (512, 512), (0, 0, 0, 0))
+            outline_draw = ImageDraw.Draw(outline)
             for dx, dy in ((-2, 0), (2, 0), (0, -2), (0, 2)):
-                outline = Image.new("RGBA", (512, 512), (0, 0, 0, 0))
-                outline_draw = ImageDraw.Draw(outline)
                 _draw_rich_line(
                     outline_draw, (x + dx, y + dy), line, size,
                     (0, 0, 0, 255), cache, outline,
                 )
-                canvas.alpha_composite(outline)
+            canvas.alpha_composite(outline)
             _draw_rich_line(
                 draw, (x, y), line, size, (255, 255, 255, 255), cache, canvas,
             )
