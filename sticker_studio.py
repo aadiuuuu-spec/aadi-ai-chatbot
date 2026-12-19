@@ -1167,7 +1167,18 @@ async def q_command(update, context, *, _args=None):
         _lookup_group_message, include_parent=include_reply_preview,
     )
     if include_reply_preview and not getattr(replied, "reply_to_message", None):
-        include_reply_preview = False
+        log.warning(
+            "Q stage=reply_preview missing_parent chat_id=%s target_message_id=%s",
+            getattr(getattr(msg, "chat", None), "id", None),
+            getattr(replied, "message_id", None),
+        )
+        return await _send_q_message(
+            context, msg, "reply_text",
+            "Could not find the original parent message for this reply. "
+            "SAM checked Telegram's reply data and its retained seven-day group history, "
+            "so no plain /q sticker was generated. Try again after the original message "
+            "has been captured in group history."
+        )
     log.info(
         "Q stage=parser accepted reply_preview=%s output=%s crop=%s anonymize=%s",
         include_reply_preview, options["output"], options["crop_media"], options["anonymize"],
