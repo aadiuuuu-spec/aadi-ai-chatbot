@@ -1059,3 +1059,93 @@ def render_text_sticker(text, colors=None, rounded=False, sender_name="Telegram 
                                 bubble_color=bubble_color,
                                 gradient_colors=gradient_colors,
                                 bubble_radius=32 if rounded else 0)
+
+
+def render_meme_image(photo_bytes, upper_text="", lower_text=""):
+    """Render an image with adaptive, outlined top/bottom meme captions."""
+    if not photo_bytes:
+        raise ValueError("No image data was supplied.")
+    upper_text = normalize_body_text(upper_text or "").strip()[:180]
+    lower_text = normalize_body_text(lower_text or "").strip()[:180]
+    if not upper_text and not lower_text:
+        raise ValueError("At least one meme caption is required.")
+
+    try:
+        with Image.open(io.BytesIO(photo_bytes)) as source:
+            if getattr(source, "is_animated", False):
+                source.seek(0)
+            if source.width * source.height > 25_000_000:
+                raise ValueError("Image dimensions exceed the 25 megapixel processing limit.")
+            source.load()
+            base = source.convert("RGBA")
+    except (OSError, ValueError) as exc:
+        raise ValueError("The replied media is not a supported image.") from exc
+
+    # Keep the original image visible inside the Telegram sticker canvas.
+    fitted = ImageOps.contain(base, (512, 512), method=Image.Resampling.LANCZOS)
+    canvas = Image.new("RGBA", (512, 512), (0, 0, 0, 0))
+    canvas.alpha_composite(fitted, ((512 - fitted.width) // 2, (512 - fitted.height) // 2))
+    draw = ImageDraw.Draw(canvas)
+    cache = {}
+
+    def prepare_lines(value, max_height):
+        if not value:
+            return [], 0, 0
+        size = 46
+        while size >= 18:
+            lines = _wrap_rich(value, size, 468, cache)
+            line_height = max(size + 7, 24)
+            if len(lines) * line_height <= max_height:
+                return lines, size, line_height
+            size -= 2
+        lines = _wrap_rich(value, 18, 468, cache)
+        line_height = 25
+        max_lines = max(1, max_height // line_height)
+        if len(lines) > max_lines:
+            lines = lines[:max_lines]
+            lines[-1] = _ellipsize_rich(lines[-1], 18, 468, cache)
+        return lines, 18, line_height
+
+    # Reserve separate top and bottom bands so long captions cannot collide.
+    upper_lines, upper_size, upper_line_height = prepare_lines(upper_text, 142)
+    lower_lines, lower_size, lower_line_height = prepare_lines(lower_text, 142)
+
+    def draw_caption(lines, size, line_height, y):
+        for line in lines:
+            width = _line_width(_clusters(line), size, cache)
+            x = max(12, (512 - width) // 2)
+            # Outline pass uses the same script-aware and emoji-aware renderer
+            # as quote cards, so mixed Unicode names and emoji remain intact.
+            for dx, dy in ((-2, 0), (2, 0), (0, -2), (0, 2)):
+                outline = Image.new("RGBA", (512, 512), (0, 0, 0, 0))
+                outline_draw = ImageDraw.Draw(outline)
+                _draw_rich_line(
+                    outline_draw, (x + dx, y + dy), line, size,
+                    (0, 0, 0, 255), cache, outline,
+                )
+                canvas.alpha_composite(outline)
+            _draw_rich_line(
+                draw, (x, y), line, size, (255, 255, 255, 255), cache, canvas,
+            )
+            y += line_height
+        return y
+
+    if upper_lines:
+        draw_caption(upper_lines, upper_size, upper_line_height, 14)
+    if lower_lines:
+        total = len(lower_lines) * lower_line_height
+        draw_caption(lower_lines, lower_size, lower_line_height, 498 - total)
+
+    output = io.BytesIO()
+    try:
+        canvas.save(output, "WEBP", quality=88, method=6)
+        data = output.getvalue()
+        if len(data) > MAX_STICKER_BYTES:
+            output = io.BytesIO()
+            canvas.save(output, "WEBP", quality=72, method=6)
+            data = output.getvalue()
+    except (OSError, ValueError) as exc:
+        raise ValueError("Meme sticker encoding failed.") from exc
+    if len(data) > MAX_STICKER_BYTES:
+        raise ValueError("Meme sticker exceeds Telegram's 512 KB limit.")
+    return data

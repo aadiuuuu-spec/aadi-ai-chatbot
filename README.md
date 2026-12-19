@@ -55,6 +55,7 @@ The webhook URL defaults to `https://aadi-ai-chatbot.vercel.app/api`. Set `WEBHO
 - Sender names use Telegram profile accent or unique-gift colour data when `getChat` exposes it. Otherwise the renderer uses a contrast-safe fallback. Telegram does not expose each viewer's exact app theme or all message-specific text colours to bots.
 - `/q your text` creates a gradient text sticker. `/q red your text` and `/q blue your text` select text-sticker colours.
 - Reply to a photo with `/sticker` or `/q` to create an image-only sticker.
+- `/mmf TOP; BOTTOM` adds adaptive white meme captions with a dark outline to replied images, static stickers, and supported media thumbnails. Use one caption for top-only text; the text after `;` appears at the bottom. The command creates a sticker only and never saves it to a pack.
 - Reply to any static sticker with `/own` to add it to your personal pack. `/pack` returns the personal pack link, and `/stickerhelp` explains the commands.
 
 The first time a user saves to a personal pack, they must open Sam privately and send `/start`. Personal-pack operations currently support static stickers; animated and video stickers are not handled by this workflow.
